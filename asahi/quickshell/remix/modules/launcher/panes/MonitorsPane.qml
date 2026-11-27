@@ -267,7 +267,9 @@ Item {
   // apply through hl.monitor via eval, like mirror/external-only do. The
   // position stays explicit (omarchy uses "auto", but this setup pins
   // monitor positions in monitors.lua — auto would rearrange the layout).
-  // Re-abut after a size change so a leftover x/y cannot open a cursor gap.
+  // Re-abut after a size change so a leftover x/y cannot open a cursor gap. eDP-1 anchors the externals: once
+  // its eval is in, `asahi-monitor-scale place` re-places them against its new size (like its `set` does).
+  property bool placeAfter: false
   function applyMonitorConfig(m, mode, scale, status) {
     if (quickMonitorsRoot.blockedByRevert()) return
     const parsed = QuickModels.parseModeString(mode)
@@ -277,6 +279,7 @@ Item {
     const pos = QuickModels.abutPosition(m, newW, newH, quickMonitorsRoot.mons)
     quickMonitorsRoot.monStatus = status
     Quickshell.execDetached([root.binDir + "/asahi-monitor-scale", "remember", String(scale), m.name])
+    quickMonitorsRoot.placeAfter = m.name === "eDP-1"
     monAction.command = ["hyprctl", "eval",
       "hl.monitor({ output = " + quickMonitorsRoot.luaString(m.name)
       + ", mode = " + quickMonitorsRoot.luaString(mode)
@@ -304,36 +307,15 @@ Item {
     d[m.name] = { x: x, y: y }
     quickMonitorsRoot.draft = d
   }
-  // Snap to neighbours' edges (22 screen px); a tile touching nothing (or
-  // overlapping) goes flush against the nearest one with >= 25% edge overlap.
-  // Then shift everything so the mirror source (eDP-1) stays at 0,0.
-  function endDrag(m, s) {
-    const others = QuickModels.enabledMonitors(quickMonitorsRoot.mons).filter(o => o.name !== m.name).map(quickMonitorsRoot.box)
-    const b = quickMonitorsRoot.box(m), th = Math.max(8, 22 / Math.max(0.0001, s))
-    const xs = [0], ys = [0]
-    for (const o of others) { xs.push(o.x, o.x + o.w, o.x - b.w, o.x + o.w - b.w); ys.push(o.y, o.y + o.h, o.y - b.h, o.y + o.h - b.h) }
-    const snap = (v, list) => { const n = list.reduce((a, c) => Math.abs(c - v) < Math.abs(a - v) ? c : a); return Math.abs(n - v) <= th ? n : v }
-    let x = snap(b.x, xs), y = snap(b.y, ys)
-    // Edge contact without interior overlap.
-    const touches = o => {
-      const ox = Math.min(x + b.w, o.x + o.w) - Math.max(x, o.x), oy = Math.min(y + b.h, o.y + o.h) - Math.max(y, o.y)
-      return ox >= 0 && oy >= 0 && !(ox > 0 && oy > 0)
-    }
-    if (others.length && !others.some(touches)) {
-      const dist = o => Math.hypot(o.x + o.w / 2 - x - b.w / 2, o.y + o.h / 2 - y - b.h / 2)
-      const n = others.slice().sort((a, c) => dist(a) - dist(c))[0]
-      const dx = x + b.w / 2 - (n.x + n.w / 2), dy = y + b.h / 2 - (n.y + n.h / 2)
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        const ov = Math.max(1, Math.min(b.h, n.h) * 0.25)
-        x = dx >= 0 ? n.x + n.w : n.x - b.w
-        y = Math.max(n.y - b.h + ov, Math.min(y, n.y + n.h - ov))
-      } else {
-        const ov = Math.max(1, Math.min(b.w, n.w) * 0.25)
-        y = dy >= 0 ? n.y + n.h : n.y - b.h
-        x = Math.max(n.x - b.w + ov, Math.min(x, n.x + n.w - ov))
-      }
-    }
-    quickMonitorsRoot.dragTo(m, Math.round(x), Math.round(y))
+  // Drop like omarchy's dropDisplay (QuickModels.dropPosition): flush against a side of another display, snapped
+  // along it within 8 map px; nowhere free → back to where the drag started. Then shift everything so the mirror
+  // source (eDP-1) stays at 0,0: another display's drop never moves it.
+  function endDrag(m, s, start) {
+    const r = b => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) })
+    const others = QuickModels.enabledMonitors(quickMonitorsRoot.mons).filter(o => o.name !== m.name && !QuickModels.isMirroring(o))
+      .map(o => r(quickMonitorsRoot.box(o)))
+    const p = QuickModels.dropPosition(r(quickMonitorsRoot.box(m)), others, 8 / Math.max(0.0001, s)) || start
+    quickMonitorsRoot.dragTo(m, p.x, p.y)
     const main = quickMonitorsRoot.monitorPrimary(), o0 = main ? quickMonitorsRoot.pos(main) : { x: 0, y: 0 }
     const d = {}
     for (const mon of QuickModels.enabledMonitors(quickMonitorsRoot.mons)) {
@@ -409,6 +391,8 @@ Item {
     onExited: (code) => {
       const out = ((monOut.text || "") + (monErr.text || "")).trim()
       quickMonitorsRoot.monStatus = (code === 0 ? (out || "ok") : (out || ("fail " + code)))
+      if (code === 0 && quickMonitorsRoot.placeAfter) { Quickshell.execDetached([root.binDir + "/asahi-monitor-scale", "place"]); monDelay.restart() }
+      quickMonitorsRoot.placeAfter = false
       Qt.callLater(function(){ if (!monScan.running) monScan.running = true })
     }
   }
@@ -756,7 +740,7 @@ Item {
               property point start
               onActiveChanged: {
                 if (active) { vizArea.frozen = vizArea.liveGeom; quickMonitorsRoot.selectedName = modelData.name; start = Qt.point(vizMon.p.x, vizMon.p.y) }
-                else { quickMonitorsRoot.endDrag(modelData, vizArea.geom.s); vizArea.frozen = null }
+                else { quickMonitorsRoot.endDrag(modelData, vizArea.geom.s, start); vizArea.frozen = null }
               }
               onTranslationChanged: if (active) quickMonitorsRoot.dragTo(modelData,
                 start.x + translation.x / vizArea.geom.s, start.y + translation.y / vizArea.geom.s)

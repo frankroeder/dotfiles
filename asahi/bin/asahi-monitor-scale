@@ -5,6 +5,7 @@
 #   asahi-monitor-scale set <scale> [output]
 #   asahi-monitor-scale apply               re-eval saved scales except HDMI/DP (asahi-hdmi sync owns those)
 #   asahi-monitor-scale status [output]     "<name> <scale> <legal scales...>"
+#   asahi-monitor-scale place               re-place the externals (the Displays pane changed eDP-1 itself)
 #
 # Legal = logical size divides the mode evenly, in 1/120 units like
 # quick_models.js cleanScale. The chosen scale is saved per output in
@@ -98,8 +99,9 @@ case "$action" in
     printf '%s\n' "$target" >"$dir/$name"
     exit 0
     ;;
+  place) place_externals; exit 0 ;;
   up | down | cycle | status) name="${2:-$(focused_monitor)}" ;;
-  *) echo "usage: asahi-monitor-scale {up|down|cycle|set <scale>|remember <scale>|apply|status} [output]" >&2; exit 2 ;;
+  *) echo "usage: asahi-monitor-scale {up|down|cycle|set <scale>|remember <scale>|apply|place|status} [output]" >&2; exit 2 ;;
 esac
 
 [ -n "$name" ] || { echo "asahi-monitor-scale: no focused monitor" >&2; exit 1; }

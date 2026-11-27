@@ -1038,37 +1038,11 @@ comp_asahi_battery_alerts() {
 }
 
 comp_asahi_wallpapers() {
-  local dir="${ASAHI_WALLPAPERS_DIR:-$HOME/Pictures/wallpaper}"
-  # Animated wallpapers only (2026-11-09): the old still collection (mylinuxforwork git checkout) moves to a backup once.
-  if [ -d "$dir/.git" ] && [ ! -e "$dir-backup" ]; then
-    print_step "Moving the still wallpapers to $dir-backup"
-    mv "$dir" "$dir-backup" || { print_error "failed to move $dir to $dir-backup"; exit 1; }
-    if [ -d "$dir-backup/omarchy" ]; then mv "$dir-backup/omarchy" "$dir"; fi
-  fi
-  # Background intros (omarchy themes): each clip + the still it ends on, as $dir/<theme>-<bg> and
-  # $dir/intros/<theme>-<stem>.mp4 (WallpaperIntro.qml plays <dir>/intros/<stem>.mp4). ~86 MB.
-  print_step "Downloading animated wallpapers (omarchy background intros)"
-  local base=https://raw.githubusercontent.com/omacom/omarchy/quattro/themes pair theme bg stem out
-  mkdir -p "$dir/intros"
-  for pair in catppuccin-latte/1-color-fade.webp catppuccin/1-totoro.webp catppuccin/2-waves.webp \
-    catppuccin/3-blue-eye.webp ethereal/1-cosmic.webp everforest/1-tree-tops.webp flexoki-light/1-orb.webp \
-    hackerman/1-synth-scape.jpg last-horizon/1-eyes-wide.webp \
-    matte-black/0-ship-at-sea.jpg miasma/01-nature-of-fear.webp nord/0-black-moon.jpg \
-    ristretto/0-launch.webp rose-pine/1-funky-shapes.webp vantablack/0-dot-hands.webp \
-    white/1-white.webp; do
-    theme=${pair%%/*} bg=${pair#*/}
-    stem=${bg%.*} out="$dir/intros/$theme-$stem.mp4"
-    [ -s "$out" ] && continue
-    if curl -fsSL -o "$dir/$theme-$bg.part" "$base/$theme/backgrounds/$bg" &&
-      curl -fsSL -o "$out.part" "$base/$theme/backgrounds/intros/$stem.mp4"; then
-      mv "$dir/$theme-$bg.part" "$dir/$theme-$bg" && mv "$out.part" "$out"
-    else
-      rm -f "$dir/$theme-$bg.part" "$out.part"
-      print_warning "background intro $pair failed to download"
-    fi
-  done
+  # Hand-picked (2026-11-28): stills + intros/<stem>.mp4 are put into $dir by hand, nothing is fetched or converted.
+  # The shell scans ~/Pictures/wallpaper (WallpaperService.qml) and plays <dir>/intros/<stem>.mp4 (WallpaperIntro.qml).
+  local dir="${ASAHI_WALLPAPERS_DIR:-$HOME/Pictures/wallpaper}" state="${XDG_STATE_HOME:-$HOME/.local/state}" first
+  [ -d "$dir" ] || print_warning "$dir missing: add the wallpapers (+ intros/) by hand"
   # First run: hyprpaper starts on the lock-wallpaper link, which the picker only writes on a pick.
-  local state="${XDG_STATE_HOME:-$HOME/.local/state}" first
   if [ ! -s "$state/quickshell/wallpaper.conf" ]; then
     first=$(find "$dir" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n 1)
     if [ -n "$first" ]; then

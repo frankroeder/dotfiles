@@ -196,6 +196,8 @@ ShellRoot {
     property string focusScreenName: ""
 
     onActiveChanged: {
+        // No cursor over the saver (omarchy's native saver); motion still dismisses. asahi-screensaver stop restores it too.
+        Quickshell.execDetached(["hyprctl", "eval", "hl.config({ cursor = { invisible = " + root.active + " } })"]);
         if (active) {
             const mon = Hyprland.focusedMonitor;
             const screens = Quickshell.screens;

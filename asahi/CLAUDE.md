@@ -165,7 +165,11 @@ relabel filter.
   `Super+Ctrl+Alt+R`, Monitors pane 15 s auto-revert (unless Keep). Mode pill icons white + alpha (`panes/icons/`;
   `MultiEffect` tints one color); greyed laptop-only (Extend's reload blinks eDP-1), not for a plugged disabled
   external. Drag-arrange: **position-only** `hl.monitor` (partial rules merge with live mode/scale); revert
-  re-evaluates old positions (reload re-modesets HDMI / DP). Keep → `asahi-hdmi save` →
+  re-evaluates old positions (reload re-modesets HDMI / DP). Drop snap (omarchy v4.6 `dropDisplay`, 2026-11-27):
+  flush against a side of another output, start / centre / end within 8 map px, overlapping spots skipped, no free
+  spot = back to the drag start (`quick_models.js` `dropPosition`). Mode pills stay W×H with every rate (his call
+  2026-11-27: omarchy's 1080p / 4K labels and ≥ 59.5 Hz filter were built and rejected). An eDP-1 scale change from the pane runs `asahi-monitor-scale place`
+  (externals re-placed like Super+Ctrl+±; before, DP-1 kept its old x and overlapped). Keep → `asahi-hdmi save` →
   `~/.local/state/asahi/monitor-layout.json` (per sink desc + scales; `layout_fields` prefers it); Extend →
   `asahi-hdmi reset` + reload. No primary display; eDP-1 = mirror source + 0,0 anchor. USB-C `DP-n` are gated like
   HDMI-A-1 (`gated` list in `monitors.lua`; last named rule wins: reverse scan). Aurora's DTB gives each USB-C port its
@@ -658,11 +662,13 @@ relabel filter.
   (`$XDG_RUNTIME_DIR/asahi-wallpaper-intro-boot`), `WallpaperService.wallpaperSet` (picker, Super+B), every unlock.
   The lock's background = `lock-screen` link → the clip's first frame (`WallpaperService.linkLockScreen`; the still
   without a clip), so unlock plays forward (eyes open). **Animated wallpapers only** (2026-11-09): `~/Pictures/wallpaper`
-  = omarchy's theme intros (minus lumon, retro-82: 16)' end stills (`<theme>-<bg>`) + `intros/<theme>-<stem>.mp4`,
-  fetched by `comp_asahi_wallpapers`; the old still collection (mylinuxforwork checkout) was moved once to
+  = omarchy theme intros' end stills (`<theme>-<bg>`) + `intros/<theme>-<stem>.mp4`, **hand-picked** (his call
+  2026-11-28: the dotfiles only point at the folder; no omarchy fetch, no conversion): `comp_asahi_wallpapers` just
+  seeds the first-run wallpaper. A still with an intro is never kept twice (a plain copy showed up as a second, static
+  entry in the picker). The old still collection (mylinuxforwork checkout) was moved once to
   `~/Pictures/wallpaper-backup`. Picker centre window loops its clip muted only while the picker is shown
   (`WallpaperCarousel` `Video`, `playing`: hidden, it kept decoding at ~50 % of a core; `WallpaperService.introClip`).
-  Decode is software (QtMultimedia → ffmpeg-free: H.264 via OpenH264, VP9, AV1);
+  Decode: QtMultimedia → ffmpeg-free (H.264 via OpenH264 in software; VP9 in hardware, see Intro codecs);
   ffmpeg-free cannot *encode* H.264 (`libopenh264` can). No clip = nothing happens. qs hot reload missed a replaced
   file once (2026-11-09): restart qs (Super+Ctrl+Alt+W) when a change does not show.
   **Rejected 2026-11-18** (built and taken out the same day, his words: "do not play video over my windows", "no
@@ -671,6 +677,15 @@ relabel filter.
   of a blur into a frosted desktop) and a blurred / saturated first frame as the lock's background. The intro is the
   desktop background on unlock exactly as on a fresh wallpaper pick: Bottom layer, behind the windows; the lock shows
   the sharp first frame.
+- **Intro codecs** (2026-11-27): ffmpeg-free's only H.264 decoder is openh264 (software, ≤ level 5.2): omarchy's
+  2026-11 x264 re-encodes are level 6.0 → every frame "DecodeFrame failed", no intro. The intros in the folder were
+  relabelled once by hand (`ffmpeg -i in.mp4 -c copy -bsf:v h264_metadata=level=5.2 out.mp4`, lossless, decodes clean;
+  a newly added omarchy intro needs the same); frames over 5.2's size cap (3840x2720,
+  e.g. omarchy's hackerman / ristretto loops) cannot be decoded at all. VP9 decodes on the AVD over VA-API
+  (libva-v4l2-request): ~3 % of a core in qs vs ~67 % for the same clip via openh264. AV1 is no option: Qt picks
+  ffmpeg's hw-only `av1` decoder (not dav1d), spins at 172 % with no picture.
+  **Rejected 2026-11-28**: omarchy v4.6 background loops (clip repeating behind the windows after the intro; built,
+  AC / idle / lock / fullscreen gated, VP9) — his words: "I really don't want the background to keep moving".
 - **Wallpaper span** (idea: omarchy-wallpaper-cutter): `asahi-wallpaper-span` cuts the wallpaper across the live
   layout (logical px; slices in `~/.cache/asahi/wallpaper-span/`, only live set kept). Bezel `gap`: one value, all
   seams. EDID mm unused (LG reports 700x400). hyprpaper keeps per-monitor entries over the `,path` wildcard — every set
@@ -1047,7 +1062,10 @@ relabel filter.
   runs `off`. Sleep skips while Claude Code works (Stay awake), a sink carries signal
   (`pw-record -P '{ stream.capture.sink = true }'` on its monitor, else it records the mic; pre-volume: muted counts)
   or an external is on (`external_on` in `lib/common.sh`; `FALLBACK` is not one). `off`: flock single-instance
-  (coalesces wake bursts), retries a refused suspend. Saver: one
+  (coalesces wake bursts), retries a refused suspend. Saver (omarchy's native saver, 2026-11-27): no cursor while up
+  (`hl.config cursor.invisible` from its `onActiveChanged`, restored also by every `asahi-screensaver stop`: a dead saver
+  left it hidden) and no layer fade (`screensaver` `no_anim`: shows / goes at once). Their Rust saver (ttfx, CPU, no
+  theme) not ported: our `ascii` scene is its look. One
   shared tick, no per-scene timers; Life's recursive source not `live`. Saver keys need `focus: true` on its Loader
   and no `focusable:` (overrides `WlrLayershell.keyboardFocus`).
   **Aurora: a key or trackpad click wakes s2idle** (dockchannel-hid wakeup source; touches don't; no lid check, logind

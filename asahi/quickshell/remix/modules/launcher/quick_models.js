@@ -296,6 +296,42 @@ function abutPosition(monitor, newW, newH, others) {
   return Math.round(bestX) + "x" + Math.round(bestY)
 }
 
+// Drop position along another display's edge: at least 1 px shared, snapped to its start / centre / end within `snap`.
+function alignAlong(v, size, start, len, snap) {
+  v = Math.max(start - size + 1, Math.min(v, start + len - 1))
+  var best = v
+  var bestDist = Infinity
+  var stops = [start, start + (len - size) / 2, start + len - size]
+  for (var i = 0; i < stops.length; i++) {
+    var d = Math.abs(stops[i] - v)
+    if (d <= snap && d < bestDist) { best = stops[i]; bestDist = d }
+  }
+  return best
+}
+
+// Drop snapping (omarchy dropDisplay): the dragged box `b` ({x, y, w, h}, x/y = drop point) goes flush against a side of
+// one of `others`, slid along that edge (alignAlong); candidates overlapping any display are out, the one nearest the
+// drop point wins. null = nowhere free (snap back). Rounded: logical px.
+function dropPosition(b, others, snap) {
+  var best = null
+  var bestDist = Infinity
+  function free(c) {
+    return others.every(function(o) { return c.x >= o.x + o.w || o.x >= c.x + b.w || c.y >= o.y + o.h || o.y >= c.y + b.h })
+  }
+  for (var i = 0; i < others.length; i++) {
+    var o = others[i]
+    var ax = alignAlong(b.x, b.w, o.x, o.w, snap)
+    var ay = alignAlong(b.y, b.h, o.y, o.h, snap)
+    var cands = [[o.x - b.w, ay], [o.x + o.w, ay], [ax, o.y - b.h], [ax, o.y + o.h]]
+    for (var j = 0; j < cands.length; j++) {
+      var c = { x: Math.round(cands[j][0]), y: Math.round(cands[j][1]) }
+      var d = Math.hypot(c.x - b.x, c.y - b.y)
+      if (d < bestDist && free(c)) { best = c; bestDist = d }
+    }
+  }
+  return best
+}
+
 function matchingScaleIndex(scales, currentScale, width, height) {
   var current = Number(currentScale)
   if (!Array.isArray(scales) || !isFinite(current)) return -1
@@ -982,6 +1018,8 @@ if (typeof module !== "undefined") {
     isMirroring: isMirroring,
     mirrorSource: mirrorSource,
     mirrorTargets: mirrorTargets,
+    alignAlong: alignAlong,
+    dropPosition: dropPosition,
     parseModeString: parseModeString,
     resolutionOptions: resolutionOptions,
     refreshOptions: refreshOptions,

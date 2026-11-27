@@ -44,4 +44,7 @@ case "$action" in
     ;;
 esac
 
+# The saver hides the cursor while up and restores it itself; one that died while up left it hidden.
+if [ "$action" = stop ]; then hyprctl eval 'hl.config({ cursor = { invisible = false } })' >/dev/null 2>&1; fi
+
 exec qs -c screensaver ipc call saver "$action"

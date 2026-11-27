@@ -133,6 +133,22 @@ assert.strictEqual(M.formatRefresh(59.95), "59.95 Hz")
 assert.strictEqual(M.formatRefresh(59.951), "59.95 Hz")
 assert.strictEqual(M.sameRefresh(59.951, 59.95), true)   // hyprctl precision vs mode string
 assert.strictEqual(M.sameRefresh(60, 59.94), false)
+
+// --- drop snapping (omarchy dropDisplay), logical px ---
+assert.strictEqual(M.alignAlong(100, 500, 0, 1000, 8), 100)
+assert.strictEqual(M.alignAlong(245, 500, 0, 1000, 8), 250, "centre")
+assert.strictEqual(M.alignAlong(-3, 500, 0, 1000, 8), 0, "start")
+assert.strictEqual(M.alignAlong(2000, 500, 0, 1000, 8), 999, "at least 1 px shared")
+const edpBox = { x: 0, y: 0, w: 1512, h: 982 }
+const dp = (x, y) => ({ x: x, y: y, w: 2560, h: 1440 })
+assert.deepStrictEqual(M.dropPosition(dp(-494, 990), [edpBox], 80), { x: -524, y: 982 }, "below eDP-1, centred")
+assert.deepStrictEqual(M.dropPosition(dp(1530, 40), [edpBox], 80), { x: 1512, y: 0 }, "right, top edges flush")
+assert.deepStrictEqual(M.dropPosition(dp(1530, 1000), [edpBox], 8), { x: 1512, y: 981 }, "corner: nearest side, 1 px shared")
+assert.deepStrictEqual(M.dropPosition(dp(-2600, -1300), [edpBox], 8), { x: -2560, y: -1300 }, "left, no stop in reach: y kept")
+const below = { x: -524, y: 982, w: 2560, h: 1440 }
+assert.deepStrictEqual(M.dropPosition({ x: -200, y: 1000, w: 1920, h: 1080 }, [edpBox, below], 8),
+  { x: -204, y: 2422 }, "below eDP-1 is taken (left / right overlap it too): under that one, centred")
+assert.strictEqual(M.dropPosition(dp(0, 0), [], 8), null, "nothing to snap to: snap back")
 assert.strictEqual(M.matchingScaleIndex(scales, "9.99", 2560, 1600), -1)
 
 const remembered = M.rememberEnabledMonitor({}, {
