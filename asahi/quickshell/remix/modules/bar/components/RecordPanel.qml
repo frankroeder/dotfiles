@@ -19,7 +19,7 @@ PopupWindow {
   readonly property bool rec: Services.Recorder.running
 
   visible: root.panelOpen || popOut.running
-  onPanelOpenChanged: if (root.panelOpen) { popOut.stop(); popIn.restart() } else popOut.restart()
+  onPanelOpenChanged: if (root.panelOpen) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
   color: "transparent"
   anchor.edges: Edges.Bottom
   anchor.margins.bottom: -BarModel.popupDrop(root.barHost ? root.barHost.height : Style.barHeight, Style.barHeight)  // negative = below

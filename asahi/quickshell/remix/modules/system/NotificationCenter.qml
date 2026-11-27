@@ -749,7 +749,9 @@ Scope {
 
     Connections {
       target: root
-      function onHistoryVisibleChanged() { if (root.historyVisible) { sheetPopOut.stop(); sheetPopIn.restart() } else sheetPopOut.restart() }
+      function onHistoryVisibleChanged() {
+        if (root.historyVisible) { sheetPopOut.stop(); sheetPopIn.restart() } else { sheetPopIn.stop(); sheetPopOut.restart() }
+      }
     }
     Menu.MenuPopIn { id: sheetPopIn; target: sheetCard }
     Menu.MenuPopOut { id: sheetPopOut; target: sheetCard }

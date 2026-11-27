@@ -510,7 +510,7 @@ Rectangle {
     id: popup
     readonly property bool shouldShow: !!root.barHost && root.barHost.openPanel === "ccu"
     visible: shouldShow || popOut.running
-    onShouldShowChanged: if (shouldShow) { popOut.stop(); popIn.restart() } else popOut.restart()
+    onShouldShowChanged: if (shouldShow) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
     color: "transparent"
     anchor.item: root
     anchor.edges: Edges.Bottom

@@ -33,9 +33,9 @@ PopupWindow {
   readonly property real heatpipeW: (root.barHost && root.barHost.heatpipeW >= 0) ? root.barHost.heatpipeW : NaN
   readonly property var cores: (root.barHost && root.barHost.cpuCores) ? root.barHost.cpuCores : []
 
-  visible: root.panelOpen || growOut.running
+  visible: root.panelOpen || popOut.running
   onPanelOpenChanged: {
-    if (root.panelOpen) { growOut.stop(); growIn.restart() } else { growIn.stop(); growOut.restart() }
+    if (root.panelOpen) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
     if (!root.panelOpen) {   // a fresh minute per open (and no last open's rates for the first 2 s)
       root.ioPrev = null; root.ioHist = { rx: [], tx: [], rd: [], wr: [] }; root.io = { rx: 0, tx: 0, rd: 0, wr: 0 }
     }
@@ -248,24 +248,14 @@ PopupWindow {
     }
   }
 
-  // Unfolds out of its chip (container transform): a chip-wide pill under the chip grows into the card, the content
-  // stays where the full card puts it (the clip reveals it) and fades in past a third. Once per open / close.
-  property real grow: 0
-  readonly property real chipW: root.anchor.item ? Math.min(root.width, root.anchor.item.width + 8) : 140
-  NumberAnimation {
-    id: growIn; target: root; property: "grow"; to: 1
-    duration: Style.reduceMotion ? 100 : Style.menuSpringFastMs; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.menuEnter
-  }
-  NumberAnimation {
-    id: growOut; target: root; property: "grow"; to: 0
-    duration: Style.menuExitMs + 40; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.menuExit
-  }
+  // Enter / exit like the usage and calendar popups (MenuPopIn / MenuPopOut from the bar edge).
+  Menu.MenuPopIn { id: popIn; target: card }
+  Menu.MenuPopOut { id: popOut; target: card }
 
   ClippingRectangle {
     id: card
-    x: Math.round((root.width - width) / 2)
-    width: root.chipW + (root.width - root.chipW) * root.grow
-    height: 34 + (root.height - 34) * root.grow   // 34: about a bar chip
+    anchors.fill: parent
+    transformOrigin: Item.Top
     color: Style.m3surfaceSolid
     radius: Style.menuRadiusLg
     border.color: Style.popupBorder
@@ -273,11 +263,10 @@ PopupWindow {
 
     Flickable {
       id: flick
-      x: Style.popupPad - card.x
+      x: Style.popupPad
       y: Style.popupPad
       width: root.width - 2 * Style.popupPad
       height: root.height - 2 * Style.popupPad
-      opacity: Math.max(0, Math.min(1, (root.grow - 0.35) / 0.5))
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       contentHeight: col.implicitHeight

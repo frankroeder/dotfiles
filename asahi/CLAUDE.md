@@ -367,7 +367,9 @@ relabel filter.
   (`WavySeekBar.live: root.visible`; else repainted while closed, +1.4 % CPU). IPC `media panel` → focused screen
   (`mediaPanelRequested` → `BarHost.requestPanel`). Rounded content needs `ClippingRectangle` (`clip` is rectangular).
   Lyrics strip (`services/Lyrics.qml`; Apple Music player, record title + artist = MPRIS ones): 3 fixed rows under the
-  row, kept through a track change (no jump), gone for a track without lyrics; tick 250 ms while synced; click = seek;
+  row, kept through a track change (no jump), gone for a track without lyrics; opens / closes on the 200 ms effects curve
+  (`MediaCard.lyricsT`: card height + strip fade; the bar popup keeps the strip's room while lyrics are available,
+  masked to the card, so its window never resizes); tick 250 ms while synced; click = seek;
   corner toggle → `~/.local/state/asahi/media-lyrics` (`on|off`).
 - **Apple Music app**: `asahi-apple-music` = Chromium `--app`, own profile (→ own MPRIS player, named via
   `/proc/<pid>/cmdline`, space-joined). Widevine: copies main profile's CDM hint (else previews only).
@@ -428,9 +430,9 @@ relabel filter.
   the sender's icon as a badge (`appIconFor`: senders without an icon get their desktop entry's via `heuristicLookup`
   of the app name; our own `screenshot` / `record` senders match none: no badge). Declined: meters with a gap + stop
   dot, OSD pill, see-through launcher panels, date-picker calendar, slider value in the handle, all-mono, port watts.
-  Motion (each once per open, off under `reduceMotion`, nothing loops): SysPanel **unfolds from its chip** (container
-  transform: `ClippingRectangle` chip-wide → card on `Style.menuEnter`, content laid out for the full card and faded in
-  past a third; the other bar popups keep `MenuPopIn`); launcher **open cascade** (result rows and rail entries rise in
+  Motion (each once per open, off under `reduceMotion`, nothing loops): SysPanel enters / leaves like every bar popup
+  (`MenuPopIn` / `MenuPopOut`, his ask 2026-11-27: same as usage + calendar; the chip-wide unfold was dropped);
+  launcher **open cascade** (result rows and rail entries rise in
   12 / 10 ms apart, 200 ms each, no lead pause; `openGen` / `cascadeNow()`: only within 250 ms of the open, never while typing; selection pill and
   highlight follow their item's `enterT`); **shared-axis** pane switch (`paneDir` from `selectDeckIndex`: 16 px from the
   direction of travel on the 200 ms effects curve, no fade; panes build in a background slot); app grid **ripple** from the centre
@@ -439,7 +441,7 @@ relabel filter.
   Motion review (2026-11-26, his ask "snappy, no fluff"; sheets + clips `~/Downloads/quickshell-pass5/motion/`): a
   Behavior picks `exit` from its own `targetValue` (bound to the owner's state, e.g. `chromeReveal < 1`, it was read
   stale: the launcher opened on the exit curve, <10 % visible after 110 ms); `MenuSpring` spring 12 / damping 0.7
-  (90 % ~110 ms, trailing ~180 ms, settled ~320 ms; was 225 / 352 / 650); SysPanel unfold = `menuSpringFastMs`;
+  (90 % ~110 ms, trailing ~180 ms, settled ~320 ms; was 225 / 352 / 650);
   ripple 300 + 200 ms; bar workspace icons 15 ms apart, no OutBack. Quick pane keyboard steps froze ~0.4 s under load
   (the pane was built in one frame, pill + fade ran out inside it): two Loader slots, the next pane builds
   asynchronously in the hidden one and they swap in one frame (one async Loader blanked the pane while it built: a
@@ -511,8 +513,10 @@ relabel filter.
   1 / (n − 1)), a `detents` step lands on the 5 % grid; `MenuSpring` epsilon 0.25 (no sub-pixel tail).
   `MenuScrollBar.overflow` is synced after `size` settles (`Qt.callLater`) and the launcher's `resultCount` is written
   deferred: bound, both looped while leaving Windows / Files mode (rows kept a 9 px scrollbar reserve). Window
-  inspector: a failed capture drops the ScreencopyView context (0.2.1); no frame yet → the source is re-set once. Motion (his picks, M3 / M4): pill / chip / icon-button press on `MenuAnim { fast }`; lock dots: each 18 px slot grows /
-  closes on the fast spring (the row glides, a deleted dot shrinks + fades; demo IPC `lock state add|del`);
+  inspector: a failed capture drops the ScreencopyView context (0.2.1); no frame yet → the source is re-set once.
+  Motion (his picks, M3 / M4): pill / chip / icon-button press on `MenuAnim { fast }`; lock dots: each 18 px slot
+  grows on the fast spring, closes on `exit` with its dot (the spring's overshoot took it to −1.6 px; the row glides,
+  a deleted dot shrinks + fades; demo IPC `lock state add|del`; judge it above 20 % or on AC — `reduceMotion` snaps it);
   `Menu.MenuSpring` (velocity-keeping `SpringAnimation`, overdamped) on the selection pill edges and the OSD fill
   (stiffened in the 2026-11-26 motion review). Dark weights `wghtBody / wghtTitle` (variableAxes 450 / 550, dark only, never on StyledText). Bold → DemiBold; pill / chip
   `numeric` = tnum. Workspaces: capsule edges stretch (B1), static urgent dot (B2,
@@ -1005,7 +1009,8 @@ relabel filter.
   Only `can_sleep` asks (`status`): `off` locks + darkens, its 60 s retry sleeps once the last marker goes, no input
   needed. No logind `sleep` block inhibitor: under `LidSwitchIgnoreInhibited=no` it holds lid suspend too (and
   `asahi-clamshell`'s `lid_blocked` would blank + lock a shut lid instead). Hooks print nothing (UserPromptSubmit
-  stdout joins the prompt), never exit 2 (blocks the tool). Bar: the cup in dim amber + "Claude Code working (N)"
+  stdout joins the prompt), never exit 2 (blocks the tool); one run at a time (`claude-activity.lock`, ≤ 2 s wait:
+  parallel tool hooks raced the count / waiting files). Bar: the cup in dim amber + "Claude Code working (N)"
   tooltip from `claude-activity.count` (FileView; rewritten on change, gone at 0; `status` every 5 min while it lives
   prunes a crashed session). `asahi_idle_test.sh` covers it.
   **Waiting for you** (2026-11-25, his pick; idea: Ricelin; a cup state was rejected: the cup is stay awake): `wait`
@@ -1016,7 +1021,7 @@ relabel filter.
   = `hyprctl activewindow` at the last `start` (all Ghostty windows share one pid: the process tree cannot tell), used
   only so that nothing is shown while that window has the focus; every later hook of the session clears it. `status`
   checks windows only when `hyprctl clients` answers (the last window closed = `[]` drops the wait; a wait with no
-  window noted stays); while one waits, the usage chip runs `status` on each Hyprland `closewindow` (no timer). Hooks are not in his settings.json yet (the classifier refuses edits there: he runs the script).
+  window noted stays); while one waits, the usage chip runs `status` on each Hyprland `closewindow` (no timer).
 - **Idle (macOS-shaped)**: why hypridle (2026-11-23, his question): Hyprland has no idle actions of its own and logind
   sees no Wayland idle, so something must turn "no input for N minutes" into dim / lock / dark / sleep, lock before
   every sleep (and hold it until the lock is up: `inhibit_sleep = 3`), run the after-wake steps, and honour apps'

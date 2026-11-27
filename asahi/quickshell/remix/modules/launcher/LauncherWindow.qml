@@ -67,7 +67,13 @@ Scope {
   property int launcherWorkspaceId: 1
   property int resultCount: 0
   function syncResultCount() { if (!root.quickMode && resultsList) root.resultCount = resultsList.count }
-  function listToTop() { if (!root.quickMode && resultsList) { resultsList.currentIndex = 0; root.selectedIndex = 0 } }
+  function listToTop() {
+    if (root.quickMode || !resultsList) return
+    const v = filteredApps.values || []
+    const i = v.length > 1 && v[0] && v[0].id === "power-warn" ? 1 : 0
+    resultsList.currentIndex = i
+    root.selectedIndex = i
+  }
   property int deVersion: 0
   property int dictVersion: 0
   property string dictStatus: ""
@@ -2694,15 +2700,7 @@ Scope {
   // typed "restart" + held Enter held the warning).
   Connections {
     target: filteredApps
-    function onValuesChanged() {
-      Qt.callLater(() => {
-        const v = filteredApps.values || []
-        if (root.selectedIndex === 0 && v.length > 1 && v[0] && v[0].id === "power-warn") {
-          root.selectedIndex = 1
-          if (resultsList) resultsList.currentIndex = 1
-        }
-      })
-    }
+    function onValuesChanged() { Qt.callLater(() => { if (root.selectedIndex === 0) root.listToTop() }) }
   }
   function withPowerWarnings(list) {
     if (!root.powerWarnings.length || !list.some(e => e && e.confirm)) return list
@@ -3271,7 +3269,7 @@ Scope {
               }
               root.scheduleDictLookup()
               root.scheduleFileLookup()
-              if (resultsList) resultsList.currentIndex = 0
+              root.listToTop()   // an unchanged row set sends no valuesChanged: the power-warn skip runs here too
               if (root.fileMode) root.updateFilePreview()
             }
 

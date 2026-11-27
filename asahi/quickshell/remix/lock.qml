@@ -397,7 +397,7 @@ ShellRoot {
                   readonly property bool on: index < lock.pw.length
                   width: on ? 18 : 0
                   height: 10
-                  Behavior on width { Menu.MenuAnim { fast: true } }
+                  Behavior on width { id: slotW; Menu.MenuAnim { fast: slotW.targetValue > 0; exit: slotW.targetValue === 0 } }
                   onOnChanged: if (on && !Style.reduceMotion) cool.restart()
                   Rectangle {
                     id: dot

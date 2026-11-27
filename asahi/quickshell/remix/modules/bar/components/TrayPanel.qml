@@ -41,7 +41,11 @@ PanelWindow {
 
   visible: shouldShow || popOut.running
   // A menu opened from here is a sibling window (SystemTray's): it goes with the panel, grab and all.
-  onShouldShowChanged: if (shouldShow) { popOut.stop(); popIn.restart() } else { popOut.restart(); if (root.menuShown) root.trayMenu.close() }
+  onShouldShowChanged: {
+    if (shouldShow) { popOut.stop(); popIn.restart(); return }
+    popIn.stop(); popOut.restart()
+    if (root.menuShown) root.trayMenu.close()
+  }
   color: "transparent"
   // Focusable for the grab below (HyprlandFocusGrab dies on focusable: false).
   focusable: true

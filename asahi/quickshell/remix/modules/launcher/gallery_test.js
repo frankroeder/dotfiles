@@ -24,6 +24,32 @@ const mapped = G.mapPaths("/home/x/Videos/recording-a.mp4\n/home/x/Videos/record
 if (mapped.length !== 2 || mapped[0].label !== "a" || mapped[1].path !== "/home/x/Videos/recording-b.mp4") throw new Error("map");
 if (G.mapPaths("").length !== 0) throw new Error("empty scan");
 
+// Short (< 0.5 s) clip falls back to frame 0 instead of writing an empty thumb (also over an older thumb);
+// a broken file writes a 0-byte marker.
+const { execFileSync } = require("child_process");
+const os = require("os");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gallery-test-"));
+try {
+  const vids = path.join(tmp, "Videos");
+  fs.mkdirSync(vids, { recursive: true });
+  const shortClip = path.join(vids, "recording-short.mp4");
+  const brokenClip = path.join(vids, "recording-broken.mp4");
+  // mpeg4: built into Fedora's ffmpeg-free (libopenh264 can be the noopenh264 stub).
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=0.2", "-c:v", "mpeg4", shortClip]);
+  fs.writeFileSync(brokenClip, "not-an-mp4");
+  fs.mkdirSync(G.thumbDir(tmp, true), { recursive: true });
+  fs.writeFileSync(G.thumbPath(shortClip, tmp), "stale");
+  fs.utimesSync(G.thumbPath(shortClip, tmp), 0, 0);
+  const out = execFileSync("sh", ["-c", G.scanCommand("videos", tmp)], { encoding: "utf8" });
+  if (out.indexOf("recording-short.mp4") === -1) throw new Error("short clip missing from scan");
+  const shortThumb = fs.readFileSync(G.thumbPath(shortClip, tmp));
+  const brokenThumb = fs.statSync(G.thumbPath(brokenClip, tmp));
+  if (shortThumb[0] !== 0xff || shortThumb[1] !== 0xd8) throw new Error("short (< 0.5 s) clip: no fresh JPEG thumb");
+  if (brokenThumb.size !== 0) throw new Error("broken clip should leave 0-byte marker");
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 const qml = fs.readFileSync(path.join(__dirname, "LauncherWindow.qml"), "utf8");
 if (qml.indexOf("gallery.js") === -1) throw new Error("LauncherWindow must import gallery.js");
 if (qml.indexOf("scanVideos") === -1 || qml.indexOf("galleryKind") === -1) throw new Error("LauncherWindow must have the videos tab");

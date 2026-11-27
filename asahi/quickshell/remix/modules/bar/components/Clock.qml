@@ -223,7 +223,7 @@ Item {
 
     Connections {
       target: root
-      function onShowCalendarChanged() { if (root.showCalendar) { popOut.stop(); popIn.restart() } else popOut.restart() }
+      function onShowCalendarChanged() { if (root.showCalendar) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() } }
     }
     Menu.MenuPopIn { id: popIn; target: calCard }
     Menu.MenuPopOut { id: popOut; target: calCard }

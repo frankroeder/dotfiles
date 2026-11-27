@@ -27,8 +27,14 @@ Singleton {
   // MediaCard's strip: kept up to 4 s while a new track's record is on its way (no jump between tracks), gone for a
   // track without lyrics (its record has no lines) or whose record never matches (titles differ: no empty strip).
   property bool waiting: false
+  // Only a track that showed lines keeps the strip (after one without, `waiting` opened an empty strip for 4 s).
+  property bool hadLyrics: false
+  onLinesChanged: if (root.current) root.hadLyrics = root.lines.length > 0
   // On `current` (not the track key): a new track's record may land before MPRIS has its title.
-  onCurrentChanged: if (!root.current) { root.waiting = true; waitT.restart() }
+  onCurrentChanged: {
+    if (root.current) { root.hadLyrics = root.lines.length > 0; root.waiting = false }
+    else if (root.hadLyrics) { root.waiting = true; waitT.restart() }
+  }
   Timer { id: waitT; interval: 4000; onTriggered: root.waiting = false }
   readonly property bool shown: root.available && root.enabled && (root.current ? root.lines.length > 0 : root.waiting)
   function indexAt(s) { return LyricsJs.indexAt(root.lines, s) }

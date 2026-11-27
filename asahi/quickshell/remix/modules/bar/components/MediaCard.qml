@@ -10,6 +10,7 @@ import "../../../"
 import "." as Components
 import "../cava_bars.js" as CavaBars
 import "../../../services" as Services
+import "../../menu" as Menu
 
 // Now-playing card (serpantinum's compact music card), shared by the bar's MediaPanel and the
 // launcher's Media pane so both look alike: blurred art backdrop, vinyl disc, source pill, title /
@@ -37,8 +38,12 @@ Rectangle {
     seekHold.restart()
     card.p.position = t
   }
-  // Apple Music lyrics strip under the row (Services.Lyrics).
+  // Apple Music lyrics strip under the row (Services.Lyrics). `lyricsT` 0..1 opens / closes it (200 ms, no overshoot:
+  // the pane below must not bounce); the card grows by the strip, which fades with it (a snapped height jumped).
   readonly property bool lyricsOn: Services.Lyrics.shown
+  readonly property real lyricsH: lyr.height + lyr.anchors.topMargin
+  property real lyricsT: card.lyricsOn ? 1 : 0
+  Behavior on lyricsT { id: lyricsB; enabled: card.live; Menu.MenuAnim { effects: true; exit: lyricsB.targetValue < 1 } }
 
   // Accent from the cover (end-4 PlayerControl, surface-dots MediaCard): the most colourful of four quantized colours,
   // its lightness set for the theme (light on dark panels, dark on paper); the theme accent without art. Once per track
@@ -63,7 +68,7 @@ Rectangle {
 
   color: Style.m3surfaceSolid
   radius: Style.menuRadiusLg
-  implicitHeight: body.implicitHeight + 36 + (card.lyricsOn ? lyr.height + lyr.anchors.topMargin : 0)
+  implicitHeight: body.implicitHeight + 36 + card.lyricsH * card.lyricsT
   clip: true
 
   onLiveChanged: if (card.live && card.p) card.p.positionChanged()
@@ -413,7 +418,8 @@ Rectangle {
     id: lyr
     readonly property real rowH: card.px(22)
     readonly property int cur: Services.Lyrics.synced ? Services.Lyrics.indexAt(card.pos) : -1
-    visible: card.lyricsOn
+    visible: card.lyricsT > 0
+    opacity: card.lyricsT
     anchors { left: parent.left; right: parent.right; top: body.bottom; margins: 18; topMargin: 10 }
     height: lyr.rowH * 3
     clip: true

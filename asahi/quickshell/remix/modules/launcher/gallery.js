@@ -20,12 +20,15 @@ function scanCommand(kind, home) {
     ? "find \"" + s + "\" -maxdepth 1 -type f -name 'recording-*.mp4' 2>/dev/null | sort -r | head -200"
     : "find \"" + s + "\" -maxdepth 1 -type f \\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \\)" +
       " -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -200 | cut -d' ' -f2-"
-  // $1 = file, $2 = thumb folder. A take still being written has no index yet: an empty thumb (no frame);
-  // the growing file stays newer than it, so the next scan tries again.
+  // $1 = file, $2 = thumb folder. Clips under 0.5 s fall back to frame 0; a take still being written has no index yet
+  // and gets an empty thumb (the growing file stays newer than it, so the next scan tries again). The old thumb goes
+  // first: a failed run kept it older than the file, rerun on every scan.
+  const vf = "-frames:v 1 -vf scale=480:300:force_original_aspect_ratio=increase,crop=480:300 -q:v 4"
+  const out = "\"$2/${1##*/}.jpg\""
   const make = video
-    ? "ffmpeg -v error -y -ss 0.5 -i \"$1\" -frames:v 1 -vf scale=480:300:force_original_aspect_ratio=increase,crop=480:300" +
-      " -q:v 4 \"$2/${1##*/}.jpg\" </dev/null 2>/dev/null || : >\"$2/${1##*/}.jpg\""
-    : "magick \"$1\" -thumbnail 480x300^ -gravity center -extent 480x300 -quality 85 \"$2/${1##*/}.jpg\""
+    ? "rm -f " + out + "; ffmpeg -v error -y -ss 0.5 -i \"$1\" " + vf + " " + out + " </dev/null 2>/dev/null; " +
+      "[ -s " + out + " ] || ffmpeg -v error -y -i \"$1\" " + vf + " " + out + " </dev/null 2>/dev/null; [ -s " + out + " ] || : >" + out
+    : "magick \"$1\" -thumbnail 480x300^ -gravity center -extent 480x300 -quality 85 " + out
   // Before listing: thumb every file that has none or an older one (annotated in place; magick,
   // 4 at a time; benchmarked against vips/ffmpeg), drop thumbs whose file is gone.
   return "d=\"" + thumbDir(h, video) + "\"; mkdir -p \"$d\"; l=$(" + list + "); " +

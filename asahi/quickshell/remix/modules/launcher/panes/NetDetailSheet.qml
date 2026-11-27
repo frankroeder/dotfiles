@@ -37,7 +37,8 @@ Rectangle {
   readonly property string formError: sheet.dirty ? NetDetail.ipv4Error(sheet.form) : ""
   readonly property int strength: sheet.ap ? sheet.ap.signal : 0
   // The line beside Revert / Apply: progress or a failure, else what to fix, else what Apply does.
-  readonly property string note: sheet.busy || sheet.statusError || !sheet.dirty ? sheet.status
+  readonly property string note: sheet.busy || sheet.statusError || !sheet.dirty
+    ? (sheet.status || (sheet.busy ? "NetworkManager is busy…" : ""))
     : sheet.formError || (sheet.active ? "Applying reconnects " + sheet.netSsid : "Takes effect on the next connect")
 
   radius: Style.menuRadiusLg

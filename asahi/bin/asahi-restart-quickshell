@@ -10,7 +10,7 @@ bin="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 # relocked, but a restart must never touch it).
 shells() {
   local p
-  for p in $(pgrep -x qs; pgrep -x quickshell); do
+  for p in $(pgrep -u "$UID" -x qs; pgrep -u "$UID" -x quickshell); do
     grep -qa -- 'remix/lock\.qml' "/proc/$p/cmdline" 2>/dev/null || echo "$p"
   done
 }

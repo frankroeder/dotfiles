@@ -19,7 +19,7 @@ Item {
   property string batStatus: ""
   // Until asahi-battery answers: the sysfs capacity it reports (UPower's display device read 4 % off); -1 = none (no "0%").
   FileView { id: capFile; path: "/sys/class/power_supply/macsmc-battery/capacity"; blockLoading: true; printErrors: false }
-  property int batPercentage: parseInt(capFile.text()) || -1
+  property int batPercentage: { const v = parseInt(capFile.text()); return Number.isFinite(v) ? v : -1 }
   property var batClass: []
   property var batLines: []
   property string batTimeRemaining: ""
@@ -251,7 +251,7 @@ Item {
     root.paneSeed("battery", quickBatteryRoot)
     if (paneLive) { limitProc.running = true; histProc.running = true; holdsProc.running = true }
   }
-  Component.onDestruction: root.paneKeep("battery", quickBatteryRoot, ["batIcon", "batStatus", "batPercentage", "batClass", "batLines",
+  Component.onDestruction: root.paneKeep("battery", quickBatteryRoot, ["batIcon", "batStatus", "batClass", "batLines",
     "batTimeRemaining", "batHolding", "smcPower", "chargerV", "chargerA", "smcLoaded", "history", "rateHistory", "limitEnd", "limitStart",
     "limitDesired", "holds"])
 

@@ -61,7 +61,7 @@ Scope {
   onSuppressedChanged: if (root.suppressed) root.shown = false
   // Entry / exit follow `shown` (like the bar popups): restarted from the window's own onVisibleChanged, the pop-in
   // re-entered its visible binding and the card stayed up for good.
-  onShownChanged: if (root.shown) { popOut.stop(); popIn.restart() } else popOut.restart()
+  onShownChanged: if (root.shown) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
 
   PanelWindow {
     visible: root.shown || popOut.running

@@ -34,7 +34,7 @@ PopupWindow {
   // Closed by the light going off (openPanel still "night"): a pending slider `set` would turn it back on.
   onPanelOpenChanged: {
     if (root.panelOpen) { popOut.stop(); popIn.restart(); return }
-    popOut.restart()
+    popIn.stop(); popOut.restart()
     if (root.barHost && root.barHost.openPanel === "night") send.stop()
     root.close()
   }

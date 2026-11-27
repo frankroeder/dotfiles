@@ -184,9 +184,10 @@ Item {
           Text {
             Layout.fillWidth: true
             text: !srvRoot.loaded ? "Reading sockets…"
+              : srvRoot.failed ? "Could not read sockets"
               : srvRoot.lanCount > 0 ? srvRoot.lanCount + (srvRoot.lanCount === 1 ? " port is" : " ports are") + " reachable from the network"
               : "Nothing is reachable from the network"
-            color: srvRoot.lanCount > 0 ? Style.orange : Style.m3onSurfaceVariant
+            color: !srvRoot.failed && srvRoot.lanCount > 0 ? Style.orange : Style.m3onSurfaceVariant
             font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
           }
         }
