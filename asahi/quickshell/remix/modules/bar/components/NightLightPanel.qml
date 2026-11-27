@@ -28,7 +28,7 @@ PopupWindow {
     onTriggered: Quickshell.execDetached([root.binDir + "/asahi-nightlight", "set", String(root.shown)])
   }
 
-  visible: root.panelOpen || popOut.running
+  visible: root.panelOpen || card.opacity > 0
   // Closed by the light going off (right-click on the chip, the CLI) too: clear openPanel, else it stays "night" and
   // the next light-on pops the panel by itself.
   // Closed by the light going off (openPanel still "night"): a pending slider `set` would turn it back on.
@@ -59,14 +59,10 @@ PopupWindow {
   Menu.MenuPopIn { id: popIn; target: card }
   Menu.MenuPopOut { id: popOut; target: card }
 
-  Rectangle {
+  Menu.MenuPopupCard {
     id: card
     width: parent.width
     implicitHeight: col.implicitHeight + 2 * Style.popupPad
-    radius: Style.menuRadiusLg
-    color: Style.m3surfaceSolid
-    border.color: Style.popupBorder
-    border.width: Style.popupBorderWidth
     transformOrigin: Item.Top
     enabled: root.panelOpen
 

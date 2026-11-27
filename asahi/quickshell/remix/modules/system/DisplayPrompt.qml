@@ -274,7 +274,7 @@ Scope {
 
   PanelWindow {
     id: win
-    visible: root.phase !== "" || popOut.running
+    visible: root.phase !== "" || card.opacity > 0
     screen: root.cardScreen
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -312,15 +312,11 @@ Scope {
       }
     }
 
-    Rectangle {
+    Menu.MenuPopupCard {
       id: card
       width: root.look === "toast" ? toastRow.implicitWidth + 2 * Style.popupPad : 520
       height: (root.look === "toast" ? toastRow.implicitHeight : root.look === "ask" ? askCol.implicitHeight
         : confirmCol.implicitHeight) + 2 * Style.popupPad
-      radius: Style.menuRadiusLg
-      color: Style.m3surfaceSolid
-      border.width: Style.popupBorderWidth
-      border.color: Style.popupBorder
       transformOrigin: Item.Bottom
       transform: Translate { id: slide }
 

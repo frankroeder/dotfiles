@@ -385,9 +385,15 @@ relabel filter.
   digits that tick add `font.features: Style.fontTabular` (Adwaita has `tnum`; Noto is tabular by default). Light
   palettes run crust > mantle > base, so there `m3surface(Solid)` = mantle and cards step down (`m3container` = mantle
   tinted by base@0.8, `m3containerHigh` = base); dark unchanged; `popupBorder` stays 0.6 (≈ 3:1 on a light window;
-  0.3 measured 1.6:1). Motion: bar popups, sheet, tray, app grid enter with `Menu.MenuPopIn` (fade + 0.96 → 1
-  spring from the edge they hang from); bar popups, sheet, tray leave with `Menu.MenuPopOut` (150 ms, `menuExit` = M3 standard: moving at once):
-  `visible: open || popOut.running`, and the focus grab, its arm timer and Esc follow `open`, never `visible` (a
+  0.3 measured 1.6:1). Motion: every popup card (bar popups, calendar, tray panel + menu, notification sheet, OSD,
+  Touch ID, now playing, display prompt, tooltip; 2026-11-27 his ask: one behaviour) enters with `Menu.MenuPopIn` (fade
+  + 0.96 → 1 spring from the edge it hangs from) and leaves with `Menu.MenuPopOut` (150 ms, `menuExit`); app grid
+  enters with MenuPopIn too. Surface = `Menu.MenuPopupCard` (fill, `menuRadiusLg`, `popupBorder`, starts at opacity 0;
+  SysPanel's ClippingRectangle repeats it). `visible: open || card.opacity > 0` — never `|| popOut.running`: started
+  from a `Connections` handler or after the open flag was cleared, that unmapped for a frame and Hyprland's layer fade
+  ghosted a second card (Touch ID showed it on every approval; videos `~/Downloads/quickshell-align/`). Global knobs:
+  `look.json` `motionScale` / `radiusScale`, `Style` tokens, the two MenuPop files; Hyprland's `layers` fade runs on
+  top. The focus grab, its arm timer and Esc follow `open`, never `visible` (a
   closing popup must not grab; real-click tested: inside keeps, outside closes, reopen mid-exit ends open). App grid
   unmaps at once. Launcher / `MenuCard` / backdrop leave on `MenuAnim { exit }`; a pane switch
   slides 16 px, no fade (none under reduceMotion; from opacity 0 each swap blanked the pane for a frame). Hover on a filled button = `Qt.tint(fill, Style.m3stateHover)`, never `Qt.lighter`. Section

@@ -154,8 +154,10 @@ Scope {
     onTriggered: root.visible = false
   }
   // The window stays mapped while the card fades out (it used to unmap at once: no fade-out).
-  Timer { id: osdLinger; interval: 140 }
-  onVisibleChanged: if (!root.visible) osdLinger.restart()
+  // Enter / exit like every popup card (MenuPopIn / MenuPopOut, from the bottom edge).
+  onVisibleChanged: if (root.visible) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
+  Menu.MenuPopIn { id: popIn; target: osdCard }
+  Menu.MenuPopOut { id: popOut; target: osdCard }
 
   Process {
     id: osdProc
@@ -220,7 +222,7 @@ Scope {
   }
 
   PanelWindow {
-    visible: root.visible || osdLinger.running
+    visible: root.visible || osdCard.opacity > 0   // mapped until the exit faded it (no unmap / remap ghost)
     focusable: false
     color: "transparent"
     screen: root.osdScreen
@@ -232,15 +234,10 @@ Scope {
     implicitWidth: 320
     implicitHeight: 76
 
-    Rectangle {
+    Menu.MenuPopupCard {
+      id: osdCard
       anchors.fill: parent
-      radius: Style.menuRadiusLg
-      color: Style.m3surfaceSolid
-      border.color: Style.popupBorder
-      border.width: Style.popupBorderWidth
-      opacity: root.visible ? 1 : 0
-
-      Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
+      transformOrigin: Item.Bottom
 
       RowLayout {
         anchors.fill: parent

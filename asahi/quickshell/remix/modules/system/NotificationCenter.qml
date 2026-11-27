@@ -716,7 +716,7 @@ Scope {
 
   PanelWindow {
     id: historySheet
-    visible: root.historyVisible || sheetPopOut.running
+    visible: root.historyVisible || sheetCard.opacity > 0
     color: "transparent"
     screen: root.historyScreen
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
@@ -756,14 +756,10 @@ Scope {
     Menu.MenuPopIn { id: sheetPopIn; target: sheetCard }
     Menu.MenuPopOut { id: sheetPopOut; target: sheetCard }
 
-    Rectangle {
+    Menu.MenuPopupCard {
       id: sheetCard
       anchors.fill: parent
       transformOrigin: Item.TopRight
-      radius: Style.menuRadiusLg
-      color: Style.m3surfaceSolid
-      border.color: Style.popupBorder
-      border.width: Style.popupBorderWidth
 
       ColumnLayout {
         anchors.fill: parent

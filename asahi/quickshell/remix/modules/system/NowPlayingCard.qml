@@ -64,7 +64,7 @@ Scope {
   onShownChanged: if (root.shown) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
 
   PanelWindow {
-    visible: root.shown || popOut.running
+    visible: root.shown || card.opacity > 0
     screen: root.cardScreen
     color: "transparent"
     focusable: false
@@ -78,14 +78,10 @@ Scope {
     Menu.MenuPopIn { id: popIn; target: card }
     Menu.MenuPopOut { id: popOut; target: card }
 
-    Rectangle {
+    Menu.MenuPopupCard {
       id: card
       anchors.fill: parent
       transformOrigin: Item.Bottom
-      radius: Style.menuRadiusLg
-      color: Style.m3surfaceSolid
-      border.color: Style.popupBorder
-      border.width: Style.popupBorderWidth
       MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.shown = false }
 
       RowLayout {

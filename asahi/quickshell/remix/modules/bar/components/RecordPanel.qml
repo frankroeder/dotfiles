@@ -18,7 +18,7 @@ PopupWindow {
   property string confirmDelete: ""
   readonly property bool rec: Services.Recorder.running
 
-  visible: root.panelOpen || popOut.running
+  visible: root.panelOpen || card.opacity > 0
   onPanelOpenChanged: if (root.panelOpen) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
   color: "transparent"
   anchor.edges: Edges.Bottom
@@ -117,15 +117,11 @@ PopupWindow {
   Menu.MenuPopIn { id: popIn; target: card }
   Menu.MenuPopOut { id: popOut; target: card }
 
-  Rectangle {
+  Menu.MenuPopupCard {
     id: card
     anchors.fill: parent
     enabled: root.panelOpen   // no clicks while it leaves
     transformOrigin: Item.Top
-    color: Style.m3surfaceSolid
-    radius: Style.menuRadiusLg
-    border.color: Style.popupBorder
-    border.width: Style.popupBorderWidth
 
     ColumnLayout {
       id: col

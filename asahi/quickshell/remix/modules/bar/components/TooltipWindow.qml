@@ -1,11 +1,12 @@
 import Quickshell
 import QtQuick
 import "../../../"
+import "../../menu" as Menu
 import "../BarModel.js" as BarModel
 import "../tooltip_warm.js" as Warm
 
 // Bar tooltip: shows after a 470 ms hover, at once while another is open or hid < 600 ms ago (moving along the tray);
-// enters with a 140 ms fade + 0.96 → 1 scale from the bar, leaves on a 100 ms fade. Popup text tokens.
+// enters / leaves like every popup card (MenuPopIn / MenuPopOut from the bar). Popup text tokens.
 PopupWindow {
   id: root
 
@@ -26,12 +27,14 @@ PopupWindow {
       root.shown = false
     }
   }
-  onShownChanged: root.shown ? Warm.opened() : Warm.hid()
+  onShownChanged: {
+    if (root.shown) { Warm.opened(); popOut.stop(); popIn.restart() } else { Warm.hid(); popIn.stop(); popOut.restart() }
+  }
   Component.onDestruction: if (root.shown) Warm.hid()
   Timer { id: delay; interval: 470; onTriggered: root.shown = true }
 
   // Mapped (still transparent) from the hover on: a surface maps in 50–80 ms, which ate the first third of the fade.
-  visible: (root.show || root.shown || fade.running) && text.length > 0
+  visible: (root.show || root.shown || tip.opacity > 0) && text.length > 0
   color: "transparent"
 
   anchor.item: target
@@ -41,23 +44,18 @@ PopupWindow {
   implicitWidth: Math.min(textItem.paintedWidth + pad * 2, maxWidth)
   implicitHeight: textItem.paintedHeight + pad * 2
 
+  Menu.MenuPopIn { id: popIn; target: tip }
+  Menu.MenuPopOut { id: popOut; target: tip }
   Item {
+    id: tip
     anchors.fill: parent
     transformOrigin: Item.Top
-    opacity: root.shown ? 1 : 0
-    scale: root.shown || Style.reduceMotion ? 1 : 0.96
-    Behavior on opacity {   // in 140 / out 100 from the target (`shown` read stale: swapped)
-      id: tipFade
-      NumberAnimation { id: fade; duration: tipFade.targetValue > 0 && !Style.reduceMotion ? 140 : 100; easing.type: Easing.OutCubic }
-    }
-    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    opacity: 0   // mapped (transparent) from the hover on; the pop-in fades it in
 
-    Rectangle {
+    Menu.MenuPopupCard {
       anchors.fill: parent
-      color: Style.m3surfaceSolid
+      opacity: 1   // the wrapper fades
       radius: Style.menuRadiusMd   // ~36 px tall: Lg read as a pill
-      border.color: Style.popupBorder
-      border.width: Style.popupBorderWidth
     }
 
     Text {

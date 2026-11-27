@@ -33,7 +33,7 @@ PopupWindow {
   readonly property real heatpipeW: (root.barHost && root.barHost.heatpipeW >= 0) ? root.barHost.heatpipeW : NaN
   readonly property var cores: (root.barHost && root.barHost.cpuCores) ? root.barHost.cpuCores : []
 
-  visible: root.panelOpen || popOut.running
+  visible: root.panelOpen || card.opacity > 0
   onPanelOpenChanged: {
     if (root.panelOpen) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
     if (!root.panelOpen) {   // a fresh minute per open (and no last open's rates for the first 2 s)
@@ -254,6 +254,7 @@ PopupWindow {
 
   ClippingRectangle {
     id: card
+    opacity: 0   // the pop-in fades it in; `visible` holds until the exit faded it
     anchors.fill: parent
     transformOrigin: Item.Top
     color: Style.m3surfaceSolid

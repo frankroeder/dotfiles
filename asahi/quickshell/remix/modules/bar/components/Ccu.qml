@@ -509,7 +509,7 @@ Rectangle {
   PopupWindow {
     id: popup
     readonly property bool shouldShow: !!root.barHost && root.barHost.openPanel === "ccu"
-    visible: shouldShow || popOut.running
+    visible: shouldShow || card.opacity > 0
     onShouldShowChanged: if (shouldShow) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
     color: "transparent"
     anchor.item: root
@@ -537,14 +537,10 @@ Rectangle {
     Menu.MenuPopIn { id: popIn; target: card }
     Menu.MenuPopOut { id: popOut; target: card }
 
-    Rectangle {
+    Menu.MenuPopupCard {
       id: card
       anchors.fill: parent
       transformOrigin: Item.Top
-      color: Style.m3surfaceSolid
-      radius: Style.menuRadiusLg
-      border.color: Style.popupBorder
-      border.width: Style.popupBorderWidth
       implicitWidth: root.contentW + 2 * Style.popupPad
       implicitHeight: Math.min(flick.contentHeight + 2 * Style.popupPad, 720)
 

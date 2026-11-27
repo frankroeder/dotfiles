@@ -195,7 +195,7 @@ Item {
 
   PopupWindow {
     id: calPopup
-    visible: root.showCalendar || popOut.running
+    visible: root.showCalendar || calCard.opacity > 0
     color: "transparent"
     // Right edge on the clock's (= bar edge margin), growing leftwards.
     anchor.item: root
@@ -228,14 +228,10 @@ Item {
     Menu.MenuPopIn { id: popIn; target: calCard }
     Menu.MenuPopOut { id: popOut; target: calCard }
 
-    Rectangle {
+    Menu.MenuPopupCard {
       id: calCard
       anchors.fill: parent
       transformOrigin: Item.TopRight
-      color: Style.m3surfaceSolid
-      radius: Style.menuRadiusLg
-      border.color: Style.popupBorder
-      border.width: Style.popupBorderWidth
 
       ColumnLayout {
         id: calCol

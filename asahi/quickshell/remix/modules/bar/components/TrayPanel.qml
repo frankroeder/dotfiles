@@ -39,7 +39,7 @@ PanelWindow {
       root.barHeight + 6 + p.y + 4, root)
   }
 
-  visible: shouldShow || popOut.running
+  visible: shouldShow || card.opacity > 0
   // A menu opened from here is a sibling window (SystemTray's): it goes with the panel, grab and all.
   onShouldShowChanged: {
     if (shouldShow) { popOut.stop(); popIn.restart(); return }
@@ -79,14 +79,10 @@ PanelWindow {
   WlrLayershell.namespace: "quickshell-tray"
   WlrLayershell.layer: WlrLayer.Overlay
 
-  Rectangle {
+  Menu.MenuPopupCard {
     id: card
     width: parent.width
     implicitHeight: column.implicitHeight   // the Column's padding is the 6 px on both ends
-    radius: Style.menuRadiusLg
-    color: Style.m3surfaceSolid
-    border.color: Style.popupBorder
-    border.width: Style.popupBorderWidth
     transformOrigin: Item.TopRight
 
     Column {

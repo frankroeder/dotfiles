@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Layouts
 import "../../"
+import "../menu" as Menu
 import "touchid_model.js" as Model
 
 // Touch ID prompt (idea: omarchnix's touchid plugin): a card under the notch whenever something waits for a finger
@@ -21,7 +22,9 @@ Scope {
   readonly property string binDir: Quickshell.env("HOME") + "/.dotfiles/asahi/bin"
   property var st: Model.initial()
   readonly property bool shown: Model.visible(root.st)
-  readonly property var info: root.st.info || ({})
+  // The card keeps its last state while it leaves (the reset to the idle "Touch ID" showed through the exit).
+  property var info: ({})
+  onStChanged: if (Model.visible(root.st)) { root.info = root.st.info || ({}); root.view = Model.view(root.st) }
   property var promptScreen: null
 
   function focusedScreen() {
@@ -68,13 +71,13 @@ Scope {
     function feed(json: string): void { try { root.feed(JSON.parse(json)) } catch (e) {} }
   }
 
-  readonly property var view: Model.view(root.st)
+  property var view: Model.view(Model.initial())
   readonly property color tone: root.view.tone === "ok" ? Style.green : root.view.tone === "fail" ? Style.red
     : root.view.tone === "warn" ? Style.yellow : root.view.tone === "accent2" ? Style.vivid2 : Style.vivid
 
   PanelWindow {
     id: win
-    visible: root.shown || linger.running
+    visible: root.shown || card.opacity > 0   // mapped until the exit faded it (no unmap / remap ghost)
     screen: root.promptScreen
     focusable: false
     color: "transparent"
@@ -89,20 +92,19 @@ Scope {
     implicitWidth: 400
     implicitHeight: 74
 
-    Timer { id: linger; interval: 180 }
-    Connections { target: root; function onShownChanged() { if (!root.shown) linger.restart() } }
+    // Enter / exit like every popup card (MenuPopIn / MenuPopOut), dropping out of the notch on the same curves.
+    Connections {
+      target: root
+      function onShownChanged() { if (root.shown) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() } }
+    }
+    Menu.MenuPopIn { id: popIn; target: card }
+    Menu.MenuPopOut { id: popOut; target: card }
 
-    Rectangle {
+    Menu.MenuPopupCard {
       id: card
       anchors.fill: parent
-      radius: Style.menuRadiusLg
-      color: Style.m3surfaceSolid
       border.color: Qt.alpha(root.tone, 0.55)
-      border.width: Style.popupBorderWidth
-      opacity: root.shown ? 1 : 0
-      scale: root.shown ? 1 : 0.96
-      Behavior on opacity { NumberAnimation { duration: 140 } }
-      Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+      transformOrigin: Item.Top
       Behavior on border.color { ColorAnimation { duration: 160 } }
 
       // It drops down out of the notch (and back up as it goes); a miss shakes it once, like macOS.
@@ -110,7 +112,7 @@ Scope {
         id: shake
         x: 0
         y: root.shown ? 0 : -12
-        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on y { id: dropY; Menu.MenuAnim { exit: dropY.targetValue < 0 } }
       }
       SequentialAnimation {
         id: shakeAnim

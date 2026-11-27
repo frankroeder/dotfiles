@@ -16,7 +16,7 @@ PopupWindow {
   readonly property var p: Services.Players.active
 
   readonly property bool isOpen: root.panelOpen && root.p !== null
-  visible: root.isOpen || popOut.running
+  visible: root.isOpen || card.opacity > 0
   color: "transparent"
   anchor.edges: Edges.Bottom | Edges.Left
   anchor.gravity: Edges.Bottom | Edges.Right
@@ -57,6 +57,7 @@ PopupWindow {
 
   MediaCard {
     id: card
+    opacity: 0   // the pop-in fades it in; `visible` holds until the exit faded it
     anchors { left: parent.left; right: parent.right; top: parent.top }
     height: implicitHeight
     live: root.visible

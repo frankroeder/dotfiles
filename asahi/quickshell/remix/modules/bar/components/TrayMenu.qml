@@ -30,12 +30,12 @@ PanelWindow {
     root.menuX = x
     root.menuY = y
     root.shown = true
-    popIn.restart()
+    popOut.stop(); popIn.restart()
   }
   function close() {
     if (!root.shown) return
     root.shown = false
-    root.levels = []
+    popIn.stop(); popOut.restart()   // its rows stay for the exit; dropped once it ran
     root.menuClosed()
   }
   function back() { root.levels = root.levels.slice(0, -1) }
@@ -60,7 +60,8 @@ PanelWindow {
     function onMenuChanged() { if (root.shown && !o0.menu) root.close() }
   }
 
-  visible: root.shown
+  // Mapped until the exit has faded the card (`|| popOut.running` unmapped it for a frame: Hyprland's fade ghosted it).
+  visible: root.shown || card.opacity > 0
   screen: root.screenRef
   color: "transparent"
   focusable: true
@@ -88,15 +89,12 @@ PanelWindow {
     onActivated: root.levels.length > 1 ? root.back() : root.close()
   }
   Menu.MenuPopIn { id: popIn; target: card }
+  Menu.MenuPopOut { id: popOut; target: card; onStopped: if (!root.shown) root.levels = [] }
 
-  Rectangle {
+  Menu.MenuPopupCard {
     id: card
     width: parent.width
     implicitHeight: col.implicitHeight + 12
-    radius: Style.menuRadiusLg
-    color: Style.m3surfaceSolid
-    border.color: Style.popupBorder
-    border.width: Style.popupBorderWidth
     transformOrigin: Item.Top
 
     Column {
