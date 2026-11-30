@@ -151,6 +151,8 @@ printf '[{"name":"HDMI-A-1","disabled":true,"description":"LG Electronics LG ULT
 run on
 grep -q 'mode = "3840x2160@60.000"' "$kw_log" \
   || fail_at "real UltraFine keeps 4K (got $(tr '\n' ' ' <"$kw_log"))"
+grep -q 'cm = "edid", bitdepth = 10' "$kw_log" \
+  || fail_at "UltraFine edid needs 10 bpc (got $(tr '\n' ' ' <"$kw_log"))"
 pass "UltraFine with 4K in modes keeps 4K"
 
 printf 'connected\n' >"$drm/card1-HDMI-A-1/status"

@@ -78,7 +78,8 @@ edp_logical_h() {
 
 lg_fields() {
   # cm = edid: wide-gamut LG, Asahi never signals sRGB (omarchy wide-gamut.lua; also in monitors.lua).
-  printf 'mode = "3840x2160@60.000", position = "%sx-360", scale = %s, cm = "edid"' "$(anchor_offset 3840 "$1")" "$1"
+  # bitdepth 10: edid sets BT.2020 Colorspace, refused at 8 bpc since kernel 7.3.0-47 (EINVAL every frame).
+  printf 'mode = "3840x2160@60.000", position = "%sx-360", scale = %s, cm = "edid", bitdepth = 10' "$(anchor_offset 3840 "$1")" "$1"
 }
 
 dell_fields() {

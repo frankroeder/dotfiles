@@ -1194,10 +1194,12 @@ relabel filter.
 - **Refresh rate**: eDP-1 stays 120 Hz (`monitors.lua`); battery 60 Hz saved ~3 W only in video — do not re-add.
   ProMotion / VRR: eDP-1 has `vrr = 1`, dormant — Aurora's appledrm has VRR code but marks j414s eDP-1 and the LG
   `vrr_capable` 0 (aquamarine "crtc is incapable of vrr"; Aurora enabled it on J616s only, 2026-11). Monitors pane
-  shows the state read-only (`vrr` in `monitors -j`). LG `cm = "edid"` lives in `asahi-hdmi lg_fields` (its enable eval
-  replaces the desc rule; monitors.lua alone did not stick). eDP-1 too (`monitors.lua`, 2026-11-21): its EDID primaries
-  are Display P3 and DCP passes values straight to the panel, so sRGB showed oversaturated; partial `hl.monitor` evals
-  keep `cm`, screenshots are taken before it (unchanged), power no consistent difference. The LG here is a 27UP850
+  shows the state read-only (`vrr` in `monitors -j`). LG `cm = "edid"` + `bitdepth = 10` live in `asahi-hdmi lg_fields`
+  (edid = BT.2020 Colorspace; kernel 7.3.0-47 exposes DP Colorspace / HDR props and refuses BT.2020 at 8 bpc: `EINVAL`,
+  aquamarine retried the modeset every frame = lag + huge `hyprland.log`) (its enable eval replaces the desc rule;
+  monitors.lua alone did not stick). eDP-1 too (`monitors.lua`, 2026-11-21): its EDID primaries are Display P3
+  and DCP passes values straight to the panel, so sRGB showed oversaturated; partial `hl.monitor` evals keep `cm`,
+  screenshots are taken before it (unchanged), power no consistent difference. The LG here is a 27UP850
   (043e:9a39): its "LG Monitor Controls" HID is a vendor page (0xFF00), not the VESA brightness class the UltraFine
   5K/4K speak, and DCP has no DDC: no hardware brightness (omarchy PR #13887 does not apply).
   Wi-Fi power save: no gain, stays off.

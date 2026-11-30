@@ -28,6 +28,8 @@ hl.monitor {
   scale = 1.875,
   -- Wide gamut: Asahi never signals sRGB, so map through the EDID primaries (omarchy wide-gamut.lua).
   cm = "edid",
+  -- edid = BT.2020 Colorspace; kernel 7.3.0-47+ refuses that at 8 bpc (EINVAL, retried every frame: lag).
+  bitdepth = 10,
 }
 
 -- Dell P2723DE: left of the laptop, bottoms aligned, 1440p @ 1.25
