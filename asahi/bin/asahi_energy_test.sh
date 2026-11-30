@@ -291,6 +291,12 @@ pass "display key while idle-dimmed steps from the saved level"
 
 grep -F 'enable --now aurora-kbd-light.service' "$ROOT/../../install/components.sh" >/dev/null \
   || fail_at "asahi-system enables Aurora's ALS keyboard daemon"
+# Its idle timer sees keys only: off, so hypridle's keys listener (pointer motion counts) owns idle dimming.
+grep -qx 'AURORA_KBD_LIGHT_IDLE_SECONDS=0' "$ROOT/../default/aurora-kbd-light" \
+  && grep -F 'asahi/default/aurora-kbd-light' "$ROOT/../../install/components.sh" >/dev/null \
+  && awk '/^listener/ { t = "" } /^ *timeout =/ { t = $3 } /keyboard-off/ && t == 30 { ok = 1 } END { exit !ok }' "$ROOT/../hypr/hypridle.conf" \
+  || fail_at "keys idle: aurora-kbd-light idle off (installed) + 30 s hypridle keys listener"
+pass "keys idle follows any input (hypridle listener), not aurora-kbd-light's key-only timer"
 grep -e "kbd_backlight' set 30%" "$ROOT/../../install/components.sh" >/dev/null \
   && fail_at "asahi-system still forces a one-shot 30% keyboard backlight" \
   || pass "asahi-system leaves the keyboard light to aurora-kbd-light; no 30% oneshot"

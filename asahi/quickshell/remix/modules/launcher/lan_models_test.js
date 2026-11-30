@@ -93,7 +93,7 @@ check(/running: quickNetworkRoot\.live && quickNetworkRoot\.netTab === "devices"
 check(pane.indexOf('import "." as Panes') !== -1 && /Panes\.LanDevices \{/.test(pane),
   "LanDevices is used qualified (a bare sibling type is not a type in the live shell)")
 check(pane.indexOf('/.local/state/asahi/network-tab"') !== -1 && /onNetTabChanged:.*setText/.test(pane), "last tab saved to a state file")
-check(/\/\/ VPN card\.\n\s+Card \{\n\s+Layout\.fillWidth: true/.test(pane), "VPN card stays on both tabs (no layout jump)")
+check(/\/\/ VPN card[.:][^\n]*\n(\s+\/\/[^\n]*\n)*\s+Card \{\n\s+Layout\.fillWidth: true/.test(pane), "VPN card stays on both tabs (no layout jump)")
 check(/pingProc\.command = \["ping", "-n", "-q", "-c", "4"/.test(view) && view.indexOf("running: true") === -1, "ping only on click")
 check((view.match(/Text\.PlainText|Menu\.MenuCaption/g) || []).length >= 3, "device names / hosts render as plain text (MenuCaption is PlainText)")
 check(view.indexOf('"list", "type", "platform"') !== -1, "grouping cycles list, type, platform")

@@ -314,7 +314,7 @@ assert.strictEqual(M.nmSummary([{ name: "TUHH-VPN", active: true }]), "TUHH-VPN"
 assert.deepStrictEqual(M.filterRunnableProfiles(
   [{ kind: "openconnect" }, { kind: "wireguard" }, { kind: "vpn" }],
   { openconnect: true, wireguard: false, openvpn: false }
-), [{ kind: "openconnect" }])
+), [{ kind: "openconnect" }, { kind: "wireguard" }])   // NM WireGuard needs no `wg` tool
 
 assert.deepStrictEqual(M.parseExternalTunnels(
   "enu1u4:ethernet:connected:Wired\ntun0:tun:connected (externally):tun0\nwld0:wifi:unavailable:\n",

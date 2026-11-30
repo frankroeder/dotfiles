@@ -583,10 +583,19 @@ comp_asahi_system() {
       exit 1
     }
     # Keyboard light from the ambient light sensor: Aurora's daemon (respects keys and idle dimming). Undo an old mask.
+    # Its idle timer counts key presses only (the trackpad never relit the keys): off, hypridle's keys listener dims.
+    local kbd_env=/etc/default/aurora-kbd-light kbd_new=0
+    cmp -s "$DOTFILES/asahi/default/aurora-kbd-light" "$kbd_env" || kbd_new=1
+    sudo_install "$DOTFILES/asahi/default/aurora-kbd-light" "$kbd_env"
     sudo systemctl unmask aurora-kbd-light.service && sudo systemctl enable --now aurora-kbd-light.service || {
       print_error "failed to enable aurora-kbd-light.service"
       exit 1
     }
+    # EnvironmentFile is read at start.
+    if [ "$kbd_new" = 1 ] && ! sudo systemctl restart aurora-kbd-light.service; then
+      print_error "failed to restart aurora-kbd-light.service"
+      exit 1
+    fi
   fi
   bash "$DOTFILES/asahi/dnf.sh" || { print_error "asahi/dnf.sh failed (packages, flatpaks or services)"; exit 1; }
   # Grok Bot desktop agent from Cursor's update API: third-party and optional.

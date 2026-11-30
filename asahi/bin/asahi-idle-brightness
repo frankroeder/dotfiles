@@ -104,7 +104,7 @@ case "$action" in
     fi
     ;;
   keyboard-restore)
-    # hypridle 150 s keys-off listener: relight the keys only, the display has its own steps.
+    # hypridle 30 s keys-off listener: relight the keys only, the display has its own steps.
     if device="$(keyboard_device)"; then
       restore_device keyboard "$device" fade_device
     fi

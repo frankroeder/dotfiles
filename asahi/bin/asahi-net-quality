@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Router + internet ping probe for the launcher network panel.
 # Prints "<router_ms|x> <internet_ms|x>" — "x" marks a timeout/no-route.
+# --no-router: public / campus networks (never ping their hosts), the router reads "x".
 
 gw=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
 r=x
 i=x
 
-if [[ -n $gw ]]; then
+if [[ -n $gw && ${1:-} != --no-router ]]; then
   t=$(ping -n -q -c1 -W1 "$gw" 2>/dev/null | awk -F/ '/^rtt|^round-trip/{print $5}')
   [[ -n $t ]] && r=$t
 fi

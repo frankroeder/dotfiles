@@ -161,7 +161,9 @@ relabel filter.
   drops the flag (→ logind suspends) unless external back or lid open. `external_on` must not count Hyprland's enabled
   `FALLBACK` (kept a closed lid awake for hours). `hl.on("monitor.added"/"removed")` passes **userdata**: read
   `.name`; unknown name = no-op (`asahi-hdmi` no-arg = HDMI-A-1). Mirroring `HDMI-A-1` strands workspaces 1–5. Mirror
-  eval **only** `mirror = <source>` (no `mode` / `position`); source must be enabled. Undo: Mirror pill, Extend,
+  eval **only** `mirror = <source>` (no `mode` / `position`); source must be enabled. Hyprland 0.57 reports `mirrorOf`
+  as the source's **id** ("1"), not its name (`quick_models.js` `mirrorSourceName`; scripts only test `none`); the pane
+  draws a mirror as a card tucked behind its source. Tiles are titled by EDID model (`monitorTitle`), connector below. Undo: Mirror pill, Extend,
   `Super+Ctrl+Alt+R`, Monitors pane 15 s auto-revert (unless Keep). Mode pill icons white + alpha (`panes/icons/`;
   `MultiEffect` tints one color); greyed laptop-only (Extend's reload blinks eDP-1), not for a plugged disabled
   external. Drag-arrange: **position-only** `hl.monitor` (partial rules merge with live mode/scale); revert
@@ -215,11 +217,13 @@ relabel filter.
 - **Keyboard / display brightness**: kbd `XF86Search` / `XF86LaunchA`, display `XF86MonBrightness*` (Shift = fine).
   Ambient light = Aurora's `aurora-kbd-light.service` (root; `asahi-system` unmasks + enables it; our old
   `asahi-brightness-keyboard-auto` is gone): brightest at ≤ 2 lux, on below 60, off above 120, 10–50 %; tunables in
-  `/etc/default/aurora-kbd-light` (README `/usr/share/doc/aurora-kbd-light`). Any other writer wins (keys, idle-off holds
+  `/etc/default/aurora-kbd-light` (README `/usr/share/doc/aurora-kbd-light`; ours = `asahi/default/aurora-kbd-light`,
+  installed by `comp_asahi_system`, restarts the unit on change: `IDLE_SECONDS=0` — its 30 s idle timer counts key
+  presses only, so trackpad / mouse never relit the keys; hypridle's 30 s keys listener dims instead, any input relights). Any other writer wins (keys, idle-off holds
   until turned on; restoring the last auto level resumes auto); off with the lid closed / all displays off. Run by hand
   as a user it can't open evdev ("lid switch not found" is harmless). Idle off/restore and keys share
   `$XDG_RUNTIME_DIR/asahi-idle-brightness.lock` (`brightness_lock` in `lib/common.sh`); a key while idled off / dimmed
-  steps from the saved level. hypridle listener (`ignore_inhibit`) fades keys off; `asahi-idle keys` relights
+  steps from the saved level. hypridle 30 s listener (`ignore_inhibit`) fades keys off; `asahi-idle keys` relights
   (not on the lock's fake motion / under a closed lid).
 - **Keybinding grammar**: Super = window / navigate (+A/V/X universal clipboard: select-all, terminal-aware paste,
   cut — `send_key_state` down/up split, explicit mods, no window target so layer surfaces get it; Super+C stays Center);
@@ -1065,7 +1069,10 @@ relabel filter.
   (coalesces wake bursts), retries a refused suspend. Saver (omarchy's native saver, 2026-11-27): no cursor while up
   (`hl.config cursor.invisible` from its `onActiveChanged`, restored also by every `asahi-screensaver stop`: a dead saver
   left it hidden) and no layer fade (`screensaver` `no_anim`: shows / goes at once). Their Rust saver (ttfx, CPU, no
-  theme) not ported: our `ascii` scene is its look. One
+  theme) not ported: our `ascii` scene is its look (2026-11-30: kept over their shell-side idle + D-Bus helper #20606 —
+  hypridle owns `org.freedesktop.ScreenSaver` here). `asahi-lock` stops the saver at start (background; a launcher-started
+  saver rendered under the lock and outlived the unlock); `asahi-screensaver stop` kills the instance when its IPC
+  (`--any-display`) gets no answer in 2 s. One
   shared tick, no per-scene timers; Life's recursive source not `live`. Saver keys need `focus: true` on its Loader
   and no `focusable:` (overrides `WlrLayershell.keyboardFocus`).
   **Aurora: a key or trackpad click wakes s2idle** (dockchannel-hid wakeup source; touches don't; no lid check, logind
@@ -1075,7 +1082,7 @@ relabel filter.
   sleep (`sleep_mark`) checks `lock_running`: none = the session slept open → critical "Slept without the lock
   screen" card + `woke without a lock` (idea: omarchy-system-sleep-lock; needs hypridle's after_sleep_cmd). Test
   `asahi/bin/asahi_idle_test.sh` (`ASAHI_PSY_DIR`, `FAKE_LOCKED`). `asahi-idle why --json` feeds the Battery pane's
-  keep-awake chips (his ask: an indicator, not a card — one small amber chip per hold at the right of the key facts;
+  keep-awake chips (his ask: an indicator, not a card — one small amber chip per hold after the key facts in one Flow (a RowLayout widened the pane past the card), beside a "Slept 11h31m · 1.52 W" chip (last ≥ 30 min sleep < 24 h, idle.log);
   read on open and after a click, never polled): "<who> · show" focuses an inhibiting window, "· release" closes a
   sender's gtk-portal requests (`asahi-idle release <sender>`), "· turn off" ends stay-awake; logind blocks, Claude Code,
   external display, failed suspend and audio that plays show without an action (idea: serpantinum). A focused real
@@ -1164,7 +1171,7 @@ relabel filter.
   (N.Nx)" → SysPanel "stall" line + swap ratio; heat tile shows the die °C. `asahi-metrics` `busy_pct` (io_ticks of
   the busiest disk) → Storage hero. `asahi-network` Bitrate "↓ rx ↑ tx". Displays: built-in only "14.2″ · 254 ppi"
   (external EDID mm lie). Hardware "Slept Thu 16:29 · −2.32 Wh". Battery hero: 24 h charge curve from UPower
-  `GetHistory` (busctl JSON, one call per open) + the battery draw ("rate", state 2 only; 15-min means held as steps:
+  `GetHistory` (busctl JSON, one call per open; value-0 rows are UPower's daemon-start markers: dropped) + the battery draw ("rate", state 2 only; 15-min means held as steps:
   UPower logs a rate only on change, raw points drew ramps) on its own scale, "draw ≤ N W". Running apps: `LauncherWindow.windowCount` / `isActive` over
   `ToplevelManager.toplevels` app ids → `Menu.MenuRunDots` (a dot per window, max 3; the focused app's first a 16×4
   accent pill + halo, OutBack; idea: shell-ninja/hyprconf dock) in the app grid and launcher app rows.
@@ -1280,8 +1287,20 @@ relabel filter.
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).
-- **Speed test**: `asahi-speedtest [--json]` — Cloudflare 50 MB down / 25 MB up (100 MB is 403). Network pane button.
-- **Wi-Fi QR**: `asahi-wifi-qr` → `$XDG_RUNTIME_DIR` mode 600; `nmcli -s` for the PSK. Code sits inside the Wi-Fi card
+- **Speed test**: `asahi-speedtest [--json|--live]` — Cloudflare 50 MB down / 25 MB up (100 MB is 403). Network pane
+  button (`--live`: a line per phase, the pane shows the last).
+- **Network pane** (2026-11-30, omarchy quattro pass; sheets `~/screenshots/omarchy-quattro-2026-11-30/`): LAN card only
+  with an Ethernet device (Wi-Fi facts then 2 columns, public IP in the Wi-Fi button row). Router ping only on a private
+  Wi-Fi or LAN (`asahi-net-quality --no-router` elsewhere: never ping public / campus hosts). Connect = `nmcli -w 30`;
+  nmcli's error → `connectFailure()`: only a refused secret re-prompts (the passphrase unit writes stderr to
+  `$XDG_RUNTIME_DIR/asahi-wifi-connect.err`, the wrapper prints + drops it). `passphraseOk()` gates Connect. A new 802.1X
+  network gets a "use Editor" card (`dev wifi connect` cannot make an enterprise profile). Row Forget = 2nd click
+  within 3 s. NM WireGuard needs no `wg` tool. VPN card = one row (his ask: same facts in half the height): status
+  left, runnable profiles as pills right (RTL Flow, models reversed; tap = `tapVpn`, active = selected), external tunnels
+  as green chips; a hovered pill's kind + gateway replace the status text (no height change); 2nd line only for facts /
+  status / error.
+- **Wi-Fi QR**: `asahi-wifi-qr` → `$XDG_RUNTIME_DIR` mode 600; `nmcli -s` for the PSK (the PNG holds it: deleted on
+  Hide / disconnect / pane close). Code sits inside the Wi-Fi card
   (layout reserves its width; a raw width painted over the LAN card).
 - **Network detail sheet** (idea: caelestia NetworkDetailPage / SavedNetworksPage): `panes/NetDetailSheet.qml`, pure
   helpers `net_detail.js` (`net_detail_test.js`). The info button on a list row / the Wi-Fi card opens it over the

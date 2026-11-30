@@ -11,16 +11,18 @@ case "$action" in
     ;;
 esac
 
-screensaver_running() {
-  local pid cmdline
+# Pids of the saver instance (none: exit 1).
+screensaver_pids() {
+  local pid cmdline found=1
   for pid in $(pgrep -x qs 2>/dev/null || true); do
     cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
-      *" -c screensaver"*) return 0 ;;
+      *" -c screensaver"*) echo "$pid"; found=0 ;;
     esac
   done
-  return 1
+  return $found
 }
+screensaver_running() { screensaver_pids >/dev/null; }
 
 wait_for_screensaver_ipc() {
   for _ in $(seq 1 50); do
@@ -47,4 +49,14 @@ esac
 # The saver hides the cursor while up and restores it itself; one that died while up left it hidden.
 if [ "$action" = stop ]; then hyprctl eval 'hl.config({ cursor = { invisible = false } })' >/dev/null 2>&1; fi
 
+# A wedged saver must not stay over the desktop (idea: omarchy's force-stop of a stuck saver): a stop that gets no answer
+# in 2 s kills the instance (the next start spawns a fresh one).
+if [ "$action" = stop ]; then
+  # --any-display: lock paths run from Hyprland binds, whose env lacks the shell's QT_QPA_PLATFORM (no match = a kill).
+  timeout 2 qs -c screensaver ipc --any-display call saver stop && exit 0
+  pids=$(screensaver_pids) || exit 0
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null
+  exit 0
+fi
 exec qs -c screensaver ipc call saver "$action"

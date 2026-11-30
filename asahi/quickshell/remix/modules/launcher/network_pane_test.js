@@ -91,6 +91,18 @@ check(!M.wifiNeedsPassword("OWE"), "OWE (Enhanced Open) connects without a passw
 check(M.wifiNeedsPassword("WPA2") && M.wifiNeedsPassword("WPA2 WPA3") && M.wifiNeedsPassword("WPA3")
   && M.wifiNeedsPassword("WEP") && M.wifiNeedsPassword("WPA2 802.1X"), "WEP / WPA / enterprise ask for credentials");
 
+// Passphrases checked before a connect; nmcli errors mapped to a reason.
+check(M.passphraseOk("WPA2", "12345678") && !M.passphraseOk("WPA2", "1234567") && !M.passphraseOk("WPA2 WPA3", "x".repeat(64))
+  && M.passphraseOk("WPA2", "a".repeat(64)) && !M.passphraseOk("WPA2", ""), "WPA passphrase: 8-63 characters or 64 hex");
+check(M.passphraseOk("WEP", "abcde") && !M.passphraseOk("WEP", "abcdef") && M.passphraseOk("WEP", "0123456789"), "WEP key lengths");
+check(M.connectFailure("Error: Connection activation failed: Secrets were required, but not provided.").reprompt, "refused secret re-prompts");
+check(M.connectFailure("Error: No network with SSID 'Cafe' found.").message === "Out of range", "out of range says so");
+check(!M.connectFailure("Error: Connection activation failed: IP configuration could not be reserved (no available address, timeout, etc.).").reprompt
+  && M.connectFailure("Error: Connection activation failed: IP configuration could not be reserved").message.indexOf("DHCP") !== -1, "DHCP failure keeps the profile");
+check(M.connectFailure("Error: Timeout expired (30 seconds)").reprompt, "a timeout re-prompts (a refused key can end so)");
+check(M.connectFailure("").reprompt && M.connectFailure("").message.indexOf("Could not connect") === 0, "empty error re-prompts");
+check(!M.connectFailure("Error: No network with SSID 'Cafe' found.").reprompt, "out of range keeps the prompt closed");
+
 console.log("\n== wifi security words ==");
 check(M.wifiSecurityLabel("") === "Open" && M.wifiSecurityLabel("--") === "Open", "empty security is Open");
 check(M.wifiSecurityLabel("OWE") === "Enhanced Open", "OWE is Enhanced Open");

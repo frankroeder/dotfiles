@@ -11,7 +11,7 @@
 #   off     stop saver, lock, display (DPMS) + keyboard backlight off,
 #           s2idle a minute later unless input brings the display back
 #   asahi-idle wake   hypridle on-resume / after_sleep: undo every step
-#   asahi-idle keys   150 s keys-off listener on-resume: relight the keyboard only
+#   asahi-idle keys   30 s keys-off listener on-resume (any input, pointer too): relight the keyboard only
 #   asahi-idle sleep  manual suspend (bind, launcher); refused (exit 1) while an external is on
 #   asahi-idle mark   before_sleep: note time, charge, charger; the first wake after resume logs the drain
 #   asahi-idle why    what keeps the session awake right now

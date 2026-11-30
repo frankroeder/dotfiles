@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Quick bandwidth check against speed.cloudflare.com with plain curl — no
 # speedtest package. ~15 s. Prints "↓ 245 Mbit/s  ↑ 38 Mbit/s  12 ms",
-# or JSON with --json.
+# or JSON with --json; --live also prints a line as each phase lands (the pane shows the last one).
 
 set -euo pipefail
 
@@ -30,8 +30,11 @@ up_bps() {
 
 mbit() { awk -v b="${1:-0}" 'BEGIN { printf "%.0f", b * 8 / 1000000 }'; }
 
+live=false; [ "${1:-}" = --live ] && live=true
 ping=$(latency_ms)
+$live && printf '%s ms · measuring download…\n' "$ping"
 down=$(mbit "$(down_bps)")
+$live && printf '↓ %s Mbit/s · %s ms · measuring upload…\n' "$down" "$ping"
 up=$(mbit "$(up_bps)")
 
 if [ "${1:-}" = --json ]; then

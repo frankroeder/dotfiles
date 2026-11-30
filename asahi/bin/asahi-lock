@@ -76,6 +76,10 @@ intro() { timeout 1 qs -c remix ipc --any-display call wallpaperIntro "$@" 2>/de
 locked_flag="$(runtime_dir)/asahi-locked"
 : >"$locked_flag"
 trap 'rm -f "$locked_flag"; intro play >/dev/null' EXIT
+# Every lock path stops the saver (idea: omarchy-system-lock): one started from the launcher kept rendering under the
+# lock and was still up after the unlock. In the background: it must never delay the lock. Idle's off step stopped it
+# already (a no-op then).
+"$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/asahi-screensaver" stop >/dev/null 2>&1 &
 # Locking: the intro shows its first frame before the lock comes up (nothing presents while locked, so unlock shows
 # what was on screen then; ≤ ~0.4 s), and starts on unlock.
 if intro arm >/dev/null; then

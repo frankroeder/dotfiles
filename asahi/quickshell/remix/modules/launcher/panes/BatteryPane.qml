@@ -215,9 +215,29 @@ Item {
         try {
           const lines = String(text || "").trim().split("\n")
           const rows = i => ((JSON.parse(lines[i] || "{}").data || [])[0] || []).slice().reverse()
-          quickBatteryRoot.history = rows(0).map(r => ({ t: r[0], v: r[1] }))
+          // Value-0 rows are UPower markers (one per daemon start): plotted, the line dived to 0 % and back.
+          quickBatteryRoot.history = rows(0).filter(r => r[1] > 0).map(r => ({ t: r[0], v: r[1] }))
           quickBatteryRoot.rateHistory = rows(1).map(r => ({ t: r[0], w: r[2] === 2 ? r[1] : 0 }))   // state 2 = discharging
         } catch (e) { quickBatteryRoot.history = []; quickBatteryRoot.rateHistory = [] }
+      }
+    }
+  }
+
+  // The last real sleep (≥ 30 min) from asahi-idle's log, as a chip: "Slept 11h31m · 1.52 W" (idea: omarchy's power
+  // panel last-sleep line). Read on open with the history, never polled; older than a day = no chip.
+  property string lastSleep: ""
+  Process {
+    id: sleepProc
+    command: ["awk", "/ slept [0-9]+h[0-9]+m/ { if (match($0, /slept ([0-9]+)h([0-9]+)m/, a) && a[1] * 60 + a[2] >= 30) l = $0 } END { print l }",
+      (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi/idle.log"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const line = String(text || "").trim()
+        const m = line.match(/^(\S+ \S+) slept (\d+h\d+m)/)
+        const at = m ? Date.parse(m[1].replace(" ", "T")) : NaN
+        if (!m || !(Date.now() - at < 86400000)) { quickBatteryRoot.lastSleep = ""; return }
+        const w = line.match(/\(([\d.]+) W\)/)
+        quickBatteryRoot.lastSleep = "Slept " + m[2] + " · " + (w ? w[1] + " W" : "on AC")
       }
     }
   }
@@ -245,11 +265,12 @@ Item {
   onPaneLiveChanged: if (paneLive) {
     if (!limitProc.running) limitProc.running = true
     if (!histProc.running) histProc.running = true
+    if (!sleepProc.running) sleepProc.running = true
     if (!holdsProc.running) holdsProc.running = true
   }
   Component.onCompleted: {
     root.paneSeed("battery", quickBatteryRoot)
-    if (paneLive) { limitProc.running = true; histProc.running = true; holdsProc.running = true }
+    if (paneLive) { limitProc.running = true; histProc.running = true; sleepProc.running = true; holdsProc.running = true }
   }
   Component.onDestruction: root.paneKeep("battery", quickBatteryRoot, ["batIcon", "batStatus", "batClass", "batLines",
     "batTimeRemaining", "batHolding", "smcPower", "chargerV", "chargerA", "smcLoaded", "history", "rateHistory", "limitEnd", "limitStart",
@@ -469,8 +490,9 @@ Item {
       }
     }
 
-    // Key facts as chips.
-    RowLayout {
+    // Key facts as chips. A Flow, not a RowLayout: a RowLayout's minimum is the chip sum, and with two holds it widened the
+    // whole pane past the card (graph, SMC values and fact values cut off at the right).
+    Flow {
       Layout.fillWidth: true
       spacing: 8
       visible: quickBatteryRoot.batChips.length > 0
@@ -485,8 +507,12 @@ Item {
           bg: index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }
       }
-      Item { Layout.fillWidth: true }
-      // Kept awake by: one small amber chip per hold, right-aligned (his ask: an indicator, not a card). A click runs
+      Chip {
+        visible: quickBatteryRoot.lastSleep !== ""
+        icon: "󰤄"; label: quickBatteryRoot.lastSleep
+        bg: Style.m3secondaryContainer
+      }
+      // Kept awake by: one small amber chip per hold after the facts (his ask: an indicator, not a card). A click runs
       // what helps where something can: show the window, release a portal hold, turn stay-awake off.
       Repeater {
         model: quickBatteryRoot.holds

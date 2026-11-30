@@ -300,7 +300,10 @@ Item {
   // draft = { name: {x, y} } logical px, only for outputs that moved.
   property var draft: ({})
   readonly property bool draftDirty: Object.keys(quickMonitorsRoot.draft).length > 0
-  function pos(m) { return quickMonitorsRoot.draft[m.name] || { x: m.x || 0, y: m.y || 0 } }
+  // Applied positions hold the tiles until the next scan shows them (clearing the draft at Apply slid them back to the
+  // old spot for the ~0.9 s until the rescan, then forward again).
+  property var appliedPos: ({})
+  function pos(m) { return quickMonitorsRoot.draft[m.name] || quickMonitorsRoot.appliedPos[m.name] || { x: m.x || 0, y: m.y || 0 } }
   function box(m) { const p = quickMonitorsRoot.pos(m); return { x: p.x, y: p.y, w: quickMonitorsRoot.monitorLogicalWidth(m), h: quickMonitorsRoot.monitorLogicalHeight(m) } }
   function dragTo(m, x, y) {
     const d = Object.assign({}, quickMonitorsRoot.draft)
@@ -333,6 +336,7 @@ Item {
       return "hl.monitor({ output = " + quickMonitorsRoot.luaString(n) + ", position = " + quickMonitorsRoot.luaString((m.x || 0) + "x" + (m.y || 0)) + " })" })
     quickMonitorsRoot.draft = ({})
     if (!calls.length) return
+    quickMonitorsRoot.appliedPos = d
     quickMonitorsRoot.applyRevertable(calls.join("\n"), "Arranging…")
     quickMonitorsRoot.revertLua = undo.join("\n")
     quickMonitorsRoot.keepPositions = d
@@ -372,6 +376,8 @@ Item {
       onStreamFinished: {
         // A "…" status (rescan, mirror, external only) is done once a scan answers.
         if (quickMonitorsRoot.monStatus.endsWith("…")) quickMonitorsRoot.monStatus = ""
+        // The scan is the truth now (also when the apply changed nothing); only when set: every pos() binding re-reads it.
+        if (Object.keys(quickMonitorsRoot.appliedPos).length) quickMonitorsRoot.appliedPos = ({})
         // Same JSON → keep the array (every binding on mons would re-evaluate).
         const raw = (text || "").trim() || "[]"
         if (raw === quickMonitorsRoot.monRaw) return
@@ -593,6 +599,7 @@ Item {
           const mons = quickMonitorsRoot.mons || []
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
           for (const m of mons) {
+            if (QuickModels.isMirroring(m)) continue   // drawn on its source
             const p = quickMonitorsRoot.pos(m)
             minX = Math.min(minX, p.x); minY = Math.min(minY, p.y)
             maxX = Math.max(maxX, p.x + quickMonitorsRoot.monitorLogicalWidth(m))
@@ -626,13 +633,21 @@ Item {
             readonly property bool off: !!modelData.disabled
             readonly property bool builtin: modelData.name === "eDP-1"
             readonly property bool mirrored: QuickModels.isMirroring(modelData)
-            readonly property var p: quickMonitorsRoot.pos(modelData)
+            // A mirror is a card tucked behind its source, offset up-right (idea: omarchy's rebuilt display panel);
+            // it used to sit at 0,0 in its own size, half hidden under the source with "MIRROR ← 1" (an id) on it.
+            readonly property var srcMon: vizMon.mirrored
+              ? (quickMonitorsRoot.mons || []).find(o => o.name === QuickModels.mirrorSourceName(quickMonitorsRoot.mons, modelData)) || null : null
+            readonly property var shown: vizMon.srcMon || modelData
+            readonly property var mirrorNames: (quickMonitorsRoot.mons || [])
+              .filter(o => QuickModels.mirrorSourceName(quickMonitorsRoot.mons, o) === modelData.name).map(o => QuickModels.monitorTitle(o))
+            readonly property int tuck: vizMon.srcMon ? 10 : 0
+            readonly property var p: quickMonitorsRoot.pos(vizMon.shown)
             readonly property real h: height
-            x: vizArea.geom.ox + (vizMon.p.x - vizArea.geom.minX) * vizArea.geom.s + 1
-            y: vizArea.geom.oy + (vizMon.p.y - vizArea.geom.minY) * vizArea.geom.s + 1
-            width: Math.max(36, quickMonitorsRoot.monitorLogicalWidth(modelData) * vizArea.geom.s - 2)
-            height: Math.max(28, quickMonitorsRoot.monitorLogicalHeight(modelData) * vizArea.geom.s - 2)
-            z: vizDrag.active ? 2 : vizMon.sel ? 1 : 0
+            x: vizArea.geom.ox + (vizMon.p.x - vizArea.geom.minX) * vizArea.geom.s + 1 + vizMon.tuck
+            y: vizArea.geom.oy + (vizMon.p.y - vizArea.geom.minY) * vizArea.geom.s + 1 - vizMon.tuck
+            width: Math.max(36, quickMonitorsRoot.monitorLogicalWidth(vizMon.shown) * vizArea.geom.s - 2)
+            height: Math.max(28, quickMonitorsRoot.monitorLogicalHeight(vizMon.shown) * vizArea.geom.s - 2)
+            z: vizMon.srcMon ? -1 : vizDrag.active ? 2 : vizMon.sel ? 1 : 0
             radius: Style.menuRadiusMd
             color: Style.m3containerHigh
             opacity: vizMon.off ? 0.45 : 1
@@ -680,7 +695,7 @@ Item {
               height: vizLbl.implicitHeight + 10
               radius: Style.menuRadiusMd
               color: Style.m3surface
-              visible: vizMon.h >= 44
+              visible: vizMon.h >= 44 && !vizMon.srcMon
               Column {
                 id: vizLbl
                 anchors.centerIn: parent
@@ -689,7 +704,7 @@ Item {
                 Text {
                   id: vizName
                   width: parent.width; horizontalAlignment: Text.AlignHCenter
-                  text: modelData.name || "mon"
+                  text: [QuickModels.monitorTitle(modelData) || "mon"].concat(vizMon.mirrorNames).join(" + ")
                   color: Style.m3onSurface; font.family: root.uiSans; font.weight: Font.DemiBold
                   font.pixelSize: root.fontPx(vizMon.h >= 72 ? 12 : 10)
                   elide: Text.ElideRight
@@ -697,18 +712,20 @@ Item {
                 Text {
                   id: vizSub
                   width: parent.width; horizontalAlignment: Text.AlignHCenter
-                  text: vizMon.off ? "OFF" : vizMon.mirrored ? "MIRROR ← " + modelData.mirrorOf
-                    : Math.round(quickMonitorsRoot.monitorLogicalWidth(modelData)) + "×"
-                      + Math.round(quickMonitorsRoot.monitorLogicalHeight(modelData)) + " · " + QuickModels.formatScale(modelData.scale || 1) + "×"
+                  // The connector beside the size where the title is a model name.
+                  text: (QuickModels.monitorTitle(modelData) !== modelData.name ? modelData.name + " · " : "")
+                    + (vizMon.off ? "OFF" : (vizMon.mirrorNames.length ? "mirrored · " : "")
+                    + Math.round(quickMonitorsRoot.monitorLogicalWidth(modelData)) + "×"
+                      + Math.round(quickMonitorsRoot.monitorLogicalHeight(modelData)) + " · " + QuickModels.formatScale(modelData.scale || 1) + "×")
                   color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(9)
                   elide: Text.ElideRight
                 }
               }
             }
             Text {
-              visible: vizMon.h < 44
+              visible: vizMon.h < 44 && !vizMon.srcMon
               anchors.centerIn: parent
-              text: modelData.name || "mon"
+              text: QuickModels.monitorTitle(modelData) || "mon"
               color: Style.m3onSurface; font.family: root.uiSans; font.weight: Font.DemiBold; font.pixelSize: root.fontPx(9)
             }
             // BUILT-IN badge (top-left) and active workspace (top-right).
@@ -722,7 +739,7 @@ Item {
               }
             }
             Rectangle {
-              visible: !vizMon.off && vizMon.h >= 72 && !!modelData.activeWorkspace
+              visible: !vizMon.off && !vizMon.srcMon && vizMon.h >= 72 && !!modelData.activeWorkspace
               anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8
               width: wsLbl.implicitWidth + 12; height: 16; radius: 8
               color: Style.m3surface
@@ -732,7 +749,14 @@ Item {
               }
             }
             HoverHandler { id: vizHover; cursorShape: vizDrag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor }
-            TapHandler { onTapped: quickMonitorsRoot.selectedName = modelData.name }
+            // A mirror card answers only on its exposed strip: TapHandlers grab passively, so the one under the source
+            // tile fired too (last) and a tap on the source selected the mirror.
+            TapHandler {
+              onTapped: ep => {
+                if (vizMon.srcMon && ep.position.x < vizMon.width - vizMon.tuck && ep.position.y > vizMon.tuck) return
+                quickMonitorsRoot.selectedName = modelData.name
+              }
+            }
             DragHandler {
               id: vizDrag
               target: null

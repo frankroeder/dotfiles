@@ -45,6 +45,8 @@ Item {
   property var ethDevices: []
   property bool showPasswordPrompt: false
   property string pendingSsid: ""
+  property string pendingSec: ""
+  property bool passReveal: false
   property string passwordError: ""
   property string connectingSsid: ""
 
@@ -66,7 +68,11 @@ Item {
   // A reply landing after the pane is gone ran against a dead context (QuickModels null): abort it on the way out.
   property var vpnIpXhr: null
   Component.onCompleted: root.paneSeed("network", quickNetworkRoot)   // the last LAN list: Devices skips "Looking around…"
-  Component.onDestruction: { root.paneKeep("network", quickNetworkRoot, ["lan"]); if (vpnIpXhr) vpnIpXhr.abort() }
+  Component.onDestruction: {
+    root.paneKeep("network", quickNetworkRoot, ["lan"])
+    if (vpnIpXhr) vpnIpXhr.abort()
+    quickNetworkRoot.dropWifiQr()
+  }
   property var vpnLastConns: []
   property var vpnLastDetails: ({})
   // Live tunnel facts from asahi-vpn-info (local reads: kill switch, default route, DNS, MTU); see vpnInfoKey.
@@ -180,27 +186,33 @@ Item {
     if (!quickNetworkRoot.wifiDevice) return
     Quickshell.execDetached(["nmcli", "device", "disconnect", quickNetworkRoot.wifiDevice])
     quickNetworkRoot.currentWifiSsid = ""
-    quickNetworkRoot.wifiQrPath = ""
+    quickNetworkRoot.dropWifiQr()
     Qt.callLater(quickNetworkRoot.scanWifi)
   }
-  // asahi-speedtest: ~15 s of curl against speed.cloudflare.com.
+  // asahi-speedtest: ~15 s of curl against speed.cloudflare.com; `--live` prints each phase as it lands.
   property string speedResult: ""
   function runSpeedtest() {
     if (speedProc.running) return
-    quickNetworkRoot.speedResult = "Measuring download, upload and latency…"
+    quickNetworkRoot.speedResult = "Measuring latency…"
     speedProc.running = true
   }
   Process {
     id: speedProc
-    command: [root.binDir + "/asahi-speedtest"]
-    stdout: StdioCollector { onStreamFinished: if (text.trim()) quickNetworkRoot.speedResult = text.trim() }
+    command: [root.binDir + "/asahi-speedtest", "--live"]
+    stdout: SplitParser { onRead: line => { if (line.trim()) quickNetworkRoot.speedResult = line.trim() } }
     onExited: function(code) { if (code !== 0) quickNetworkRoot.speedResult = "Speed test failed (offline?)" }
   }
   // Join-QR for the active network (asahi-wifi-qr → PNG in XDG_RUNTIME_DIR).
   property string wifiQrPath: ""
+  property string wifiQrFile: ""
   property string wifiQrError: ""
+  function dropWifiQr() {
+    if (quickNetworkRoot.wifiQrFile) Quickshell.execDetached(["rm", "-f", "--", quickNetworkRoot.wifiQrFile])
+    quickNetworkRoot.wifiQrFile = ""
+    quickNetworkRoot.wifiQrPath = ""
+  }
   function toggleWifiQr() {
-    if (quickNetworkRoot.wifiQrPath) { quickNetworkRoot.wifiQrPath = ""; return }
+    if (quickNetworkRoot.wifiQrPath) { quickNetworkRoot.dropWifiQr(); return }
     if (wifiQrProc.running) return
     quickNetworkRoot.wifiQrError = ""
     wifiQrProc.running = true
@@ -208,7 +220,12 @@ Item {
   Process {
     id: wifiQrProc
     command: [root.binDir + "/asahi-wifi-qr"]
-    stdout: StdioCollector { onStreamFinished: if (text.trim()) quickNetworkRoot.wifiQrPath = "file://" + text.trim() + "?" + Date.now() }
+    stdout: StdioCollector {
+      onStreamFinished: if (text.trim()) {
+        quickNetworkRoot.wifiQrFile = text.trim()
+        quickNetworkRoot.wifiQrPath = "file://" + text.trim() + "?" + Date.now()
+      }
+    }
     stderr: StdioCollector { onStreamFinished: if (text.trim()) quickNetworkRoot.wifiQrError = text.trim().replace(/^asahi-wifi-qr: /, "") }
   }
   // asahi-wifi-band pins the profile to 2.4/5 GHz (band-steering flaps). Cycles auto → 5 → 2.4.
@@ -283,6 +300,13 @@ Item {
   }
   // Forget a saved profile in place (omarchy's 'x'); the row drops from
   // "Known networks" on the next scan. By uuid where known (names need not be unique).
+  property string forgetArmed: ""
+  Timer { id: forgetDisarm; interval: 3000; onTriggered: quickNetworkRoot.forgetArmed = "" }
+  function armForget(ssid, uuid) {
+    if (quickNetworkRoot.forgetArmed !== ssid) { quickNetworkRoot.forgetArmed = ssid; forgetDisarm.restart(); return }
+    quickNetworkRoot.forgetArmed = ""
+    quickNetworkRoot.forgetSsid(ssid, uuid)
+  }
   function forgetSsid(ssid, uuid) {
     if (!ssid && !uuid) return
     forgetProc.targetSsid = ssid
@@ -404,6 +428,7 @@ Item {
     if (connectProc.running || savedCheckProc.running) return
     if (!QuickModels.wifiNeedsPassword(sec)) { quickNetworkRoot.doConnect(ssid, null); return }
     savedCheckProc.targetSsid = ssid
+    savedCheckProc.targetSec = sec || ""
     savedCheckProc.command = [
       "bash", "-c",
       // -e no: names with ':' or '\\' print unescaped, so grep -Fx matches (a miss would
@@ -425,11 +450,13 @@ Item {
     quickNetworkRoot.connectingSsid = ssid
     connectProc.targetSsid = ssid
     connectProc.usedPassword = !!pass
-    connectProc.environment = pass ? { SSID: ssid, PSK: pass } : {}
+    // The unit writes nmcli's error to ERRF (systemd-run --wait drops the unit's output); the wrapper prints it.
+    connectProc.environment = pass ? { SSID: ssid, PSK: pass, ERRF: Quickshell.env("XDG_RUNTIME_DIR") + "/asahi-wifi-connect.err" } : {}
     connectProc.command = pass
-      ? ["systemd-run", "--user", "--wait", "--quiet", "--collect", "-E", "SSID", "-E", "PSK", "bash", "-c",
-        "printf '%s\\n' \"$PSK\" | nmcli --ask dev wifi connect \"$SSID\" || { nmcli connection delete id \"$SSID\"; exit 1; }"]
-      : ["nmcli", "dev", "wifi", "connect", ssid]
+      ? ["bash", "-c", "systemd-run --user --wait --quiet --collect -E SSID -E PSK -E ERRF bash -c "
+        + "'printf \"%s\\n\" \"$PSK\" | nmcli -w 30 --ask dev wifi connect \"$SSID\" 2>\"$ERRF\" || { nmcli connection delete id \"$SSID\" >/dev/null 2>&1; exit 1; }'; "
+        + "rc=$?; cat \"$ERRF\" 2>/dev/null; rm -f \"$ERRF\"; exit $rc"]
+      : ["nmcli", "-w", "30", "dev", "wifi", "connect", ssid]
     connectProc.running = true
   }
 
@@ -565,12 +592,17 @@ Item {
   Process {
     id: savedCheckProc
     property string targetSsid: ""
+    property string targetSec: ""
     stdout: StdioCollector {
       onStreamFinished: {
         const saved = (text || "").trim() === "saved"
         if (saved) quickNetworkRoot.doConnect(savedCheckProc.targetSsid, null)
+        // `dev wifi connect` cannot make an 802.1X profile (identity, CA): every try read "wrong password".
+        else if (QuickModels.wifiPlaceKind(savedCheckProc.targetSec) === "signin")
+          quickNetworkRoot.notifyNet("Sign-in network", savedCheckProc.targetSsid + " needs a profile with identity and CA certificate: use Editor")
         else {
           quickNetworkRoot.pendingSsid = savedCheckProc.targetSsid
+          quickNetworkRoot.pendingSec = savedCheckProc.targetSec
           quickNetworkRoot.passwordError = ""
           quickNetworkRoot.showPasswordPrompt = true
         }
@@ -581,19 +613,24 @@ Item {
     id: connectProc
     property string targetSsid: ""
     property bool usedPassword: false
+    stdout: StdioCollector { id: connectOut; waitForEnd: true }
+    stderr: StdioCollector { id: connectErr; waitForEnd: true }
     onExited: function(code) {
       quickNetworkRoot.connectingSsid = ""
+      const why = QuickModels.connectFailure((connectOut.text || "") + "\n" + (connectErr.text || ""))
       if (code === 0) {
         quickNetworkRoot.notifyNet("Connected", connectProc.targetSsid)
         quickNetworkRoot.currentWifiSsid = connectProc.targetSsid
-      } else if (connectProc.usedPassword) {
-        // A failed connect with a typed passphrase (the unit dropped its new profile): re-prompt.
-        // Saved profiles never get here (out of range / DHCP timeout must not delete their settings).
+      } else if (connectProc.usedPassword && why.reprompt) {
+        // A refused passphrase (the unit dropped its new profile): re-prompt. Out of range / DHCP / timeout say so
+        // instead; saved profiles never re-prompt (those failures must not delete their settings).
         quickNetworkRoot.pendingSsid = connectProc.targetSsid
-        quickNetworkRoot.passwordError = "Wrong password — try again"
+        quickNetworkRoot.passwordError = why.message
         quickNetworkRoot.showPasswordPrompt = true
       } else {
-        quickNetworkRoot.notifyNet("Could not connect", connectProc.targetSsid)
+        // A saved profile never prompts: a refused stored key needs Forget + rejoin.
+        quickNetworkRoot.notifyNet("Could not connect", connectProc.targetSsid + ": "
+          + (!connectProc.usedPassword && why.message.indexOf("Wrong password") === 0 ? "saved password refused — Forget, then rejoin" : why.message))
       }
       Qt.callLater(quickNetworkRoot.scanWifi)
     }
@@ -644,7 +681,7 @@ Item {
   }
   Process {
     id: pingProc
-    command: [root.binDir + "/asahi-net-quality"]
+    command: [root.binDir + "/asahi-net-quality"].concat(quickNetworkRoot.pingRouter ? [] : ["--no-router"])
     stdout: StdioCollector {
       onStreamFinished: {
         const p = (text || "").trim().split(/\s+/)
@@ -658,13 +695,12 @@ Item {
   }
 
   Process {
-    command: ["sh", "-c", "command -v wg >/dev/null && echo wg; command -v openvpn >/dev/null && echo ovpn; { test -x /usr/libexec/nm-vpnc-service || test -x /usr/lib/nm-vpnc-service; } && echo vpnc; true"]
+    command: ["sh", "-c", "command -v openvpn >/dev/null && echo ovpn; { test -x /usr/libexec/nm-vpnc-service || test -x /usr/lib/nm-vpnc-service; } && echo vpnc; true"]
     running: true
     stdout: StdioCollector {
       onStreamFinished: {
         const blob = (text || "")
         const next = Object.assign({}, quickNetworkRoot.vpnTools)
-        next.wireguard = blob.indexOf("wg") !== -1
         next.openvpn = blob.indexOf("ovpn") !== -1
         next.vpnc = blob.indexOf("vpnc") !== -1
         quickNetworkRoot.vpnTools = next
@@ -760,6 +796,10 @@ Item {
     }
   }
 
+  // His rule: never ping hosts of a public / campus network. The router probe runs on a home (private) Wi-Fi or a LAN only.
+  readonly property bool publicIpInCard: !!quickNetworkRoot.vpnPublicIp && !!quickNetworkRoot.currentWifiSsid
+    && quickNetworkRoot.wifiEnabled && !quickNetworkRoot.ethDevice
+  readonly property bool pingRouter: quickNetworkRoot.ethConnected || quickNetworkRoot.wifiKind === "private"
   readonly property bool live: root.shouldShow && root.quickMode && root.quickPaneKey === "network"
   Timer { interval: 6000; running: quickNetworkRoot.live; repeat: true; triggeredOnStart: true; onTriggered: quickNetworkRoot.scanWifi() }
   Timer { interval: 1500; running: quickNetworkRoot.live; repeat: true; triggeredOnStart: true; onTriggered: quickNetworkRoot.sampleThroughput() }
@@ -949,25 +989,29 @@ Item {
                 text: quickNetworkRoot.wifiPlace || " "
                 color: quickNetworkRoot.placeColor(quickNetworkRoot.wifiKind, Style.m3onSurfaceVariant)
               }
-              // Until the first tooltip the four rows show blank: the card keeps its height.
-              Column {
+              // Until the first tooltip the four rows show blank: the card keeps its height. Two columns while the Wi-Fi
+              // card has the row to itself (no LAN card): two lines less, more room for the network list.
+              Grid {
                 id: factCol
                 visible: !quickNetworkRoot.wifiChecked || quickNetworkRoot.wifiHasFacts
                 Layout.fillWidth: true
-                spacing: 1
+                columns: quickNetworkRoot.ethDevice ? 1 : 2
+                columnSpacing: 16
+                rowSpacing: 1
+                readonly property real cellW: (width - columnSpacing * (columns - 1)) / columns
                 Repeater {
                   model: quickNetworkRoot.wifiFactRows
                   delegate: Row {
                     required property var modelData
                     readonly property string fact: quickNetworkRoot.wifiFact(modelData.key)
                     visible: fact !== "" || !quickNetworkRoot.wifiChecked
-                    width: factCol.width
+                    width: factCol.cellW
                     spacing: 10
-                    Secondary { text: modelData.label; width: root.fontPx(10) * 7 }
+                    Secondary { text: modelData.label; width: root.fontPx(10) * 5.5 }
                     Secondary {
                       text: fact; color: Style.m3onSurface
                       font.family: Style.fontData   // addresses read as data
-                      width: Math.max(0, factCol.width - root.fontPx(10) * 7 - 10)
+                      width: Math.max(0, factCol.cellW - root.fontPx(10) * 5.5 - 10)
                     }
                   }
                 }
@@ -1037,12 +1081,22 @@ Item {
               icon: "󰋼"; label: "Details"; bg: Style.m3secondaryContainer
               onClicked: quickNetworkRoot.openDetail(quickNetworkRoot.profileFor({ active: true }), quickNetworkRoot.currentWifiSsid)
             }
+            Item { Layout.fillWidth: true }
+            // The public address sits here while Wi-Fi is up (the stats strip then fits one line); click copies.
+            Chip {
+              visible: quickNetworkRoot.publicIpInCard
+              icon: "󰩟"; label: quickNetworkRoot.vpnPublicIp
+              fontFamily: Style.fontData
+              bg: Style.m3tertiaryContainer; clickable: true
+              onClicked: quickNetworkRoot.copyPublicIp()
+            }
           }
           Item { Layout.fillHeight: true }
         }
       }
 
       Card {
+        visible: !!quickNetworkRoot.ethDevice
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.preferredWidth: 2
@@ -1095,7 +1149,10 @@ Item {
         label: QuickModels.formatRate(quickNetworkRoot.netRxRate)
         fixedWidth: QuickModels.rateChipWidth(root.fontPx(10))
       }
-      Chip { icon: "󰑩"; numeric: true; label: "Router " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.routerPings)) }
+      Chip {
+        visible: quickNetworkRoot.pingRouter
+        icon: "󰑩"; numeric: true; label: "Router " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.routerPings))
+      }
       Chip { icon: "󰖟"; numeric: true; label: "Internet " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.netPings)) }
       Chip {
         readonly property string loss: quickNetworkRoot.pingLoss(quickNetworkRoot.netPings)
@@ -1103,7 +1160,7 @@ Item {
         bg: loss !== "--" && loss !== "0%" ? Qt.alpha(Style.red, 0.22) : Style.m3secondaryContainer
       }
       Chip {
-        visible: !!quickNetworkRoot.vpnPublicIp
+        visible: !!quickNetworkRoot.vpnPublicIp && !quickNetworkRoot.publicIpInCard
         icon: "󰩟"; label: quickNetworkRoot.vpnPublicIp
         fontFamily: Style.fontData
         bg: Style.m3tertiaryContainer; clickable: true
@@ -1111,102 +1168,72 @@ Item {
       }
     }
 
-    // VPN card.
+    // VPN card: one row — status on the left, every runnable profile as a pill on the right (tap = connect / disconnect,
+    // active = selected, busy = "Connecting…"), a tunnel the pane did not start (the Proton app's WireGuard) as a green
+    // chip. Profile details show in the status slot while a pill is hovered (no height change); a second line only for
+    // the live tunnel's facts or a message. Was a header + a row per profile + facts: ~2× the height for the same.
     Card {
       Layout.fillWidth: true
-      implicitHeight: vpnCol.implicitHeight + 24
+      implicitHeight: vpnCol.implicitHeight + 20
+      property var hoverTarget: null
+      id: vpnCard
       ColumnLayout {
         id: vpnCol
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 10
+        anchors.leftMargin: 12
         spacing: 4
         RowLayout {
           Layout.fillHeight: false
           Layout.fillWidth: true
-          Layout.leftMargin: 2
           spacing: 8
-          Menu.MenuGlyphTile { glyph: "󰦝"; fontScale: root.uiFontScale; tint: quickNetworkRoot.vpnUp ? Style.m3primary : Style.m3onSurfaceVariant }
+          Menu.MenuGlyphTile { id: vpnTile; glyph: "󰦝"; fontScale: root.uiFontScale; tint: quickNetworkRoot.vpnUp ? Style.m3primary : Style.m3onSurfaceVariant }
           CardTitle { text: "VPN" }
           Secondary {
-            text: quickNetworkRoot.vpnUp ? (quickNetworkRoot.vpnLine || "Connected") : quickNetworkRoot.vpnSummary
-            color: quickNetworkRoot.vpnUp ? Style.green : Style.m3onSurfaceVariant
+            readonly property var t: vpnCard.hoverTarget
+            Layout.fillWidth: true
+            text: t ? (t.active ? "Connected · tap to disconnect" : t.detail + (t.gateway ? "  ·  " + t.gateway : ""))
+              : (quickNetworkRoot.vpnTargets || []).length === 0 && (quickNetworkRoot.vpnExternal || []).length === 0
+                ? "No VPN profiles (TUHH: run tuhhvpn)"
+              : quickNetworkRoot.vpnUp ? (quickNetworkRoot.vpnLine || "Connected") : "Not connected"
+            color: !t && quickNetworkRoot.vpnUp ? Style.green : Style.m3onSurfaceVariant
           }
-          Item { Layout.fillWidth: true }
-          Secondary {
-            visible: !!quickNetworkRoot.vpnStatus || !!quickNetworkRoot.vpnError
-            Layout.maximumWidth: vpnCol.width * 0.6
-            text: quickNetworkRoot.vpnError || quickNetworkRoot.vpnStatus
-            color: quickNetworkRoot.vpnError ? Style.red : Style.m3onSurfaceVariant
+          // Right-to-left so the pills sit at the card's right edge; models reversed to keep their order.
+          Flow {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            layoutDirection: Qt.RightToLeft
+            spacing: 6
+            Repeater {
+              model: (quickNetworkRoot.vpnTargets || []).slice().reverse()
+              delegate: Pill {
+                required property var modelData
+                readonly property bool busy: quickNetworkRoot.vpnBusy && !!quickNetworkRoot.vpnPending
+                  && quickNetworkRoot.vpnPending.key === modelData.key
+                icon: modelData.glyph || "󰯄"
+                label: busy ? "Connecting…" : modelData.label
+                selected: !!modelData.active
+                HoverHandler { onHoveredChanged: vpnCard.hoverTarget = hovered ? modelData : (vpnCard.hoverTarget === modelData ? null : vpnCard.hoverTarget) }
+                onClicked: quickNetworkRoot.tapVpn(modelData)
+              }
+            }
+            Repeater {
+              model: (quickNetworkRoot.vpnExternal || []).slice().reverse()
+              delegate: Chip {
+                required property var modelData
+                icon: "󰯄"; label: modelData.connection || modelData.device
+                bg: Qt.alpha(Style.green, 0.2)
+              }
+            }
           }
         }
-        // One line of tunnel facts (Secondary = plain text: the resolver list comes from the VPN server).
+        // The live tunnel's facts (plain text: the resolver list comes from the VPN server), or a status / error.
         Secondary {
-          visible: quickNetworkRoot.vpnUp && quickNetworkRoot.vpnFacts !== ""
-          Layout.fillWidth: true; Layout.leftMargin: 8
-          text: quickNetworkRoot.vpnFacts
-        }
-        Repeater {
-          model: quickNetworkRoot.vpnExternal || []
-          delegate: RowLayout {
-              Layout.fillHeight: false
-            required property var modelData
-            Layout.fillWidth: true
-            Layout.leftMargin: 8; Layout.rightMargin: 8
-            spacing: 10
-            Text { text: "󰯄"; color: Style.green; font.family: root.uiFont; font.pixelSize: root.fontPx(14) }
-            Text {
-              text: modelData.connection || modelData.device; color: Style.m3onSurface; textFormat: Text.PlainText
-              font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.weight: Font.Medium; elide: Text.ElideRight
-            }
-            Secondary {
-              Layout.fillWidth: true
-              text: ({ wireguard: "WireGuard", tun: "Tunnel", vpn: "VPN" }[modelData.type] || modelData.type) + "  ·  " + (modelData.device || "")
-            }
-          }
-        }
-        Repeater {
-          model: quickNetworkRoot.vpnTargets || []
-          delegate: Rectangle {
-            id: vpnRow
-            required property var modelData
-            readonly property bool busyRow: quickNetworkRoot.vpnBusy && !!quickNetworkRoot.vpnPending
-              && quickNetworkRoot.vpnPending.key === modelData.key
-            Layout.fillWidth: true
-            implicitHeight: root.listRowH
-            radius: Style.menuRowRadius
-            color: vpnMa.containsMouse ? Style.m3stateHover : "transparent"
-            MouseArea {
-              id: vpnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-              onClicked: quickNetworkRoot.tapVpn(vpnRow.modelData)
-            }
-            RowLayout {
-              anchors.fill: parent
-              anchors.leftMargin: 10; anchors.rightMargin: 4
-              spacing: 10
-              Text {
-                text: vpnRow.modelData.glyph || "󰯄"; color: vpnRow.modelData.active ? Style.m3primary : Style.m3onSurfaceVariant
-                Layout.preferredWidth: root.listSlot; horizontalAlignment: Text.AlignHCenter
-                font.family: root.uiFont; font.pixelSize: root.fontPx(14)
-              }
-              Text {
-                text: vpnRow.modelData.label; textFormat: Text.PlainText
-                color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(11)
-                font.weight: vpnRow.modelData.active ? Font.Medium : Font.Normal; elide: Text.ElideRight
-              }
-              Secondary {
-                Layout.fillWidth: true
-                text: vpnRow.modelData.detail + (vpnRow.modelData.gateway ? "  ·  " + vpnRow.modelData.gateway : "")
-              }
-              LinkBtn { active: !!vpnRow.modelData.active; busy: vpnRow.busyRow; onClicked: quickNetworkRoot.tapVpn(vpnRow.modelData) }
-            }
-          }
-        }
-        Menu.MenuEmptyState {
-          visible: (quickNetworkRoot.vpnTargets || []).length === 0 && (quickNetworkRoot.vpnExternal || []).length === 0
-          Layout.leftMargin: 4
-          quiet: true; fontScale: root.uiFontScale
-          glyph: "󰦝"
-          title: "No VPN profiles. TUHH: tap TUHH-VPN or run tuhhvpn."
+          visible: text !== ""
+          Layout.fillWidth: true
+          Layout.leftMargin: vpnTile.width + 8   // under the title, not the tile
+          text: quickNetworkRoot.vpnError || quickNetworkRoot.vpnStatus || (quickNetworkRoot.vpnUp ? quickNetworkRoot.vpnFacts : "")
+          color: quickNetworkRoot.vpnError ? Style.red : Style.m3onSurfaceVariant
         }
       }
     }
@@ -1371,9 +1398,12 @@ Item {
                 }
                 IconBtn {   // a fixed slot, so the signal column and the buttons line up row to row
                   readonly property bool shown: netDelegate.modelData.known && !netDelegate.modelData.active
+                  readonly property bool armed: quickNetworkRoot.forgetArmed === netDelegate.modelData.ssid
                   opacity: shown ? 1 : 0; enabled: shown
                   icon: "󰩺"; hot: Style.red
-                  onClicked: quickNetworkRoot.forgetSsid(netDelegate.modelData.ssid, netDelegate.modelData.uuid || "")
+                  tone: armed ? Style.red : Style.m3onSurfaceVariant
+                  bg: armed ? Qt.alpha(Style.red, 0.18) : "transparent"
+                  onClicked: quickNetworkRoot.armForget(netDelegate.modelData.ssid, netDelegate.modelData.uuid || "")
                 }
                 LinkBtn {
                   visible: !netDelegate.modelData.saved
@@ -1451,11 +1481,12 @@ Item {
     // Clear the field and hand focus back on hide; otherwise keystrokes go into the invisible input.
     onVisibleChanged: {
       netPassInput.text = ""
+      quickNetworkRoot.passReveal = false
       if (visible) netPassInput.forceActiveFocus()
       else root.focusLauncherInput()
     }
     z: 20
-    MouseArea { anchors.fill: parent; onClicked: quickNetworkRoot.showPasswordPrompt = false }
+    MouseArea { anchors.fill: parent; onClicked: if (netPassInput.text === "") quickNetworkRoot.showPasswordPrompt = false }
     Rectangle {
       anchors.centerIn: parent
       width: Math.min(380, parent.width - 40)
@@ -1465,6 +1496,7 @@ Item {
       MouseArea { anchors.fill: parent }
       ColumnLayout {
         id: passCol
+        readonly property bool passOk: QuickModels.passphraseOk(quickNetworkRoot.pendingSec, netPassInput.text)
         anchors.fill: parent
         anchors.margins: 20
         spacing: 10
@@ -1480,9 +1512,13 @@ Item {
           }
         }
         Secondary {
+          readonly property bool bad: netPassInput.text !== "" && !passCol.passOk
           Layout.fillWidth: true
-          text: quickNetworkRoot.passwordError || "Enter the network passphrase"
-          color: quickNetworkRoot.passwordError ? Style.red : Style.m3onSurfaceVariant
+          text: quickNetworkRoot.passwordError && netPassInput.text === "" ? quickNetworkRoot.passwordError
+            : bad ? (QuickModels.wifiSecurityLabel(quickNetworkRoot.pendingSec) === "WEP" ? "WEP key: 5 or 13 characters, or 10 or 26 hex digits"
+              : "8–63 characters, or 64 hex digits")
+            : "Enter the network passphrase"
+          color: quickNetworkRoot.passwordError && netPassInput.text === "" ? Style.red : bad ? Style.orange : Style.m3onSurfaceVariant
         }
         Rectangle {
           Layout.fillWidth: true
@@ -1494,11 +1530,11 @@ Item {
           TextInput {
             id: netPassInput
             anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
+            anchors.leftMargin: 16; anchors.rightMargin: 40
             color: Style.m3onSurface
-            font.family: root.uiSans
+            font.family: quickNetworkRoot.passReveal ? Style.fontData : root.uiSans
             font.pixelSize: root.fontPx(12)
-            echoMode: TextInput.Password
+            echoMode: quickNetworkRoot.passReveal ? TextInput.Normal : TextInput.Password
             verticalAlignment: TextInput.AlignVCenter
             // Keep keys in the dialog: unhandled arrows, Esc and Return would reach the launcher (tile
             // navigation destroys the pane and the typed passphrase).
@@ -1506,7 +1542,8 @@ Item {
               if (event.key === Qt.Key_Escape) { quickNetworkRoot.showPasswordPrompt = false; event.accepted = true }
               // Not onAccepted: Return would still bubble on.
               else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                quickNetworkRoot.doConnect(quickNetworkRoot.pendingSsid, text); event.accepted = true
+                if (passCol.passOk) quickNetworkRoot.doConnect(quickNetworkRoot.pendingSsid, text)
+                event.accepted = true
               }
               // Tab would move focus to the launcher: the rest of the passphrase landed, readable, in its search field.
               else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
@@ -1514,6 +1551,12 @@ Item {
               else if ((event.key === Qt.Key_Left && cursorPosition === 0)
                        || (event.key === Qt.Key_Right && cursorPosition === text.length)) event.accepted = true
             }
+          }
+          IconBtn {   // show / hide the typed passphrase
+            anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+            implicitWidth: 28; implicitHeight: 28
+            icon: quickNetworkRoot.passReveal ? "󰈉" : "󰈈"
+            onClicked: { quickNetworkRoot.passReveal = !quickNetworkRoot.passReveal; netPassInput.forceActiveFocus() }
           }
         }
         RowLayout {
@@ -1523,6 +1566,7 @@ Item {
           Pill { label: "Cancel"; bg: "transparent"; fg: Style.m3onSurfaceVariant; onClicked: quickNetworkRoot.showPasswordPrompt = false }
           Pill {
             icon: "󰌷"; label: "Connect"; bg: Style.m3primary; fg: Style.m3onPrimary
+            enabled: passCol.passOk; opacity: enabled ? 1 : 0.4
             onClicked: quickNetworkRoot.doConnect(quickNetworkRoot.pendingSsid, netPassInput.text)
           }
         }

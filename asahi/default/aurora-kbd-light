@@ -1,0 +1,3 @@
+# /etc/default/aurora-kbd-light (comp_asahi_system). Its own idle dimming counts key presses only: trackpad and mouse
+# never woke the keys. hypridle's keys listener (any input, pointer motion too; 30 s) does it instead, as on macOS.
+AURORA_KBD_LIGHT_IDLE_SECONDS=0

@@ -487,6 +487,22 @@ function isMirroring(m) {
   return !!m && !!m.mirrorOf && m.mirrorOf !== "none"
 }
 
+// Hyprland 0.57 reports `mirrorOf` as the source's monitor id ("1"), older ones as its name: the source's name either way.
+function mirrorSourceName(mons, m) {
+  if (!isMirroring(m)) return ""
+  var src = (mons || []).find(function(o) { return String(o.id) === String(m.mirrorOf) || o.name === m.mirrorOf })
+  return src ? src.name : String(m.mirrorOf)
+}
+
+// A tile's title: the EDID model for an external (each USB-C port is its own DP-n), the connector otherwise.
+// A hex-looking model (some panels) falls back to the make (idea: omarchy monitor Model.js displayTitle).
+function monitorTitle(m) {
+  if (!m || m.name === "eDP-1") return (m && m.name) || ""
+  var model = String(m.model || "").trim()
+  if (model && !/^(0x)?[0-9a-f]+$/i.test(model)) return model
+  return String(m.make || "").trim() || m.name || ""
+}
+
 // Source = what stays real and keeps the workspaces. eDP-1 when it is on.
 function mirrorSource(mons) {
   var on = enabledMonitors(mons)
@@ -499,7 +515,7 @@ function mirrorSource(mons) {
 function mirrorTargets(mons, src) {
   if (!src) return []
   return enabledMonitors(mons).filter(function(m) {
-    return m.name !== src.name && m.mirrorOf !== src.name
+    return m.name !== src.name && mirrorSourceName(mons, m) !== src.name
   })
 }
 
@@ -871,7 +887,7 @@ function activeNmProfile(profiles) {
 
 function vpnRunnable(profile, tools) {
   var t = tools || {}
-  if (profile.kind === "wireguard") return !!t.wireguard
+  if (profile.kind === "wireguard") return true   // NetworkManager's own WireGuard: no `wg` tool needed
   if (profile.kind === "openconnect") return !!t.openconnect
   if (profile.kind === "vpnc") return !!t.vpnc
   return !!t.openvpn
@@ -982,8 +998,37 @@ function wifiNeedsPassword(sec) {
   return label !== "Open" && label !== "Enhanced Open"
 }
 
+// A passphrase NetworkManager takes: WPA 8–63 characters or 64 hex digits, WEP 5 / 13 characters or 10 / 26 hex. Checked
+// before the connect, so an impossible one never costs an attempt (idea: omarchy-network-wifi validate_secret).
+function passphraseOk(sec, pass) {
+  var p = String(pass || "")
+  if (p === "" || /[\r\n]/.test(p)) return false
+  var label = wifiSecurityLabel(sec)
+  if (label === "WEP") return p.length === 5 || p.length === 13 || /^([0-9a-fA-F]{10}|[0-9a-fA-F]{26})$/.test(p)
+  if (/^WPA/.test(label) && label.indexOf("802.1X") === -1) return (p.length >= 8 && p.length <= 63) || /^[0-9a-fA-F]{64}$/.test(p)
+  return true
+}
+
+// nmcli's error text → the line to show and whether to ask for a typed passphrase again. Out of range and DHCP say so
+// and do not re-prompt; anything else does (a refused key may also end as a timeout or a bare exit: nmcli's --ask agent
+// finds stdin at EOF on NM's second secrets request). Idea: omarchy Model.js networkFailureReason.
+function connectFailure(text) {
+  var t = String(text || "")
+  if (/secrets were required|802-1x supplicant|supplicant.*(timed out|took too long)|\.psk:/i.test(t)) return { reprompt: true, message: "Wrong password — try again" }
+  if (/no network with ssid|could not be found/i.test(t)) return { reprompt: false, message: "Out of range" }
+  if (/ip configuration|dhcp/i.test(t)) return { reprompt: false, message: "No address from the network (DHCP)" }
+  if (/timeout|timed out/i.test(t)) return { reprompt: true, message: "No answer in 30 s — check the password" }
+  var lines = t.trim().split("\n").filter(function(l) { return l.trim() !== "" })
+  var last = (lines[lines.length - 1] || "").replace(/^Error:\s*/, "").replace(/^Connection activation failed:\s*/, "")
+  return { reprompt: true, message: last || "Could not connect — check the password" }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
+    mirrorSourceName: mirrorSourceName,
+    monitorTitle: monitorTitle,
+    passphraseOk: passphraseOk,
+    connectFailure: connectFailure,
     wifiNeedsPassword: wifiNeedsPassword,
     nodeProps: nodeProps,
     friendlyDeviceLabel: friendlyDeviceLabel,
