@@ -75,6 +75,11 @@ layer_rule("^(quickshell-launcher|quickshell-wallpaper|quickshell-pkgman)$", { b
 -- App grid: its scrim (crust@0.5, 128/255 > 0.5) dims the desktop without blurring it; only the card blurs.
 layer_rule("^quickshell-appgrid$", { blur = true, ignore_alpha = 0.6, xray = false })
 layer_rule("^asahi-dim$", { no_anim = true, animation = "none" })
+-- Shutdown cover: its own 0.4 s fade to the boot logo only (no layer fade on top; omarchy's rule).
+layer_rule("^asahi-shutdown$", { no_anim = true, animation = "none" })
+-- Login codes, messages and admin prompts never reach a screen share or recording (screencopy draws them black; idea:
+-- omarchy apps/1password.lua). Our own screenshots too: grim is screencopy.
+layer_rule("^(quickshell-notifications|quickshell-notification-center|quickshell-polkit|quickshell-touchid)$", { no_screen_share = true })
 -- Screensaver: shows and goes at once (omarchy's native saver); a fade-out kept it over the desktop after the motion.
 layer_rule("^screensaver$", { no_anim = true, animation = "none" })
 -- slurp (region screenshots, OCR, QR, recordings): its selection must vanish at once; faded out over 0.5 s, grim caught

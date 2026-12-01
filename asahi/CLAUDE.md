@@ -256,7 +256,9 @@ relabel filter.
   (`$XDG_RUNTIME_DIR/asahi-cliphist/last-store`). `asahi-writing-tools` touches `$XDG_RUNTIME_DIR/asahi-cliphist/skip`
   before its Ctrl+C: store skips while < 2 s old. Tests: scratch `CLIPHIST_DB_PATH` + runtime dir, fake
   `wl-paste`/`hyprctl`.
-- **Screenshots**: slurp + grim, no hyprpicker freeze. Super+F10/F11/F12 (window / smart / display),
+- **Screenshots**: slurp + grim, no hyprpicker freeze. Toasts, the notification sheet, polkit and Touch ID cards are
+  `no_screen_share` (rules.lua, 2026-12-01: a share / recording sees a black box, no login code): grim is screencopy, so
+  they are black in our own screenshots too. Super+F10/F11/F12 (window / smart / display),
   Super+mute/vol-/vol+; own keys only, no macOS Cmd+Shift+3/4/5 copies. Clipboard only
   (`asahi-cmd-screenshot <mode> --clip`, nothing in ~/screenshots): Super+Ctrl+Shift+F10/F11/F12 + top row, gallery
   "Copy". OCR/QR Super+Shift/Ctrl+F11; color Super+Shift+F12. Record: Super+Alt+F11 region, Super+Alt+F12 display,
@@ -616,7 +618,9 @@ relabel filter.
   stop of a foreign wf-recorder (`pgrep` fallback) finished the old take again): unreadable file → critical card; else
   audio's first 0.4 s muted + loudnorm -14 LUFS (AAC 48k: loudnorm runs at 192k), video copied (no 0.1 s trim: needs a
   re-encode); card with a thumbnail (the gallery's `~/.cache/asahi/video-thumbs/<file>.jpg`: survives a reboot for the history
-  card, the gallery reuses it), click opens. IPC:
+  card, the gallery reuses it), click opens; GIF / 1080p buttons = `asahi-transcode <file> gif|1080p|720p` (2026-12-01,
+  idea: omarchy transcode): a copy beside the original (GIF 15 fps ≤ 960 px one palette; H.264 libopenh264 + AAC, never
+  upscaled), path copied, a "Converted" card (4 actions = the card's max). IPC:
   `qs -c remix ipc call recording panel`.
 - **Packages**: `PkgManager.qml` over `asahi-pkg` (dnf5 JSON). Update checks run `dnf check-update` **without**
   `--cacheonly` (as user it read days-old `~/.cache/libdnf5`); offline (exit 1) → `--cacheonly`. Rows under
@@ -817,7 +821,11 @@ relabel filter.
   set and the next reboot landed in macOS; a dismissed polkit prompt or a refused reboot / poweroff ends in a
   critical card — the windows are closed by then): every window closed first, ≤ 8 s wait, so apps save their state
   (Logout was `hl.dsp.exit()` straight away); one left open (an unsaved-changes dialog) cancels with a card naming it
-  (idea: omarchy-system; test `asahi_session_test.sh`). The OSD also shows any default-sink volume / mute change from
+  (idea: omarchy-system; test `asahi_session_test.sh`). Reboot / power-off then fade every screen to black + the Aurora
+  Plymouth logo (`modules/system/ShutdownCover.qml`, IPC `shutdown fade|lift`, 0.4 s, logo once black: its PNG is an opaque
+  square; Plymouth's size + spot: 256 device px on eDP, 128 on externals; layer `asahi-shutdown` no_anim; 2026-12-01, idea:
+  omarchy ShutdownCover); a refused one lifts it before its card, 15 s failsafe; the test fakes `qs` (never the live
+  screen). The OSD also shows any default-sink volume / mute change from
   elsewhere (headset buttons, apps, the bar wheel; `Osd.qml` bound to `Pipewire.defaultAudioSink`, a new sink only
   sets the baseline, taken once the node is `ready` — before binding it reads volume 0 and the real value arriving
   showed a card at every shell start / output switch; a device route's volume (headphones, HDMI, BT) can come after
@@ -935,7 +943,9 @@ relabel filter.
   `/run/user/$UID/quickshell/by-pid/<pid>/log.log`). `grim` blocks on a DPMS-off output — always `timeout`. zprofile
   unsets Lmod's `BASH_ENV` (13 → 1.2 ms per bash).
 - **Polkit**: `modules/system/PolkitAgent.qml` (Quickshell `PolkitAgent`) is the agent (else pkexec / GUI admin
-  prompts fail silently); one card on the focused screen, laid out like the lock screen: the Touch ID orb + its line
+  prompts fail silently); a pkexec shows its command on its own line, "Authorize Claude to run" + the Claude mark when
+  `asahi-polkit-requester` finds a claude ancestor or CLAUDECODE=1 on the newest pkexec (a hint, not proof; idea: omarchy
+  5318bda; test `asahi_polkit_requester_test.sh`); one card on the focused screen, laid out like the lock screen: the Touch ID orb + its line
   over the password pill. PAM asks for the finger first (system-auth: `pam_fprintd` sufficient before `pam_unix` for
   sudo / polkit-1; 3 tries / 30 s), only then the password: until `isResponseRequired` the pill is dim and the orb
   tells what happens; then the orb is a lock, "Type your password". PAM's own fingerprint lines show only while the
@@ -1171,15 +1181,16 @@ relabel filter.
   (N.Nx)" → SysPanel "stall" line + swap ratio; heat tile shows the die °C. `asahi-metrics` `busy_pct` (io_ticks of
   the busiest disk) → Storage hero. `asahi-network` Bitrate "↓ rx ↑ tx". Displays: built-in only "14.2″ · 254 ppi"
   (external EDID mm lie). Hardware "Slept Thu 16:29 · −2.32 Wh". Battery hero: 24 h charge curve from UPower
-  `GetHistory` (busctl JSON, one call per open; value-0 rows are UPower's daemon-start markers: dropped) + the battery draw ("rate", state 2 only; 15-min means held as steps:
+  `GetHistory` (busctl JSON, one call per open; value-0 rows are UPower's daemon-start markers: dropped; on battery the
+  hero's limit line becomes "On battery 2h 23m · used 37%" from the newest discharging run, state-0 rows skipped — the
+  limit stays on the stepper / pills; 2026-12-01, idea: omarchy f3efe08) + the battery draw ("rate", state 2 only; 15-min means held as steps:
   UPower logs a rate only on change, raw points drew ramps) on its own scale, "draw ≤ N W". Running apps: `LauncherWindow.windowCount` / `isActive` over
   `ToplevelManager.toplevels` app ids → `Menu.MenuRunDots` (a dot per window, max 3; the focused app's first a 16×4
   accent pill + halo, OutBack; idea: shell-ninja/hyprconf dock) in the app grid and launcher app rows.
-- **shell-ninja/hyprconf pass** (2026-11-20, his ask): auth flows grow out of the notch — `modules/system/IslandCard.qml`
-  (notch-black pill the cutout's size, flush with the top edge, `grow` 0→1 on the spring lerps width / height / bottom
-  radius, the surface fades over the black, content below the cutout after 55 %; closes on the exit curve; without a
-  notch it starts bar-coloured) for the polkit card (dim + blur fade with it). The Touch ID card stays under the bar
-  (his pick: it covered the notch bell). Their island is a floating rounded rect, ours the notch.
+- **shell-ninja/hyprconf pass** (2026-11-20, his ask): the polkit card grew out of the notch (IslandCard) over a
+  dimmed, blurred desktop — **removed 2026-12-01, his call** ("I liked the small chip much more"): polkit is a small
+  card under the bar like the Touch ID card (anchored top, margin 8, zone 0, MenuPopIn / MenuPopOut + 12 px drop, no
+  scrim; orb + who asks + command, then password pill · Cancel · OK in one row). No notch islands for auth.
   Launcher prompt glyph names the mode (calculator / files / the category's icon, accent). Lock: see "Locker" (a
   notch island on the lock was built twice and rejected: nothing at the notch on the lock). Theme flavours +4 by hue (`palette.py`
   `accent_from`): expressive (≥ 50° from the dominant accent), warm (OKLCH 15–95°), cool (175–275°), pastel (+0.25

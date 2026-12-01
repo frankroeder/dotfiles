@@ -28,13 +28,16 @@ EOF
 printf '#!/bin/sh\necho "systemctl $*" >>"$CALLS"\n' >"$tmp/systemctl"
 printf '#!/bin/sh\necho "notify $*" >>"$CALLS"\n' >"$tmp/notify-send"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/sleep"
-chmod +x "$tmp/hyprctl" "$tmp/systemctl" "$tmp/notify-send" "$tmp/sleep"
+# Never the live shell: its cover would black out the screen.
+printf '#!/bin/sh\necho "qs $*" >>"$CALLS"\n' >"$tmp/qs"
+chmod +x "$tmp/hyprctl" "$tmp/systemctl" "$tmp/notify-send" "$tmp/sleep" "$tmp/qs"
 export PATH="$tmp:$PATH"
 
+cover="qs -c remix ipc --any-display call shutdown"
 printf '0xa1 org.mozilla.firefox\n0xb2 com.mitchellh.ghostty\n' >"$OPEN"; : >"$CALLS"
 "$ROOT/asahi-session" reboot
-if [ "$(grep -c 'hl.dsp.window.close' "$CALLS")" = 2 ] && grep -q '^systemctl reboot$' "$CALLS"; then
-  pass "reboot: closes every window, then reboots"
+if [ "$(grep -c 'hl.dsp.window.close' "$CALLS")" = 2 ] && [ "$(tail -n 2 "$CALLS" | tr '\n' '|')" = "$cover fade|systemctl reboot|" ]; then
+  pass "reboot: closes every window, fades the screens to the logo, then reboots"
 else
   fail_at "reboot: $(cat "$CALLS")"
 fi
@@ -50,7 +53,8 @@ rm -f "$STUCK"
 
 : >"$OPEN"; : >"$CALLS"
 "$ROOT/asahi-session" logout
-grep -q "dispatch hl.dsp.exit()" "$CALLS" && pass "logout without windows: exits Hyprland" || fail_at "logout: $(cat "$CALLS")"
+grep -q "dispatch hl.dsp.exit()" "$CALLS" && ! grep -q 'fade' "$CALLS" && pass "logout without windows: exits Hyprland, no cover" \
+  || fail_at "logout: $(cat "$CALLS")"
 # Hyprland lists no windows (hyprctl fails): nothing tells what is still open, so it cancels with a card.
 printf '0xa1 org.mozilla.firefox\n' >"$OPEN"; : >"$CALLS"
 if HYPR_FAIL=1 "$ROOT/asahi-session" reboot; then fail_at "hyprctl failing must cancel"; fi
@@ -65,8 +69,8 @@ if "$ROOT/asahi-session" reboot-macos; then fail_at "reboot-macos with a window 
 ! grep -q 'pkexec\|systemctl' "$CALLS" && pass "reboot-macos cancelled: no macOS boot armed, no reboot" || fail_at "reboot-macos cancel: $(cat "$CALLS")"
 rm -f "$STUCK"; : >"$OPEN"; : >"$CALLS"
 "$ROOT/asahi-session" reboot-macos
-[ "$(tr '\n' '|' <"$CALLS")" = "pkexec /usr/bin/asahi-bless --set-boot-macos --next -y|systemctl reboot|" ] \
-  && pass "reboot-macos: windows gone, then the one-shot macOS boot, then reboot" || fail_at "reboot-macos: $(cat "$CALLS")"
+[ "$(tr '\n' '|' <"$CALLS")" = "pkexec /usr/bin/asahi-bless --set-boot-macos --next -y|$cover fade|systemctl reboot|" ] \
+  && pass "reboot-macos: windows gone, then the one-shot macOS boot, the cover, reboot" || fail_at "reboot-macos: $(cat "$CALLS")"
 # The polkit prompt dismissed: the windows are closed already, so a card says nothing was armed (no reboot).
 printf '#!/bin/sh\necho "pkexec $*" >>"$CALLS"\nexit 126\n' >"$tmp/pkexec"; : >"$CALLS"
 if "$ROOT/asahi-session" reboot-macos; then fail_at "a dismissed polkit prompt must fail"; fi
@@ -75,7 +79,8 @@ grep -q 'notify .*Restart into macOS failed macOS was not set' "$CALLS" && ! gre
 # A refused reboot (a block inhibitor) says so too.
 printf '#!/bin/sh\necho "systemctl $*" >>"$CALLS"\nexit 1\n' >"$tmp/systemctl"; : >"$CALLS"
 if "$ROOT/asahi-session" reboot; then fail_at "a refused reboot must fail"; fi
-grep -q 'notify .*Reboot failed' "$CALLS" && pass "refused reboot: a card" || fail_at "refused reboot: $(cat "$CALLS")"
+[ "$(tail -n 2 "$CALLS" | tr '\n' '|' | sed 's/|notify .*Reboot failed.*/|card/')" = "$cover lift|card" ] \
+  && pass "refused reboot: the cover lifts, a card" || fail_at "refused reboot: $(cat "$CALLS")"
 
 # check: what a power-off would cut short (fake pgrep; downloads and Claude markers in temp dirs).
 printf '#!/bin/sh\n[ "$2" = dnf5 ] || [ "$2" = wf-recorder ]\n' >"$tmp/pgrep"; chmod +x "$tmp/pgrep"

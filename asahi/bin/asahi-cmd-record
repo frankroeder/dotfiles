@@ -118,10 +118,14 @@ finish_recording() {
     -vf scale=480:300:force_original_aspect_ratio=increase,crop=480:300 -q:v 4 "$thumb" 2>/dev/null || true
   [ -s "$thumb" ] && icon=(-i "$thumb")
   # No -t: notify-send would stop listening while the card (paused on hover) still shows.
-  act="$(notify-send -a record "${icon[@]}" -A default=Open -A reveal="Show in folder" "Recording saved" "$file" 2>/dev/null || true)"
+  # GIF / 1080p: a copy for chat or mail beside the original, path copied (asahi-transcode; idea: omarchy transcode).
+  act="$(notify-send -a record "${icon[@]}" -A default=Open -A reveal="Show in folder" -A gif=GIF -A small=1080p \
+    "Recording saved" "$file" 2>/dev/null || true)"
   case "$act" in
     default) "$bin/asahi-launch" xdg-open "$file" ;;
     reveal) "$bin/asahi-reveal" "$file" ;;
+    gif) "$bin/asahi-transcode" "$file" gif ;;
+    small) "$bin/asahi-transcode" "$file" 1080p ;;
   esac
 }
 

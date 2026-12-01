@@ -30,6 +30,10 @@ hl.config {
     force_split = 2,
   },
 
+  -- No donation / update-news windows at login (monthly nag, every new version; idea: omarchy envs.lua): updates come
+  -- through dnf, release notes are a click away.
+  ecosystem = { no_update_news = true, no_donation_nag = true },
+
   misc = {
     disable_hyprland_logo = true,
     disable_splash_rendering = true,

@@ -30,6 +30,14 @@ Item {
   property real chargerA: NaN
   // Last 24 h of charge, oldest first ({t: unix s, v: %}): UPower's own history, one D-Bus call per open.
   property var history: []
+  property var unplug: null   // { t, v }: when and at what level the battery took over (UPower history, read on open)
+  readonly property string sinceUnplug: {
+    const u = quickBatteryRoot.unplug
+    if (!u || quickBatteryRoot.batCharging || quickBatteryRoot.batPercentage < 0) return ""
+    const m = Math.max(0, Math.round((Date.now() / 1000 - u.t) / 60))
+    const drop = Math.round(u.v - quickBatteryRoot.batPercentage)
+    return "On battery " + (m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m") + (drop > 0 ? " · used " + drop + "%" : "")
+  }
   // Battery draw over the same 24 h ({t, w}; 0 while charging / holding): UPower's "rate" history, same call.
   property var rateHistory: []
   // 15-min means, held through empty bins (UPower logs a rate only when it changes); -1 = before the first sample.
@@ -164,6 +172,9 @@ Item {
   readonly property bool limitDrift: limitEnd >= 0 && limitDesired >= 0 && limitDesired !== limitEnd
   readonly property string limitHint: {
     if (limitEnd < 0) return " "
+    // On battery the limit waits for the charger (stepper and pills still show it): this line says how today is going
+    // instead (idea: omarchy power panel usage, f3efe08).
+    if (sinceUnplug !== "") return sinceUnplug
     if (limitEnd >= 100) return "No limit · charges to 100%"
     return (batHolding ? "Holding at " : "Stops at ") + limitEnd + "% · recharges below " + limitStart + "%"
   }
@@ -216,7 +227,14 @@ Item {
           const lines = String(text || "").trim().split("\n")
           const rows = i => ((JSON.parse(lines[i] || "{}").data || [])[0] || []).slice().reverse()
           // Value-0 rows are UPower markers (one per daemon start): plotted, the line dived to 0 % and back.
-          quickBatteryRoot.history = rows(0).filter(r => r[1] > 0).map(r => ({ t: r[0], v: r[1] }))
+          const ch = rows(0).filter(r => r[1] > 0)
+          quickBatteryRoot.history = ch.map(r => ({ t: r[0], v: r[1] }))
+          // Since the unplug: the oldest row of the newest discharging run (state 2), its time and level. UPower's newest
+          // row can be state 0 (unknown, a fresh reading): skipped.
+          let i = ch.length - 1
+          while (i > 0 && ch[i][2] === 0) i--
+          while (i > 0 && ch[i][2] === 2 && ch[i - 1][2] === 2) i--
+          quickBatteryRoot.unplug = i >= 0 && ch[i][2] === 2 ? { t: ch[i][0], v: ch[i][1] } : null
           quickBatteryRoot.rateHistory = rows(1).map(r => ({ t: r[0], w: r[2] === 2 ? r[1] : 0 }))   // state 2 = discharging
         } catch (e) { quickBatteryRoot.history = []; quickBatteryRoot.rateHistory = [] }
       }

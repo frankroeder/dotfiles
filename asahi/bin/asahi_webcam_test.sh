@@ -160,7 +160,7 @@ recrun finish "$clip"
 recrun finish "$rec/videos/recording-broken.mp4"
 audio=$(ffprobe -v error -select_streams a -show_entries stream=codec_name,sample_rate -of csv=p=0 "$clip")
 if [ "$audio" = "aac,48000" ] && [ ! -e "$clip.tmp" ] && [ -s "$rec/home/.cache/asahi/video-thumbs/recording-clip.mp4.jpg" ] \
-  && grep -q -- "-i $rec/home/.cache/asahi/video-thumbs/recording-clip.mp4.jpg -A default=Open -A reveal=Show in folder Recording saved $clip" "$rec/notify.log" \
+  && grep -q -- "-i $rec/home/.cache/asahi/video-thumbs/recording-clip.mp4.jpg -A default=Open -A reveal=Show in folder -A gif=GIF -A small=1080p Recording saved $clip" "$rec/notify.log" \
   && grep -q -- "-u critical Recording may be corrupted" "$rec/notify.log"; then
   pass "finish: audio finished, thumbnail card; a broken file warns"
 else

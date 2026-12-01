@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Convert a recording for sharing, beside the original, and copy the new path (idea: omarchy transcode, manual 12).
+#   asahi-transcode <video> gif|1080p|720p
+#   gif: 15 fps, 960 px wide, one palette (small enough for chat); 1080p / 720p: H.264 (libopenh264) + AAC, never upscaled.
+set -euo pipefail
+in=$1; mode=${2:-gif}
+[ -f "$in" ] || { echo "asahi-transcode: no such file: $in" >&2; exit 2; }
+base="${in%.*}"
+case "$mode" in
+  gif)
+    out="$base.gif"
+    ffmpeg -nostdin -loglevel error -y -i "$in" -vf \
+      "fps=15,scale='min(960,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" "$out"
+    ;;
+  1080p | 720p)
+    h=${mode%p}; out="$base-$mode.mp4"
+    ffmpeg -nostdin -loglevel error -y -i "$in" -vf "scale=-2:'min($h,ih)'" -c:v libopenh264 -b:v "$((h * 4))k" \
+      -c:a aac -b:a 128k -movflags +faststart "$out"
+    ;;
+  *) echo "usage: asahi-transcode <video> gif|1080p|720p" >&2; exit 2 ;;
+esac
+printf '%s' "$out" | wl-copy 2>/dev/null || true
+notify-send -a record -t 4000 "Converted · $(du -h "$out" | cut -f1) · path copied" "$out" 2>/dev/null || true
+echo "$out"

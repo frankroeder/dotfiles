@@ -59,6 +59,8 @@ ShellRoot {
   System.PolkitAgent { touchId: touchIdCard }
   // A plugged-in display: Extend / Mirror / Laptop only / External only, remembered per screen (asahi-hdmi pings it).
   System.DisplayPrompt {}
+  // Reboot / power-off: asahi-session fades every screen to the boot logo (`qs ipc call shutdown fade`).
+  System.ShutdownCover {}
 
   // Bound in hypr/conf.d/bindings.lua as hl.dsp.global("quickshell:recorder-panel").
   GlobalShortcut {

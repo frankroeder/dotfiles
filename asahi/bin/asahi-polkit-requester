@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints "claude" when the newest pkexec of this user runs under Claude Code, else nothing: the polkit card then reads
+# "Authorize Claude to run" with the Claude mark (idea: omarchy shell/plugins/polkit/requester.py). Claude Code = an
+# ancestor named claude, or CLAUDECODE=1 in pkexec's parent's environment (pkexec's own is root's to read). A hint, not
+# proof: anything can call itself claude. Test: asahi_polkit_requester_test.sh.
+
+pid=$(pgrep -n -x -U "$(id -u)" pkexec) || exit 0
+ppid() { sed 's/.*) //' "/proc/$1/stat" | cut -d' ' -f2; }
+p=$(ppid "$pid")
+if tr '\0' '\n' 2>/dev/null <"/proc/$p/environ" | grep -qx 'CLAUDECODE=1'; then echo claude; exit 0; fi
+while [ "${p:-0}" -gt 1 ]; do
+  if [ "$(cat "/proc/$p/comm" 2>/dev/null)" = claude ]; then echo claude; exit 0; fi
+  p=$(ppid "$p" 2>/dev/null || true)
+done

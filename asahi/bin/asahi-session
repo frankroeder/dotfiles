@@ -62,14 +62,18 @@ if [ -n "$left" ]; then
   exit 1
 fi
 
+# Reboot / power-off: every screen fades to black with the boot logo (ShutdownCover.qml, 0.4 s) before systemd takes the
+# displays (idea: omarchy-system); a refused one lifts it again, so the card below shows (its own failsafe: 15 s).
+cover() { timeout 1 qs -c remix ipc --any-display call shutdown "$1" >/dev/null 2>&1 || true; }
 # The windows are gone by now: a step that fails must say so (else: apps closed, nothing happens, no word).
-failed() { notify-send -a Session -u critical "$1 failed" "${2:-}" || true; exit 1; }
+failed() { cover lift; notify-send -a Session -u critical "$1 failed" "${2:-}" || true; exit 1; }
 case "$action" in
   logout) hyprctl dispatch 'hl.dsp.exit()' >/dev/null || failed Logout ;;
-  reboot) systemctl reboot || failed Reboot ;;
+  reboot) cover fade; sleep 0.5; systemctl reboot || failed Reboot ;;
   reboot-macos)
     pkexec /usr/bin/asahi-bless --set-boot-macos --next -y || failed "Restart into macOS" "macOS was not set for the next boot"
+    cover fade; sleep 0.5
     systemctl reboot || failed "Restart into macOS" "macOS stays set for the next boot (asahi-bless --clear-next)"
     ;;
-  poweroff) systemctl poweroff || failed Shutdown ;;
+  poweroff) cover fade; sleep 0.5; systemctl poweroff || failed Shutdown ;;
 esac
