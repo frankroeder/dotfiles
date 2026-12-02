@@ -39,7 +39,7 @@ Item {
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i]
       if (!n || n.isSink || n.isStream || !QuickModels.isAudioSource(n)) continue
-      if ((n.name || "") === "quickshell") continue
+      if ((n.name || "") === "quickshell" || QuickModels.isRawMicArray(n)) continue
       list.push(n)
     }
     return list

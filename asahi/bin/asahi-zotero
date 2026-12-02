@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Zotero library search for the launcher's `#` mode (standard library only, read-only).
+
+  asahi-zotero search <query> [--limit N]    JSON list of {key, title, creators, year, citekey, pdf, type, select}
+
+Zotero (Flatpak) locks zotero.sqlite while it runs: the DB opens as `immutable=1&mode=ro` (no lock, never a write; a
+write landing mid-read can show a stale row). Every word of the query must appear, case-insensitive, in the title, a
+creator's name, the year, the citekey (Zotero 7's own `citationKey` field; Better BibTeX keeps its keys there), the DOI
+or the URL. Trash and feeds are left out, group libraries are in. Order: the query in the title, then a word = the first
+author, then newest. pdf = the first PDF attachment that exists on disk (`storage:x.pdf` → <dir>/storage/<attachment
+key>/x.pdf, a linked file's absolute path), else "". ASAHI_ZOTERO_DIR replaces ~/Zotero (tests).
+Test: asahi_zotero_test.py.
+"""
+import argparse
+import json
+import os
+import sqlite3
+from urllib.parse import quote
+
+ZDIR = os.environ.get("ASAHI_ZOTERO_DIR") or os.path.expanduser("~/Zotero")
+
+
+def load(db):
+  """Every regular item outside the trash and feeds: {itemID: row}."""
+  rows = {}
+  for iid, key, typ, group in db.execute("""
+      SELECT i.itemID, i.key, t.typeName, g.groupID FROM items i JOIN itemTypes t USING (itemTypeID)
+      JOIN libraries l USING (libraryID) LEFT JOIN groups g USING (libraryID)
+      WHERE t.typeName NOT IN ('note', 'attachment', 'annotation') AND l.type != 'feed'
+        AND i.itemID NOT IN (SELECT itemID FROM deletedItems)"""):
+    lib = f"groups/{group}" if group else "library"
+    rows[iid] = {"key": key, "type": typ, "select": f"zotero://select/{lib}/items/{key}", "names": [], "last": [], "pdfs": []}
+  for iid, field, value in db.execute("""
+      SELECT d.itemID, f.fieldName, v.value FROM itemData d JOIN fields f USING (fieldID) JOIN itemDataValues v USING (valueID)
+      WHERE f.fieldName IN ('title', 'date', 'citationKey', 'DOI', 'url')"""):
+    if iid in rows:
+      rows[iid][field] = str(value)
+  for iid, first, last in db.execute("""
+      SELECT ic.itemID, c.firstName, c.lastName FROM itemCreators ic JOIN creators c USING (creatorID)
+      ORDER BY ic.itemID, ic.orderIndex"""):
+    if iid in rows:
+      rows[iid]["names"].append(f"{first or ''} {last or ''}")
+      rows[iid]["last"].append(last or first or "")
+  for parent, akey, path in db.execute("""
+      SELECT a.parentItemID, i.key, a.path FROM itemAttachments a JOIN items i USING (itemID)
+      WHERE a.contentType = 'application/pdf' AND a.path IS NOT NULL AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
+      ORDER BY a.itemID"""):
+    if parent in rows:
+      rows[parent]["pdfs"].append(f"{ZDIR}/storage/{akey}/{path[8:]}" if path.startswith("storage:") else path)
+  return rows.values()
+
+
+def creators(last):
+  if len(last) > 2:
+    return f"{last[0]} et al."
+  return " & ".join(last)
+
+
+def search(query, limit):
+  db = sqlite3.connect(f"file:{quote(ZDIR + '/zotero.sqlite')}?immutable=1&mode=ro", uri=True)
+  words = query.lower().split()
+  phrase = " ".join(words)
+  hits = []
+  for r in load(db):
+    year = r.get("date", "")[:4]
+    r["year"] = year if year.isdigit() and year != "0000" else ""
+    hay = " ".join([r.get("title", ""), " ".join(r["names"]), r["year"], r.get("citationKey", ""), r.get("DOI", ""), r.get("url", "")])
+    if all(w in hay.lower() for w in words):
+      first = r["last"][0].lower() if r["last"] else ""
+      hits.append(((phrase in r.get("title", "").lower(), first in words, r["year"]), r))
+  hits.sort(key=lambda h: h[0], reverse=True)
+  out = []
+  for _, r in hits[:limit]:
+    pdf = next((p for p in r["pdfs"] if os.path.isabs(p) and os.path.isfile(p)), "")
+    out.append({"key": r["key"], "title": r.get("title", ""), "creators": creators(r["last"]), "year": r["year"],
+                "citekey": r.get("citationKey", ""), "pdf": pdf, "type": r["type"], "select": r["select"]})
+  return out
+
+
+def main():
+  ap = argparse.ArgumentParser(prog="asahi-zotero")
+  sub = ap.add_subparsers(dest="cmd", required=True)
+  s = sub.add_parser("search")
+  s.add_argument("query", nargs="+")
+  s.add_argument("--limit", type=int, default=50)
+  a = ap.parse_args()
+  print(json.dumps(search(" ".join(a.query), a.limit), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+  main()

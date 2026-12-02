@@ -288,7 +288,8 @@ relabel filter.
 - **asahi-debug**: Aurora / Fedora Asahi health (`asahi/bin/asahi-debug [--json]`; speaker protection = Aurora's
   `speakerguardd-v2` since 2026-11-28 (package, `sgv2.voicing.*` DSP sink, service, per-playback amp lease; speakersafetyd
   checks gave 3 false FAILs), plus upkeep rows (idea: omarchy-rollcall): failed system / user units, / ≥ 90 % full, btrfs
-  device errors; also root on LUKS, no disk key / header
+  device errors; coredumps counted from the journal's records, skipping test runs / harnesses (command line under
+  /tmp: they kept the WARN on; the lock test fakes a crash with `exit 139`, a real SIGSEGV left a bash core per run); also root on LUKS, no disk key / header
   copy on `/boot`, xART guard on with SEP `matching` not `blocked` (`unverified` = steady state under the guard: PASS),
   no Thunderbolt device awaiting bolt approval; dnf, `wpa_supplicant`, not
   pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Test: `asahi/bin/asahi_debug_test.sh`. Not in `make doctor`; must not flag
@@ -1312,6 +1313,17 @@ relabel filter.
   what it plays (`streamInfo`: Firefox's tab title from media.name; a generic Chromium "Playback" stream takes the track
   of the one playing MPRIS player of that app, e.g. Apple Music; ambiguous = no guess); `isDspStream` also hides
   speakerguardd-v2's own `sgv2.*` streams (since 2026-11-28 they showed as two "MacBook Pro J414 speakers" rows).
+  Default mic = the processed mono `sgv2.mic.j414` (priority 2005); the Input list hides the raw 3-channel array
+  `sgv2.mic.raw.j414` (`isRawMicArray`): picked once there, WirePlumber remembered it as the default (calls got the raw
+  array; asahi-debug mic-mono WARN). Switching live: carry the mute (raw muted = the processed chain silent for good).
+- **Research launcher** (2026-12-02, his picks): `#` = Zotero (`asahi-zotero search`, stdlib: `zotero.sqlite?immutable=1&mode=ro`
+  — the Flatpak holds the lock; immutable skips the WAL: new items show once Zotero checkpoints / quits; citekey = Zotero 7
+  `citationKey`; Enter opens the first PDF (`asahi-launch xdg-open`), no PDF → `zotero://select/…`, Shift+Enter copies
+  `\cite{key}`; Browse row "Zotero"). `~` = projects (`asahi-projects [--json]`: git repos ≤ 3 below ~ + ~/.dotfiles,
+  newest commit first, branch / ahead / changed; 60 s cache in $XDG_RUNTIME_DIR, never writes repo indexes): Enter
+  `asahi-launch-tui nvim .` there, Shift+Enter Thunar. arXiv / DOI rows and the `\` LaTeX symbol mode were built and
+  removed the same day (his call). Tests: papers / projects
+  `*_test.js`, `asahi_zotero_test.py`, `asahi_projects_test.sh`.
 - **Speed test**: `asahi-speedtest [--json|--live]` — Cloudflare 50 MB down / 25 MB up (100 MB is 403). Network pane
   button (`--live`: a line per phase, the pane shows the last).
 - **Network pane** (2026-11-30, omarchy quattro pass; sheets `~/screenshots/omarchy-quattro-2026-11-30/`): LAN card only

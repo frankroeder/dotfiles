@@ -49,7 +49,8 @@ case "\$*" in
       ok) echo "  WARN qml: Session locked" >&2; sleep 1   # a confirmed lock outlives the 0.5 s watchdog window
         echo "  WARN qml: Unlocked, exiting!" >&2; sleep 0.2; echo lock-exit >>"$tmp/calls" ;;
       third) [ "\$n" -ge 3 ] || exit 1 ;;
-      crash) echo "  WARN qml: Session locked" >&2; echo "  WARN qml: Unlocked, exiting!" >&2; kill -SEGV \$\$ ;;
+      # exit 139 = what a SIGSEGV death hands the guard's wait; a real `kill -SEGV` left a bash coredump per test run.
+      crash) echo "  WARN qml: Session locked" >&2; echo "  WARN qml: Unlocked, exiting!" >&2; exit 139 ;;
       hang1) [ "\$n" -ge 2 ] || exec sleep 30   # runs, never engages: no confirmation line
         echo "  WARN qml: Session locked" >&2; echo "  WARN qml: Unlocked, exiting!" >&2 ;;
       dead) exit 1 ;;

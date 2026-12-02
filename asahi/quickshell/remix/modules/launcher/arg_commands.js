@@ -1,5 +1,5 @@
 // Argument-taking launcher shortcuts. Tab arms the prefix and the search
-// field becomes the argument slot (dict, @engines, >, ;, !, =).
+// field becomes the argument slot (dict, @engines, >, #, ;, !, =).
 // QML: import "arg_commands.js" as ArgCommands
 // Node: require("./arg_commands.js")
 
@@ -8,6 +8,7 @@ function placeholder(command, entry) {
   if (cmd === "dict") return "Type a word to translate"
   if (cmd === ";") return "Type to filter emoji"
   if (cmd === ">") return "Search files in ~"
+  if (cmd === "#") return "Search your Zotero library"
   if (cmd === "!") return "Search the web"
   if (cmd === "=") return "Type an expression"
   if (entry && entry.name) return "Search " + entry.name
@@ -26,7 +27,7 @@ function argFromQuery(query, command) {
   const q = String(query || "").trim()
   const cmd = String(command || "")
   if (!cmd) return q
-  if (cmd === ">" || cmd === "!" || cmd === "=" || cmd === ";") {
+  if (cmd === ">" || cmd === "#" || cmd === "!" || cmd === "=" || cmd === ";") {
     if (q.charAt(0) !== cmd) return ""
     return q.substring(1).replace(/^\s+/, "")
   }
@@ -62,6 +63,7 @@ function parse(query, engines) {
     return { command: "dict", arg: q.replace(/^dict\s*/i, "") }
   }
   if (q.charAt(0) === ">") return { command: ">", arg: q.substring(1).replace(/^\s+/, "") }
+  if (q.charAt(0) === "#") return { command: "#", arg: q.substring(1).replace(/^\s+/, "") }
   if (q.charAt(0) === ";") return { command: ";", arg: q.substring(1).replace(/^\s+/, "") }
   if (q.charAt(0) === "!") return { command: "!", arg: q.substring(1).replace(/^\s+/, "") }
   if (q.charAt(0) === "=") return { command: "=", arg: q.substring(1).replace(/^\s+/, "") }

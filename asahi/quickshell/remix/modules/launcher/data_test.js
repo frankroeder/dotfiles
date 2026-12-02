@@ -19,7 +19,7 @@ function assert(cond, msg) {
 }
 
 const nav = out.categoryNav;
-assert(nav.length === 9, "overview has 9 menu items (got " + nav.length + ")");
+assert(nav.length === 10, "overview has 10 menu items (got " + nav.length + ")");
 const tints = nav.map(row => row.tint);
 assert(tints.every(Boolean), "every overview item has a tint");
 assert(new Set(tints).size === tints.length, "overview tints are unique (got " + tints.join(", ") + ")");

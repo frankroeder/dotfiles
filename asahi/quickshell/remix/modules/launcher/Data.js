@@ -3,7 +3,7 @@
 // Sentinels for category drills that pivot to special handling.
 const fileCategory = "Files"
 // Query prefix of each prefixed category: typing it enters the category, entering it types it.
-const categoryPrefix = { Files: ">", Windows: ",", Actions: ":", Keys: "?", Websearch: "@", Emoji: ";" }
+const categoryPrefix = { Files: ">", Windows: ",", Actions: ":", Keys: "?", Websearch: "@", Emoji: ";", Zotero: "#" }
 
 // fd excludes (same as launcher ref for build dirs).
 const fdExcludes = [
@@ -47,6 +47,7 @@ const categoryTints = {
   Keys: "mauve",
   Emoji: "pink",
   Websearch: "teal",
+  Zotero: "red",
   System: "maroon"
 }
 
@@ -86,6 +87,7 @@ const categoryNav = [
   { title: "Keyboard Shortcuts", icon: "󰌌", category: "Browse", isCategory: true, target: "Keys", tint: categoryTints.Keys, accessory: "?" },
   { title: "Emoji", icon: "󰱨", category: "Browse", isCategory: true, target: "Emoji", tint: categoryTints.Emoji, accessory: ";" },
   { title: "Websearch", icon: "󰖟", category: "Browse", isCategory: true, target: "Websearch", tint: categoryTints.Websearch, accessory: "@" },
+  { title: "Zotero", icon: "󱉟", category: "Browse", isCategory: true, target: "Zotero", tint: categoryTints.Zotero, accessory: "#" },
   { title: "System", icon: "󰐥", category: "Browse", isCategory: true, target: "System", tint: categoryTints.System }
 ]
 

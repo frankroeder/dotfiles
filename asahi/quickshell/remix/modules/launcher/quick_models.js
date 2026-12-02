@@ -109,6 +109,12 @@ function isDspStream(node) {
   return /^(effect_output|sgv2)\./.test(String((node && node.name) || ""))
 }
 
+// The mic array's raw channels (speakerguardd-v2's `sgv2.mic.raw.*`, 3 × AUX): the DSP's input, not a mic for apps.
+// Picked once in the Input list it stayed the default (WirePlumber remembers it): calls got the unprocessed array.
+function isRawMicArray(node) {
+  return /^sgv2\.mic\.raw\./.test(String((node && node.name) || ""))
+}
+
 // A playback stream's name and what it plays, for the mixer (idea: omarchy audio Model.js streamLabel / mprisLabelsFor).
 // Firefox puts the tab title in media.name; Chromium names every stream "Playback", so the one playing MPRIS player of
 // that app names it (Apple Music is a Chromium app). players: [{ name, identity, title, playing }]. Ambiguous = no guess.
@@ -1062,6 +1068,7 @@ if (typeof module !== "undefined") {
     isAudioSource: isAudioSource,
     isDspStream: isDspStream,
     streamInfo: streamInfo,
+    isRawMicArray: isRawMicArray,
     audioNodeKey: audioNodeKey,
     matchNodeByName: matchNodeByName,
     resolveDefaultNode: resolveDefaultNode,

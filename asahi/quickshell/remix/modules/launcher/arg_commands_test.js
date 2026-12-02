@@ -19,6 +19,10 @@ assert.strictEqual(A.join("=", "2+2"), "= 2+2");
 assert.strictEqual(A.join(";", "smile"), "; smile");
 assert.deepStrictEqual(A.parse("; fire", engines), { command: ";", arg: "fire" });
 assert.strictEqual(A.placeholder(";"), "Type to filter emoji");
+assert.strictEqual(A.placeholder("#"), "Search your Zotero library");
+assert.deepStrictEqual(A.parse("#mnih dqn", engines), { command: "#", arg: "mnih dqn" });
+assert.strictEqual(A.argFromQuery("# mnih", "#"), "mnih");
+assert.deepStrictEqual(A.tabArm("#", null, engines), { command: "#", placeholder: "Search your Zotero library" });
 
 assert.strictEqual(A.argFromQuery("dict", "dict"), "");
 assert.strictEqual(A.argFromQuery("dict haus", "dict"), "haus");

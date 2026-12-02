@@ -572,9 +572,11 @@ check_coredumps() {
     record SKIP coredumps "coredumpctl not consulted"
     return
   fi
-  dumps=$(coredumpctl list --no-pager --no-legend --since=-7days 2>/dev/null \
-    | awk '{ print $(NF-1) }' | grep -E '/(quickshell|qs|Hyprland|hypridle|hyprpaper|xdg-desktop-portal[^ ]*)$' \
-    | sort | uniq -c | sort -rn)
+  # From the journal's coredump records (they carry the command line): test runs and scratch harnesses (a QML or a fake
+  # binary under /tmp) are not the desktop crashing — they kept this WARN on for good.
+  dumps=$(journalctl --no-pager -q --since=-7days -o json MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 2>/dev/null \
+    | jq -r 'select((.COREDUMP_CMDLINE // "") | test(" /tmp/|^/tmp/") | not) | .COREDUMP_EXE // empty' 2>/dev/null \
+    | grep -E '/(quickshell|qs|Hyprland|hypridle|hyprpaper|xdg-desktop-portal[^ ]*)$' | sort | uniq -c | sort -rn)
   if [[ -z $dumps ]]; then
     record PASS coredumps "no desktop-stack coredumps in the last 7 days"
     return

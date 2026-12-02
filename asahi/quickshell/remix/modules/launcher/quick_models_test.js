@@ -29,6 +29,9 @@ assert.strictEqual(M.isDspStream({ name: "effect_output.j414-convolver", isStrea
 assert.strictEqual(M.isDspStream({ name: "Firefox", isStream: true }), false)
 assert.strictEqual(M.isDspStream({ name: "sgv2.voicing.j414.out", isStream: true }), true)   // speakerguardd-v2
 
+assert.strictEqual(M.isRawMicArray({ name: "sgv2.mic.raw.j414" }), true)
+assert.strictEqual(M.isRawMicArray({ name: "sgv2.mic.j414" }), false)
+
 // Mixer rows: Firefox's tab title; Chromium's generic stream named by its one playing player (Apple Music).
 const ff = bound({ "application.name": "Firefox", "media.name": "patatman (@Patatman1) / X" }, { name: "Firefox" })
 assert.deepStrictEqual(M.streamInfo(ff, []), { name: "Firefox", detail: "patatman (@Patatman1) / X" })

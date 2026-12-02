@@ -15,10 +15,12 @@ import "Data.js" as Data
 import "websearch.js" as WebSearch
 import "arg_commands.js" as ArgCommands
 import "emoji.js" as Emoji
+import "projects.js" as Projects
 import "dictcc-core.mjs" as DictCC
 import "launcher_layout.js" as LauncherGeom
 import "gallery.js" as Gallery
 import "calc_history.js" as CalcHist
+import "papers.js" as Papers
 import "panes" as Panes
 import "../writing" as Writing
 
@@ -88,6 +90,11 @@ Scope {
   property string filePendingTerm: ""
   property string fileRunningTerm: ""
   property var fileItems: []
+  // `#` Zotero search: rows of the last finished asahi-zotero run and the term they are for.
+  property int zotVersion: 0
+  property var zotRows: []
+  property string zotRowsTerm: ""
+  property string zotError: ""
   property var appUsage: ({})
   property int appUsageVersion: 0
 
@@ -1121,12 +1128,16 @@ Scope {
       : q.startsWith("?") ? "Keys"
       : q.startsWith(";") ? "Emoji"
       : (q.startsWith("@") || q.startsWith("!")) ? "Websearch"
+      : q.startsWith("#") ? "Zotero"
       : root.fileTerm(q) !== null ? Data.fileCategory : ""
     if (root.calcMode) return "󰃬"   // `=` after leaving a prefix mode by Backspace keeps its category
+    if (root.projectMode) return "󰳏"
     return root.navFor(target)?.icon || ""
   }
 
   readonly property bool calcMode: !root.quickMode && root.query.trim().startsWith("=")
+  // `~` git projects: a prefix mode without a category, like `=`.
+  readonly property bool projectMode: !root.quickMode && Projects.term(root.query) !== null
   // `:def <word>` after Enter: WritingTools' result for this very word (an edited word hides it).
   readonly property bool lookupShown: {
     const q = root.query.trim()
@@ -1136,6 +1147,7 @@ Scope {
   readonly property string sectionName: {
     const q = root.query.trim()
     if (root.calcMode) return "Calculator"
+    if (root.projectMode) return "Projects"
     if (root.categoryFilter !== "") return root.navFor(root.categoryFilter)?.title || root.categoryFilter
     if (q.startsWith("!")) return "Web Search"
     if (q.startsWith("@")) return "Documentation"
@@ -1143,6 +1155,7 @@ Scope {
     if (q.startsWith(",")) return "Windows"
     if (q.startsWith("?")) return "Keys"
     if (q.startsWith(";")) return "Emoji"
+    if (q.startsWith("#")) return "Zotero"
     if (root.fileTerm(q) !== null) return "Files"
     if (root.dictTerm(q) !== null) return "Dictionary"
     return ""
@@ -1153,7 +1166,9 @@ Scope {
       return "↑↓ panel · esc leave"
     if (root.argArmed) return "type argument · ↩ go · tab results"
     if (root.fileMode) return "↑↓ / tab · ↩ open · ⇧↩ show in folder · esc back"
+    if (root.categoryFilter === "Zotero") return "↑↓ / tab · ↩ open · ⇧↩ copy \\cite · esc back"
     if (root.calcMode) return "↑↓ history · ↩ copy · esc close"
+    if (root.projectMode) return "↑↓ / tab · ↩ Neovim · ⇧↩ Thunar · esc close"
     if (root.categoryFilter === "Keys") return "↓ / tab · ↩ run · esc back"
     return "↓ / tab · ↩ open · esc close"
   }
@@ -1163,6 +1178,14 @@ Scope {
     const s = c !== 1 ? "s" : ""
     const matches = c === 1 ? "match" : "matches"
     const qq = root.query.trim()
+    const zt = root.zotTerm(qq)
+    if (zt !== null) {
+      if (!zt) return "Title, author, year or citekey"
+      if (root.zotRowsTerm !== zt) return "Searching Zotero…"
+      if (root.zotError) return "Zotero search failed"
+      const n = root.zotRows.length
+      return n === 0 ? "Nothing in your library" : n + (n === 50 ? "+" : "") + " item" + (n !== 1 ? "s" : "") + " in your library"
+    }
     if ((filteredApps.values || [])[0]?.id === "fb-web") return "Nothing matches · ↩ searches the web"
     if (root.fileTerm(qq) !== null) {
       if (root.fileStatus === "loading") return "Searching files…"
@@ -1184,6 +1207,8 @@ Scope {
     if (qq.startsWith("?")) return c + " shortcut" + s + " · Enter runs it"
     if (qq.startsWith(",")) return c + " window" + s + " · Enter focuses"
     if (qq.startsWith(";")) return c + " emoji" + s
+    if (root.projectMode)
+      return projectsProc.running && !root.projects.length ? "Scanning ~ for git repos…" : c + " repo" + s + " · newest commit first"
     if (qq.startsWith("=") || qq.startsWith("!") || qq.startsWith("@")) return c + " result" + s
     if (root.categoryFilter !== "") {
       if (root.quickMode) {
@@ -1226,6 +1251,7 @@ Scope {
     }
   }
   onDictVersionChanged: root.resetDictSelection()
+  onZotVersionChanged: if (resultsList && root.zotTerm(root.query)) { resultsList.currentIndex = 0; resultsList.positionViewAtBeginning() }
   onFileVersionChanged: { root.resetFileSelection(); if (root.fileMode) Qt.callLater(root.updateFilePreview) }
   // App-dir changes only matter for the app list; in Quick mode the reset would destroy the open
   // pane mid-action (Wi-Fi connect, BT pair, display revert).
@@ -1676,11 +1702,16 @@ Scope {
       return
     } else if (entry.special === "file" && entry.path) {
       Quickshell.execDetached([binDir + "/asahi-launch", "xdg-open", entry.path])
+    } else if (entry.special === "zotero") {
+      Quickshell.execDetached([binDir + "/asahi-launch", "xdg-open", entry.pdf || entry.select])
     } else if (entry.special === "url") {
       Quickshell.execDetached([binDir + "/asahi-launch"].concat(entry.app ? ["gtk-launch", entry.app, entry.url] : ["xdg-open", entry.url]))
     } else if (entry.special === "emoji") {
       const copy = entry.copy || entry.glyph || ""
       if (copy) Quickshell.execDetached(["sh", "-c", "printf %s \"$1\" | wl-copy", "sh", copy])
+    } else if (entry.special === "project") {
+      // Neovim in Ghostty, in the repo (asahi-launch-tui: the shell's environment; Ghostty's working-directory = inherit).
+      Quickshell.execDetached({ command: [binDir + "/asahi-launch-tui", "nvim", "."], workingDirectory: entry.path })
     } else if (entry.special === "action") {
       if (entry.toggle === "appActions") {   // stays open: the ✓ shows the new state
         root.appActionsOn = !root.appActionsOn
@@ -1803,7 +1834,8 @@ Scope {
     const t = (q || "").trim()
     if (!t) return false
     if (t.startsWith(">") || t.startsWith("@") || t.startsWith(":") || t.startsWith("?")
-        || t.startsWith("=") || t.startsWith("!") || t.startsWith(";") || t.startsWith(",")) return true
+        || t.startsWith("=") || t.startsWith("!") || t.startsWith(";") || t.startsWith(",") || t.startsWith("#")) return true
+    if (Projects.term(t) !== null) return true
     return root.dictTerm(t) !== null
   }
 
@@ -1981,6 +2013,58 @@ Scope {
     stdout: StdioCollector { id: fileStdout }
     stderr: StdioCollector { id: fileStderr }
     onExited: code => root.finishFileLookup(code, fileStdout.text, fileStderr.text)
+  }
+
+  // `#` Zotero search (asahi-zotero: zotero.sqlite read-only), 250 ms debounce like the file search. The last rows stay up
+  // while a newer term runs (~70 ms); Enter opens the PDF (else the item in Zotero), Shift+Enter copies \cite{citekey}.
+  function zotTerm(q) {
+    const value = (q || "").trim()
+    return value.startsWith("#") ? value.substring(1).trim() : null
+  }
+
+  function scheduleZotLookup() {
+    if (root.zotTerm(root.query)) zotDebounce.restart()
+    else zotDebounce.stop()
+  }
+
+  function startZotLookup() {
+    const term = root.zotTerm(root.query)
+    if (!term || zotProc.running) return   // a run in flight starts the next one when it exits
+    zotProc.term = term
+    zotProc.command = [root.binDir + "/asahi-zotero", "search", term]
+    zotProc.running = true
+  }
+
+  Timer { id: zotDebounce; interval: 250; onTriggered: root.startZotLookup() }
+
+  Process {
+    id: zotProc
+    property string term: ""
+    stdout: StdioCollector { id: zotOut }
+    stderr: StdioCollector { id: zotErr }
+    onExited: code => {
+      root.zotError = code === 0 ? "" : (zotErr.text.trim() || "asahi-zotero exited " + code)
+      root.zotRows = code === 0 ? Papers.zoteroRows(zotOut.text) : []
+      root.zotRowsTerm = zotProc.term
+      root.zotVersion++
+      const now = root.zotTerm(root.query)
+      if (now && now !== zotProc.term) zotDebounce.restart()
+    }
+  }
+
+  function getZoteroResults(q) {
+    const term = root.zotTerm(q)
+    if (term === null) return null
+    const row = (id, name, comment, glyph) => [{ id: id, name: name, comment: comment, glyph: glyph, tint: "red", special: "noop" }]
+    if (!term) return row("zot-prompt", "Search your Zotero library", "title, author, year or citekey · ↩ opens the PDF · ⇧↩ copies \\cite{…}", "󱉟")
+    if (root.zotRowsTerm !== term && root.zotRows.length === 0) return row("zot-loading", "Searching " + term, "Zotero library", "󱉟")
+    if (root.zotError) return row("zot-error", "Zotero search failed", root.zotError, "󰅙")
+    if (root.zotRows.length === 0) return row("zot-empty", "Nothing in your library", term, "󱉟")
+    return root.zotRows
+  }
+
+  function copyText(t) {
+    Quickshell.execDetached(["sh", "-c", "printf %s \"$1\" | wl-copy", "sh", t])
   }
 
   function resetDictSelection() {
@@ -2413,8 +2497,12 @@ Scope {
     if (actionResults) return actionResults
     const emojiResults = getEmojiResults(q)
     if (emojiResults) return emojiResults
+    const projectResults = getProjectResults(q)
+    if (projectResults) return projectResults
     const fileResults = getFileResults(q)
     if (fileResults) return fileResults
+    const zotResults = getZoteroResults(q)
+    if (zotResults) return zotResults
     const dictResults = getDictResults(q)
     if (dictResults) return dictResults
     if (q.startsWith("=")) {
@@ -2634,6 +2722,37 @@ Scope {
     return root.mapEmojiResults(hits)
   }
 
+  // `~`: git repos under ~ (asahi-projects; its list is kept a minute), rescanned on each entry, the last list shown
+  // meanwhile. Enter = Neovim in the repo, Shift+Enter = Thunar there.
+  property var projects: []
+  Process {
+    id: projectsProc
+    command: [root.binDir + "/asahi-projects", "--json"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const first = !root.projects.length
+        root.projects = text.trim() ? JSON.parse(text) : []
+        if (first && root.projectMode) Qt.callLater(root.listToTop)   // rows replaced the "Scanning" one: select the first
+      }
+    }
+  }
+  onProjectModeChanged: if (root.projectMode && !projectsProc.running) projectsProc.running = true
+
+  function getProjectResults(q) {
+    const term = Projects.term(q)
+    if (term === null) return null
+    const hits = Projects.search(root.projects, term, root.homeDir)
+    if (hits.length === 0) {
+      const busy = projectsProc.running && !root.projects.length
+      return [{ id: "proj-empty", name: busy ? "Scanning ~ for git repos" : "No repository found", comment: term, glyph: "󰳏", special: "noop" }]
+    }
+    const now = Date.now() / 1000
+    return hits.map(p => ({
+      id: "proj-" + p.path, name: p.name, comment: Projects.subline(p, now, root.homeDir), glyph: "󰳏", tint: "green",
+      special: "project", path: p.path, shift: { command: ["asahi-launch", "thunar", p.path] }
+    }))
+  }
+
   function mapActionEntry(a) {
     return {
       id: "action-" + a.key,
@@ -2739,7 +2858,7 @@ Scope {
   }
 
   function computeFiltered() {
-    root.deVersion; root.dictVersion; root.fileVersion; root.webVersion; root.appUsageVersion
+    root.deVersion; root.dictVersion; root.fileVersion; root.zotVersion; root.webVersion; root.appUsageVersion
     root.hiddenVersion; root.nightVersion; root.keysVersion; root.appActionsOn; root.pinnedApps; root.nowPlayingOn
 
     const tokens = root.queryTokens
@@ -3037,6 +3156,7 @@ Scope {
       root.deVersion
       root.dictVersion
       root.fileVersion
+      root.zotVersion
       root.webVersion
       root.appUsageVersion
       root.categoryFilter
@@ -3202,6 +3322,7 @@ Scope {
             readonly property string modeGlyph: {
               if (root.calcMode) return "󰃬"
               if (root.fileMode) return "󰉖"
+              if (root.projectMode) return "󰳏"
               const nav = Data.categoryNav.find(n => n.target === root.categoryFilter && n.target !== "Quick" && n.target !== "App")
               return nav ? nav.icon : ""
             }
@@ -3280,7 +3401,7 @@ Scope {
               anchors.fill: parent
               text: root.argArmed
                 ? (root.argPlaceholder || "argument…")
-                : (root.fileMode ? "Search files" : "Search  ·  ctrl+hjkl  ·  tab argument  ·  !  >  ,  :  ?  ;  @  =  dict")
+                : (root.fileMode ? "Search files" : "Search  ·  ctrl+hjkl  ·  tab argument  ·  !  >  #  ~  ,  :  ?  ;  @  =  dict")
               color: Style.m3onSurfaceVariant
               font: parent.font
               visible: !parent.text
@@ -3315,21 +3436,28 @@ Scope {
               if (shown.trim().startsWith(";") && root.categoryFilter !== "Emoji") {
                 root.categoryFilter = "Emoji"
               }
+              if (shown.trim().startsWith("#") && root.categoryFilter !== "Zotero") {
+                root.categoryFilter = "Zotero"
+              }
               if (shown.trim() && !root.isPrefixSpecial(shown) && root.categoryFilter === "" && !root.quickMode) {
                 root.categoryFilter = "App"
               }
               root.scheduleDictLookup()
               root.scheduleFileLookup()
+              root.scheduleZotLookup()
               root.listToTop()   // an unchanged row set sends no valuesChanged: the power-warn skip runs here too
               if (root.fileMode) root.updateFilePreview()
             }
 
             Keys.onEscapePressed: root.handleEscape()
-            // Shift+Enter on a file row: show it in its folder instead of opening it.
+            // Shift+Enter: a file row shows it in its folder; a Zotero row copies \cite{citekey}; a project opens in Thunar.
             Keys.onReturnPressed: event => {
               const e = root.currentResultEntry()
               if (!root.quickMode && e && e.confirm) { if (!event.isAutoRepeat) root.startHold(e); return }
-              if ((event.modifiers & Qt.ShiftModifier) && e && e.special === "file" && e.path) root.revealPath(e.path)
+              const shift = !!(event.modifiers & Qt.ShiftModifier)
+              if (shift && e && e.special === "file" && e.path) root.revealPath(e.path)
+              else if (shift && e && e.special === "zotero" && e.citekey) { root.copyText(Papers.cite(e.citekey)); root.closeLauncher() }
+              else if (shift && e && e.shift) root.launchApp(e.shift)   // a project in Thunar
               else root.launchCurrent()
             }
             Keys.onReleased: event => {
@@ -4025,9 +4153,11 @@ Scope {
             const it = resultsList.currentItem ? resultsList.currentItem.modelData : null
             if (root.quickMode) return ""
             if (!it) return ""
+            if (it.footer) return it.footer
             if (it.special === "action" && it.command && it.command.length) return "$ " + it.command.join(" ")
             if (it.special === "file" && it.path) return "$ xdg-open " + it.path
             if (it.special === "bind") return "$ hyprctl eval 'asahi_run_bind(" + root.luaQuote(it.desc) + ")'"
+            if (it.special === "project") return "$ cd " + Data.tildify(it.path, root.homeDir) + " && nvim ."
             // App rows keep the DesktopEntry under `raw`.
             if (it.execString || it.raw?.execString) return "$ " + (it.execString || it.raw.execString)
             if (it.exec) return "$ " + it.exec

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+#
+# asahi-projects [--json]
+#
+# Git repositories under ~, newest commit first: the launcher's "~" mode. Repos up to three levels below a visible top
+# folder (~/Documents/python/<repo>) plus ~/.dotfiles; other hidden folders (caches, ~/.zim plugin clones, flatpak's
+# ~/.var) and node_modules are skipped. Per repo one `git status` (branch, ahead / behind, changed) and one `git log -1`
+# (last commit), 8 repos at a time, GIT_OPTIONAL_LOCKS=0 (never writes his index). ~1 s / 60 repos (a repo whose files'
+# stat changed re-hashes them on every run), so the list is kept a minute in $XDG_RUNTIME_DIR.
+# Lines: last \t branch \t dirty \t ahead \t behind \t path; --json: [{path, name, branch, dirty, ahead, behind, last}].
+#
+# Tests: asahi_projects_test.sh (scratch HOME with two repos)
+#
+
+set -euo pipefail
+shopt -s nullglob
+
+cache="${XDG_RUNTIME_DIR:-/tmp}/asahi-projects.tsv"
+roots=("$HOME"/*/)
+[ -d "$HOME/.dotfiles" ] && roots+=("$HOME/.dotfiles")
+
+repo() {
+  local last
+  last=$(git -C "$1" log -1 --format=%ct 2>/dev/null) || last=0
+  git -C "$1" status --porcelain=v2 --branch 2>/dev/null | awk -v r="$1" -v t="$last" '
+    /^# branch.head / { b = $3 }
+    /^# branch.ab / { a = substr($3, 2); z = substr($4, 2) }
+    !/^#/ { d = 1 }
+    END { printf "%s\t%s\t%d\t%d\t%d\t%s\n", t, b, d, a, z, r }'
+}
+export -f repo
+export GIT_OPTIONAL_LOCKS=0
+
+scan() {
+  [ ${#roots[@]} -gt 0 ] || return 0
+  fd -H -I --prune -t d -t f --max-depth 3 -E node_modules '^\.git$' "${roots[@]}" \
+    | sed -E 's#/+#/#g; s#/\.git/?$##' | { grep -v -E '/\.[^/]+/' || true; } | sort -u \
+    | xargs -r -d '\n' -P 8 -n 1 bash -c 'repo "$1"' _ | sort -rn
+}
+
+if [ -z "$(find "$cache" -mmin -1 2>/dev/null)" ]; then
+  scan > "$cache.$$"
+  mv "$cache.$$" "$cache"
+fi
+
+if [ "${1:-}" = --json ]; then
+  jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t")
+    | { path: .[5], name: (.[5] | split("/") | last), branch: .[1], dirty: (.[2] == "1"),
+        ahead: (.[3] | tonumber), behind: (.[4] | tonumber), last: (.[0] | tonumber) })' "$cache"
+else
+  cat "$cache"
+fi
