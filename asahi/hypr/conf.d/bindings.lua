@@ -1,6 +1,21 @@
 local mod = mainMod
 local scripts = dotfilesDir .. "/asahi/bin"
 
+-- Described binds by desc, for the launcher's Keyboard Shortcuts list: Enter there runs one through
+-- `hyprctl eval 'asahi_run_bind("Color picker")'` (idea: omarchy's keybindings menu dispatches the picked bind).
+-- The first bind of a desc wins; the launcher runs only descs that one bind has.
+asahi_binds = {}
+asahi_raw_bind = asahi_raw_bind or hl.bind
+hl.bind = function(keys, dsp, opts)
+  local d = opts and opts.desc
+  if d and asahi_binds[d] == nil then asahi_binds[d] = dsp end
+  return asahi_raw_bind(keys, dsp, opts)
+end
+function asahi_run_bind(desc)
+  local d = asahi_binds[desc]
+  if type(d) == "function" then d() elseif d then hl.dispatch(d) end   -- some binds are Lua functions, not dispatchers
+end
+
 local function quick(key)
   return "qs -c remix ipc call launcher quick " .. key
 end

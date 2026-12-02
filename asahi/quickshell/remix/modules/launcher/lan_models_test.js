@@ -89,7 +89,7 @@ console.log("\n== NetworkPane / LanDevices wiring ==")
 const pane = fs.readFileSync(path.join(__dirname, "panes/NetworkPane.qml"), "utf8")
 const view = fs.readFileSync(path.join(__dirname, "panes/LanDevices.qml"), "utf8")
 check(/asahi-lan", "watch"/.test(pane) && pane.indexOf("--pdeathsig") !== -1, "collector runs as watch with pdeathsig")
-check(/running: quickNetworkRoot\.live && quickNetworkRoot\.netTab === "devices"/.test(pane), "collector only while Devices is shown")
+check(/running: quickNetworkRoot\.live && quickNetworkRoot\.shownTab === "devices"/.test(pane), "collector only while Devices is shown")
 check(pane.indexOf('import "." as Panes') !== -1 && /Panes\.LanDevices \{/.test(pane),
   "LanDevices is used qualified (a bare sibling type is not a type in the live shell)")
 check(pane.indexOf('/.local/state/asahi/network-tab"') !== -1 && /onNetTabChanged:.*setText/.test(pane), "last tab saved to a state file")

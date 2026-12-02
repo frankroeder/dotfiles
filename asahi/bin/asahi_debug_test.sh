@@ -285,6 +285,46 @@ if [ -e "$tmp/hyprctl.orig" ]; then mv "$tmp/hyprctl.orig" "$bin/hyprctl"; else 
   pass "watch list: SKIP while absent, WARN (sep-key, sealed store) / PASS (VRR; sep-key, store moved) once there" ||
   fail_at "watch list (got $w1|$w2|$w3)"
 
+# Aurora's speakerguardd-v2 (sgv2.* filters) replaces speakersafetyd: its package, sink and service pass.
+cp "$bin/rpm" "$tmp/rpm.orig"; cp "$bin/wpctl" "$tmp/wpctl.orig"; cp "$bin/systemctl" "$tmp/systemctl.orig"
+cat >"$bin/rpm" <<EOF
+#!/bin/sh
+[ "\$2" = speakerguardd-v2 ] && { echo speakerguardd-v2-1.0.0-1.fc45.aarch64; exit 0; }
+exec "$tmp/rpm.orig" "\$@"
+EOF
+cat >"$bin/wpctl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "Filters:" " │  *   50. sgv2.voicing.j414 [Audio/Sink]" "Streams:"
+EOF
+cat >"$bin/systemctl" <<EOF
+#!/bin/sh
+[ "\$1 \$3" = "is-active speakerguardd-v2" ] && exit 0
+exec "$tmp/systemctl.orig" "\$@"
+EOF
+chmod +x "$bin/rpm" "$bin/wpctl" "$bin/systemctl"
+got="$(dbg_status pkg-speakerguardd-v2) $(dbg_status audio-dsp) $(dbg_status speakerguardd-v2)|$(dbg_status speakersafetyd)"
+cp "$tmp/rpm.orig" "$bin/rpm"; cp "$tmp/wpctl.orig" "$bin/wpctl"
+[ "$got" = "PASS PASS PASS|" ] && pass "speakerguardd-v2: package, sgv2 sink and service PASS" || fail_at "speakerguardd-v2 (got $got)"
+
+# Upkeep: a failed unit and a nearly full / warn, btrfs device errors fail.
+cat >"$bin/systemctl" <<EOF
+#!/bin/sh
+[ "\$1" = --failed ] && { echo "dnf-makecache.service loaded failed failed dnf makecache"; exit 0; }
+[ "\$2" = --failed ] && { echo "asahi-timemachine.service loaded failed failed Time Machine"; exit 0; }
+exec "$tmp/systemctl.orig" "\$@"
+EOF
+printf '#!/bin/sh\nprintf "Avail Use%%%%\\n    9   93%%%%\\n"\n' >"$bin/df"
+printf '#!/bin/sh\necho "[/dev/mapper/root].write_io_errs    0"\necho "[/dev/mapper/root].corruption_errs  2"\nexit 64\n' >"$bin/btrfs"
+chmod +x "$bin/systemctl" "$bin/df" "$bin/btrfs"
+units=$(PATH="$bin:$PATH" ASAHI_DIAG_ROOT="$diag" ASAHI_PROC_ROOT="$proc" ASAHI_SYS_ROOT="$sys" "$ROOT/asahi-debug" --json |
+  jq -r '.checks[] | select(.id == "failed-units") | .detail' || true)
+got="$(dbg_status failed-units) $(dbg_status disk-root) $(dbg_status btrfs-errors)"
+rm -f "$bin/df" "$bin/btrfs"; cp "$tmp/systemctl.orig" "$bin/systemctl"
+[ "$got" = "WARN WARN FAIL" ] && [[ $units == "dnf-makecache.service asahi-timemachine.service — "* ]] &&
+  pass "upkeep: failed units + 93% disk WARN, btrfs corruption FAIL" || fail_at "upkeep (got $got / $units)"
+got="$(dbg_status failed-units) $(dbg_status disk-root)"
+[ "$got" = "PASS PASS" ] && pass "upkeep: no failed units, room on / PASS" || fail_at "upkeep clean (got $got)"
+
 if grep -Eiq '[[:space:]]pacman([[:space:]]|$)|systemctl[^[:space:]]* sddm' "$ROOT/asahi-debug"; then
   fail_at "asahi-debug still calls pacman or sddm"
 else

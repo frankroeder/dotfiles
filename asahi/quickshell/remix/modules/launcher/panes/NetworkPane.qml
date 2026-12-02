@@ -118,6 +118,10 @@ Item {
   // shown (it pings a trusted network once on start, never in the background), a JSON line per change; edits (trust,
   // rename, pin, grouping) go back as JSON lines on its stdin.
   property string netTab: "networks"  // networks | devices
+  // Shown tab: with Wi-Fi off on a wired link there are no networks to list, so Devices (who is on this LAN; untrusted
+  // networks are never pinged) until a tab is picked. The saved netTab stays.
+  property bool tabPicked: false
+  readonly property string shownTab: !quickNetworkRoot.tabPicked && quickNetworkRoot.wifiCompact ? "devices" : quickNetworkRoot.netTab
   // The last tab survives closing the pane (the grouping already lives in lan.json).
   FileView {
     id: tabFile
@@ -137,13 +141,13 @@ Item {
   // Launcher Esc: the detail sheet, then the Devices layers (rename, open row, search).
   function handleEscape() {
     if (quickNetworkRoot.detailOpen) { quickNetworkRoot.closeDetail(); return true }
-    return quickNetworkRoot.netTab === "devices" && lanDevices.handleEscape()
+    return quickNetworkRoot.shownTab === "devices" && lanDevices.handleEscape()
   }
   Process {
     id: lanProc
     // pdeathsig: the collector (it shares port 5353 with avahi) dies with qs.
     command: ["setpriv", "--pdeathsig", "TERM", root.binDir + "/asahi-lan", "watch"]
-    running: quickNetworkRoot.live && quickNetworkRoot.netTab === "devices"
+    running: quickNetworkRoot.live && quickNetworkRoot.shownTab === "devices"
     stdinEnabled: true
     stdout: SplitParser { onRead: line => quickNetworkRoot.lan = JSON.parse(line) }
   }
@@ -288,11 +292,15 @@ Item {
       else if (!wifiPowerCheck.running) wifiPowerCheck.running = true
     }
   }
-  function toggleEth() {
-    if (quickNetworkRoot.ethConnected) Quickshell.execDetached(["nmcli", "device", "disconnect", quickNetworkRoot.ethDevice])
-    else Quickshell.execDetached(["nmcli", "device", "connect", quickNetworkRoot.ethDevice])
+  // One adapter (default: the card's own) up / down; a dock + a USB adapter each get a row.
+  function toggleEth(dev, connected) {
+    const d = dev || quickNetworkRoot.ethDevice
+    const on = dev ? connected : quickNetworkRoot.ethConnected
+    Quickshell.execDetached(["nmcli", "device", on ? "disconnect" : "connect", d])
     Qt.callLater(function() { ethCheck.running = true })
   }
+  // The other wired adapters beside the card's own (a dock, a second USB adapter): one compact row each.
+  readonly property var ethOthers: (quickNetworkRoot.ethDevices || []).filter(d => d.device !== quickNetworkRoot.ethDevice)
   function disconnectSsid(ssid) {
     Quickshell.execDetached(["nmcli", "con", "down", "id", ssid])
     quickNetworkRoot.currentWifiSsid = ""
@@ -799,7 +807,43 @@ Item {
   // His rule: never ping hosts of a public / campus network. The router probe runs on a home (private) Wi-Fi or a LAN only.
   readonly property bool publicIpInCard: !!quickNetworkRoot.vpnPublicIp && !!quickNetworkRoot.currentWifiSsid
     && quickNetworkRoot.wifiEnabled && !quickNetworkRoot.ethDevice
-  readonly property bool pingRouter: quickNetworkRoot.ethConnected || quickNetworkRoot.wifiKind === "private"
+  readonly property bool publicIpInLan: !!quickNetworkRoot.vpnPublicIp && quickNetworkRoot.wifiCompact
+  // A LAN counts only once trusted in the Devices tab (`asahi-net-quality --trusted`: lan.json, iface + router MAC); a
+  // campus port never is. Checked on open and on every wired change, never polled.
+  // The wired link's facts for the LAN card: speed (sysfs), address, router, MAC. Local reads, with lanKey.
+  property var ethFacts: ({})
+  Process {
+    id: ethFactsProc
+    command: ["sh", "-c", "d=$1; echo \"speed=$(cat /sys/class/net/$d/speed 2>/dev/null)\"; "
+      + "echo \"ip=$(ip -4 -o addr show dev $d | awk '{ print $4; exit }')\"; "
+      + "echo \"gw=$(ip route show default dev $d | awk '{ print $3; exit }')\"; echo \"mac=$(cat /sys/class/net/$d/address)\"",
+      "sh", quickNetworkRoot.ethDevice]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const f = {}
+        for (const line of (text || "").split("\n")) { const i = line.indexOf("="); if (i > 0) f[line.slice(0, i)] = line.slice(i + 1) }
+        quickNetworkRoot.ethFacts = f
+      }
+    }
+  }
+  readonly property var ethFactRows: [
+    { label: "IP", v: quickNetworkRoot.ethFacts.ip || "" }, { label: "Gateway", v: quickNetworkRoot.ethFacts.gw || "" },
+    { label: "Speed", v: Number(quickNetworkRoot.ethFacts.speed) > 0
+      ? (Number(quickNetworkRoot.ethFacts.speed) >= 1000 ? Number(quickNetworkRoot.ethFacts.speed) / 1000 + " Gbit/s" : quickNetworkRoot.ethFacts.speed + " Mbit/s") : "" },
+    { label: "MAC", v: quickNetworkRoot.ethFacts.mac || "" }
+  ]
+  // Wi-Fi off with a wired link: the Wi-Fi card shrinks to its switch, the LAN card is the hero (his pick 2026-12-02).
+  readonly property bool wifiCompact: quickNetworkRoot.wifiChecked && !quickNetworkRoot.wifiEnabled && quickNetworkRoot.ethConnected
+  property bool lanTrusted: false
+  readonly property string lanKey: quickNetworkRoot.live && quickNetworkRoot.ethConnected ? quickNetworkRoot.ethDevice + "|" + quickNetworkRoot.ethConnection : ""
+  onLanKeyChanged: { quickNetworkRoot.lanTrusted = false; if (lanKey) { trustProc.running = true; ethFactsProc.running = true } }
+  Process {
+    id: trustProc
+    command: [root.binDir + "/asahi-net-quality", "--trusted"]
+    stdout: StdioCollector { onStreamFinished: quickNetworkRoot.lanTrusted = text.trim() === "yes" }
+  }
+  readonly property bool pingRouter: quickNetworkRoot.ethConnected ? quickNetworkRoot.lanTrusted || !!quickNetworkRoot.lan.trusted
+    : quickNetworkRoot.wifiKind === "private"
   readonly property bool live: root.shouldShow && root.quickMode && root.quickPaneKey === "network"
   Timer { interval: 6000; running: quickNetworkRoot.live; repeat: true; triggeredOnStart: true; onTriggered: quickNetworkRoot.scanWifi() }
   Timer { interval: 1500; running: quickNetworkRoot.live; repeat: true; triggeredOnStart: true; onTriggered: quickNetworkRoot.sampleThroughput() }
@@ -914,9 +958,10 @@ Item {
       Card {
         // The join code stays inside this card. Without the clip it paints over the LAN card.
         clip: true
-        Layout.fillWidth: true
+        // Wi-Fi off on a wired link: a narrow card, its switch only; the LAN card is the hero (his pick 2026-12-02).
+        Layout.fillWidth: !quickNetworkRoot.wifiCompact
         Layout.fillHeight: true
-        Layout.preferredWidth: 3
+        Layout.preferredWidth: quickNetworkRoot.wifiCompact ? Math.round(170 * root.uiFontScale) : 3
         implicitHeight: wifiCol.implicitHeight + 24
         ColumnLayout {
           id: wifiCol
@@ -937,6 +982,7 @@ Item {
             Menu.MenuSwitch { checked: quickNetworkRoot.wifiEnabled; onToggled: quickNetworkRoot.toggleWifi() }
           }
           RowLayout {
+            visible: !quickNetworkRoot.wifiCompact
             Layout.fillHeight: false
             Layout.fillWidth: true
             spacing: 12
@@ -1048,6 +1094,7 @@ Item {
           }
           // Full card width, under the code, so opening it does not squeeze or shift these.
           RowLayout {
+            visible: !quickNetworkRoot.wifiCompact
             Layout.topMargin: 2
             Layout.fillWidth: true
             Layout.preferredHeight: 32
@@ -1117,17 +1164,93 @@ Item {
               color: quickNetworkRoot.ethConnected ? Style.green : Style.m3onSurfaceVariant
             }
             Item { Layout.fillWidth: true }
-            LinkBtn { visible: !!quickNetworkRoot.ethDevice; active: quickNetworkRoot.ethConnected; onClicked: quickNetworkRoot.toggleEth() }
+            LinkBtn {
+              visible: !!quickNetworkRoot.ethDevice && !quickNetworkRoot.wifiCompact
+              active: quickNetworkRoot.ethConnected; onClicked: quickNetworkRoot.toggleEth()
+            }
           }
+          // Connected: the profile as the name, the adapter under it, then its facts (two columns as the hero)
+          // and Disconnect + the public address. Else the adapter and why it is idle.
           Text {
             Layout.fillWidth: true
-            text: quickNetworkRoot.ethDevice ? quickNetworkRoot.ethDevice : "No ethernet device"
+            textFormat: Text.PlainText
+            text: quickNetworkRoot.ethConnected && quickNetworkRoot.ethConnection ? quickNetworkRoot.ethConnection
+              : quickNetworkRoot.ethDevice ? quickNetworkRoot.ethDevice : "No ethernet device"
             color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(15); font.weight: Font.DemiBold; elide: Text.ElideRight
           }
           Secondary {
             Layout.fillWidth: true
-            text: quickNetworkRoot.ethConnection
-              || ((quickNetworkRoot.ethDevices || []).length > 1 ? quickNetworkRoot.ethDevices.length + " ethernet devices" : "No active LAN")
+            text: quickNetworkRoot.ethConnected ? quickNetworkRoot.ethDevice + (quickNetworkRoot.lanTrusted ? " · trusted" : "")
+              : quickNetworkRoot.ethConnection || "No active LAN"
+          }
+          GridLayout {
+            visible: quickNetworkRoot.ethConnected
+            Layout.fillWidth: true
+            columns: quickNetworkRoot.wifiCompact ? 2 : 1
+            columnSpacing: 16
+            rowSpacing: 1
+            uniformCellWidths: true
+            Repeater {
+              model: quickNetworkRoot.ethFactRows
+              delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 10
+                Secondary { text: modelData.label; Layout.preferredWidth: root.fontPx(10) * 5.5 }
+                Secondary {
+                  Layout.fillWidth: true
+                  text: modelData.v || " "; color: Style.m3onSurface
+                  font.family: Style.fontData   // addresses read as data
+                }
+              }
+            }
+          }
+          // Every other adapter: name, profile, state, its own link button.
+          Repeater {
+            model: quickNetworkRoot.ethOthers
+            delegate: RowLayout {
+              required property var modelData
+              readonly property bool up: modelData.state === "connected"
+              Layout.fillWidth: true
+              Layout.topMargin: 2
+              spacing: 8
+              Text {
+                text: "󰈀"; color: up ? Style.m3primary : Style.m3onSurfaceVariant
+                font.family: root.uiFont; font.pixelSize: root.fontPx(13)
+              }
+              Text {
+                Layout.fillWidth: !quickNetworkRoot.wifiCompact
+                textFormat: Text.PlainText
+                text: modelData.connection || modelData.device
+                color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.weight: Font.Medium
+                elide: Text.ElideRight; Layout.maximumWidth: quickNetworkRoot.wifiCompact ? ethCol.width * 0.5 : -1
+              }
+              Secondary {   // adapter + state only while LAN has the row (beside Wi-Fi the name needs the room)
+                visible: quickNetworkRoot.wifiCompact
+                Layout.fillWidth: true
+                text: (modelData.connection ? modelData.device + " · " : "") + modelData.state
+                color: up ? Style.green : Style.m3onSurfaceVariant
+              }
+              LinkBtn { active: parent.up; onClicked: quickNetworkRoot.toggleEth(modelData.device, parent.up) }
+            }
+          }
+          RowLayout {
+            visible: quickNetworkRoot.wifiCompact
+            Layout.topMargin: 2
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            Pill {
+              icon: "󰌸"; label: "Disconnect"; fg: Style.red
+              onClicked: quickNetworkRoot.toggleEth()
+            }
+            Item { Layout.fillWidth: true }
+            Chip {
+              visible: quickNetworkRoot.publicIpInLan
+              icon: "󰩟"; label: quickNetworkRoot.vpnPublicIp
+              fontFamily: Style.fontData
+              bg: Style.m3tertiaryContainer; clickable: true
+              onClicked: quickNetworkRoot.copyPublicIp()
+            }
           }
           Item { Layout.fillHeight: true }
         }
@@ -1160,7 +1283,7 @@ Item {
         bg: loss !== "--" && loss !== "0%" ? Qt.alpha(Style.red, 0.22) : Style.m3secondaryContainer
       }
       Chip {
-        visible: !!quickNetworkRoot.vpnPublicIp && !quickNetworkRoot.publicIpInCard
+        visible: !!quickNetworkRoot.vpnPublicIp && !quickNetworkRoot.publicIpInCard && !quickNetworkRoot.publicIpInLan
         icon: "󰩟"; label: quickNetworkRoot.vpnPublicIp
         fontFamily: Style.fontData
         bg: Style.m3tertiaryContainer; clickable: true
@@ -1261,33 +1384,33 @@ Item {
                 : (quickNetworkRoot.wifiEnabled ? (quickNetworkRoot.wifiNetworks || []).length : 0)
               icon: modelData.icon
               label: modelData.label + (count ? " " + count : "")
-              selected: quickNetworkRoot.netTab === modelData.key
+              selected: quickNetworkRoot.shownTab === modelData.key
               bg: "transparent"; fg: Style.m3onSurfaceVariant
-              onClicked: quickNetworkRoot.netTab = modelData.key
+              onClicked: { quickNetworkRoot.tabPicked = true; quickNetworkRoot.netTab = modelData.key }
             }
           }
           Item { Layout.fillWidth: true }
           Pill {
-            visible: quickNetworkRoot.netTab === "networks"
+            visible: quickNetworkRoot.shownTab === "networks"
             icon: quickNetworkRoot.wifiScanning ? "󰔟" : "󰤨"; label: "Rescan networks"
             bg: Style.m3primaryContainer
             onClicked: quickNetworkRoot.rescanWifi()
           }
           // Trust = this network may be pinged (once per opening) and gets NEW badges; untrusted ones never are.
           Pill {
-            visible: quickNetworkRoot.netTab === "devices" && !!quickNetworkRoot.lan.can_trust
+            visible: quickNetworkRoot.shownTab === "devices" && !!quickNetworkRoot.lan.can_trust
             icon: "󰒘"; label: quickNetworkRoot.lan.trusted ? "Trusted" : "Trust"
             selected: !!quickNetworkRoot.lan.trusted; bg: Style.m3secondaryContainer
             onClicked: quickNetworkRoot.lanCmd(quickNetworkRoot.lan.trusted ? "untrust" : "trust")
           }
           Pill {
-            visible: quickNetworkRoot.netTab === "devices" && !!quickNetworkRoot.lan.active
+            visible: quickNetworkRoot.shownTab === "devices" && !!quickNetworkRoot.lan.active
             icon: "󰕰"; label: lanDevices.modeLabel((quickNetworkRoot.lan.view || {}).mode)
             bg: Style.m3secondaryContainer
             onClicked: lanDevices.toggleMode()
           }
           Pill {
-            visible: quickNetworkRoot.netTab === "devices" && !!quickNetworkRoot.lan.active
+            visible: quickNetworkRoot.shownTab === "devices" && !!quickNetworkRoot.lan.active
             icon: quickNetworkRoot.lan.scanning ? "󰔟" : "󰑐"
             // Untrusted networks are never pinged: Refresh only asks for the names again.
             label: quickNetworkRoot.lan.scanning ? "Scanning…" : (quickNetworkRoot.lan.trusted ? "Rescan" : "Refresh")
@@ -1296,7 +1419,7 @@ Item {
           }
         }
         Secondary {
-          visible: quickNetworkRoot.netTab === "devices" && !!quickNetworkRoot.lan.active && !quickNetworkRoot.lan.vpn_blocked
+          visible: quickNetworkRoot.shownTab === "devices" && !!quickNetworkRoot.lan.active && !quickNetworkRoot.lan.vpn_blocked
           Layout.fillWidth: true
           wrapMode: Text.Wrap
           elide: Text.ElideNone
@@ -1305,7 +1428,7 @@ Item {
             : "Not scanned. Only devices this computer already sees."
         }
         Secondary {
-          visible: quickNetworkRoot.netTab === "networks" && quickNetworkRoot.wifiNote !== ""
+          visible: quickNetworkRoot.shownTab === "networks" && quickNetworkRoot.wifiNote !== ""
           Layout.fillWidth: true
           wrapMode: Text.Wrap
           elide: Text.ElideNone
@@ -1314,7 +1437,7 @@ Item {
         }
         Panes.LanDevices {
           id: lanDevices
-          visible: quickNetworkRoot.netTab === "devices"
+          visible: quickNetworkRoot.shownTab === "devices"
           Layout.fillWidth: true
           Layout.fillHeight: true
           root: quickNetworkRoot.root
@@ -1323,7 +1446,7 @@ Item {
         }
         ListView {
           id: netList
-          visible: quickNetworkRoot.netTab === "networks"
+          visible: quickNetworkRoot.shownTab === "networks"
           Layout.fillWidth: true
           Layout.fillHeight: true
           clip: true

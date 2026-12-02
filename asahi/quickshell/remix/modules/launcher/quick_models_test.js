@@ -27,6 +27,16 @@ assert.strictEqual(M.isPlaybackStream({ isStream: false, isSink: true }), false)
 
 assert.strictEqual(M.isDspStream({ name: "effect_output.j414-convolver", isStream: true }), true)
 assert.strictEqual(M.isDspStream({ name: "Firefox", isStream: true }), false)
+assert.strictEqual(M.isDspStream({ name: "sgv2.voicing.j414.out", isStream: true }), true)   // speakerguardd-v2
+
+// Mixer rows: Firefox's tab title; Chromium's generic stream named by its one playing player (Apple Music).
+const ff = bound({ "application.name": "Firefox", "media.name": "patatman (@Patatman1) / X" }, { name: "Firefox" })
+assert.deepStrictEqual(M.streamInfo(ff, []), { name: "Firefox", detail: "patatman (@Patatman1) / X" })
+const cr = bound({ "application.name": "Chromium", "media.name": "Playback" }, { name: "Chromium" })
+const am = { name: "Apple Music", identity: "Chromium", title: "Teardrop — Massive Attack", playing: true }
+assert.deepStrictEqual(M.streamInfo(cr, [am]), { name: "Apple Music", detail: "Teardrop — Massive Attack" })
+assert.deepStrictEqual(M.streamInfo(cr, [am, Object.assign({}, am, { name: "Chromium" })]), { name: "Chromium", detail: "" })
+assert.deepStrictEqual(M.streamInfo(cr, [Object.assign({}, am, { playing: false })]), { name: "Chromium", detail: "" })
 
 const sinkA = { id: 12, name: "alsa_output.speaker" }
 const sinkB = { id: 13, name: "bluez_output.AA" }

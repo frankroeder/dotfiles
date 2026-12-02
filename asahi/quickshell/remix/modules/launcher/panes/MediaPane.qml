@@ -60,6 +60,9 @@ Item {
   property var displaySinks: []
   property var displaySources: []
   property var displayStreams: []
+  // MPRIS players as plain rows for QuickModels.streamInfo (names a Chromium stream, e.g. Apple Music).
+  readonly property var streamPlayers: (Services.Players.list || []).map(pl => ({ name: Services.Players.name(pl), identity: pl.identity || "",
+    title: [pl.trackTitle, pl.trackArtist].filter(x => x).join(" — "), playing: !!pl.isPlaying }))
   function refreshAudioModels() {
     quickMediaRoot.displaySinks = QuickModels.adoptAudioNodes(quickMediaRoot.displaySinks, quickMediaRoot.candidateSinks)
     quickMediaRoot.displaySources = QuickModels.adoptAudioNodes(quickMediaRoot.displaySources, quickMediaRoot.candidateSources)
@@ -414,12 +417,27 @@ Item {
                       font.family: root.uiFont; font.pixelSize: root.fontPx(12)
                     }
                   }
-                  Text {
-                    Layout.preferredWidth: Math.round(parent.width * 0.28)
-                    textFormat: Text.PlainText
-                    text: QuickModels.friendlyDeviceLabel(QuickModels.rawStreamLabel(streamRow.modelData)) || "Stream"
-                    color: streamRow.muted ? Style.m3onSurfaceVariant : Style.m3onSurface
-                    font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.weight: Font.Medium; elide: Text.ElideRight
+                  // App, and under it what it plays (the tab title, else the track of its one playing player).
+                  ColumnLayout {
+                    readonly property var info: QuickModels.streamInfo(streamRow.modelData, quickMediaRoot.streamPlayers)
+                    Layout.preferredWidth: Math.round(parent.width * 0.32)
+                    Layout.maximumWidth: Layout.preferredWidth
+                    spacing: 0
+                    Text {
+                      Layout.fillWidth: true
+                      textFormat: Text.PlainText
+                      text: parent.info.name
+                      color: streamRow.muted ? Style.m3onSurfaceVariant : Style.m3onSurface
+                      font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.weight: Font.Medium; elide: Text.ElideRight
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      visible: parent.info.detail !== ""
+                      textFormat: Text.PlainText   // tab titles come from web pages
+                      text: parent.info.detail
+                      color: Style.m3onSurfaceVariant
+                      font.family: root.uiSans; font.pixelSize: root.fontPx(9); elide: Text.ElideRight
+                    }
                   }
                   Menu.MenuSlider {
                     Layout.fillWidth: true

@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../"
 import "../menu" as Menu
+import "../launcher/quick_models.js" as QuickModels
 
 Scope {
   id: root
@@ -49,7 +50,15 @@ Scope {
     root.seenSink = root.sink
     root.seenVolume = vol
     root.seenMuted = a.muted
-    if (moved && !root.quietVolume) root.show("volume", a.muted ? "󰖁" : "󰕾", "Volume", vol, a.muted ? "Muted" : vol + "%")
+    if (moved && !root.quietVolume)
+      root.show("volume", root.sinkIcon(root.sink, a.muted), root.sinkName(root.sink), vol, a.muted ? "Muted" : vol + "%")
+  }
+  // Volume cards name the output the keys act on, with its kind's glyph (headphones, Bluetooth, display; the speakers
+  // keep the level glyph) — the Media pane's labels (idea: omarchy's output-switch OSD + audio panel).
+  function sinkName(node) { return node ? QuickModels.nodeLabel(node) : "Volume" }
+  function sinkIcon(node, muted) {
+    const g = QuickModels.sinkGlyph(node)
+    return muted ? "󰖁" : g === "󰓃" ? "󰕾" : g
   }
   onSinkChanged: { root.settleUntil = Date.now() + 1500; root.sinkMoved() }
   Connections {
@@ -174,7 +183,7 @@ Scope {
           const muted = (data.class || []).includes("muted")
           const pct = data.percentage || 0
           if (root.pending === "volume") {
-            root.show("volume", muted ? "󰖁" : "󰕾", "Volume", pct, muted ? "Muted" : pct + "%")
+            root.show("volume", root.sinkIcon(root.sink, muted), root.sinkName(root.sink), pct, muted ? "Muted" : pct + "%")
           } else {
             root.show("volume", muted ? "󰍭" : "󰍬", "Microphone", pct, muted ? "Muted" : pct + "%")
           }
@@ -269,7 +278,9 @@ Scope {
           RowLayout {
             Layout.fillWidth: true
             Text {
+              textFormat: Text.PlainText  // device names
               text: root.label
+              elide: Text.ElideRight
               font.family: Style.menuSans
               font.pixelSize: Style.typeTitle
               font.weight: Font.DemiBold

@@ -103,8 +103,29 @@ function isAudioSource(node) {
 }
 
 // asahi-audio's filter-chain streams (effect_output.*) are not apps.
+// The speaker DSP's own streams, not apps: Aurora's speakerguardd-v2 (sgv2.protect / sgv2.voicing, since 2026-11-28),
+// the older effect_output.* convolver.
 function isDspStream(node) {
-  return /^effect_output\./.test(String((node && node.name) || ""))
+  return /^(effect_output|sgv2)\./.test(String((node && node.name) || ""))
+}
+
+// A playback stream's name and what it plays, for the mixer (idea: omarchy audio Model.js streamLabel / mprisLabelsFor).
+// Firefox puts the tab title in media.name; Chromium names every stream "Playback", so the one playing MPRIS player of
+// that app names it (Apple Music is a Chromium app). players: [{ name, identity, title, playing }]. Ambiguous = no guess.
+var GENERIC_MEDIA = /^(playback|audio ?stream|output|sound|media|webrtc.*)$/i
+function streamInfo(node, players) {
+  var p = nodeProps(node)
+  var app = String(p["application.name"] || "")
+  var name = friendlyDeviceLabel(rawStreamLabel(node)) || "Stream"
+  var media = String(p["media.name"] || "").trim()
+  if (media && !GENERIC_MEDIA.test(media) && media !== app && media !== name) return { name: name, detail: media }
+  var a = app.toLowerCase()
+  var hits = !a ? [] : (players || []).filter(function(pl) {
+    var id = String(pl.identity || "").toLowerCase()
+    return pl.playing && id && (id.indexOf(a) >= 0 || a.indexOf(id) >= 0)
+  })
+  if (hits.length !== 1) return { name: name, detail: "" }
+  return { name: hits[0].name || name, detail: hits[0].title || "" }
 }
 
 function audioNodeKey(node) {
@@ -1040,6 +1061,7 @@ if (typeof module !== "undefined") {
     isPlaybackStream: isPlaybackStream,
     isAudioSource: isAudioSource,
     isDspStream: isDspStream,
+    streamInfo: streamInfo,
     audioNodeKey: audioNodeKey,
     matchNodeByName: matchNodeByName,
     resolveDefaultNode: resolveDefaultNode,

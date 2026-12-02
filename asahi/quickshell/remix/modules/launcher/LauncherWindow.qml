@@ -1154,6 +1154,7 @@ Scope {
     if (root.argArmed) return "type argument · ↩ go · tab results"
     if (root.fileMode) return "↑↓ / tab · ↩ open · ⇧↩ show in folder · esc back"
     if (root.calcMode) return "↑↓ history · ↩ copy · esc close"
+    if (root.categoryFilter === "Keys") return "↓ / tab · ↩ run · esc back"
     return "↓ / tab · ↩ open · esc close"
   }
 
@@ -1162,6 +1163,7 @@ Scope {
     const s = c !== 1 ? "s" : ""
     const matches = c === 1 ? "match" : "matches"
     const qq = root.query.trim()
+    if ((filteredApps.values || [])[0]?.id === "fb-web") return "Nothing matches · ↩ searches the web"
     if (root.fileTerm(qq) !== null) {
       if (root.fileStatus === "loading") return "Searching files…"
       if (root.fileStatus === "error") return "fd search failed"
@@ -1179,7 +1181,7 @@ Scope {
       return c + " result" + s + " · Return copies " + lang
     }
     if (qq.startsWith(":")) return c + " action" + s
-    if (qq.startsWith("?")) return c + " shortcut" + s
+    if (qq.startsWith("?")) return c + " shortcut" + s + " · Enter runs it"
     if (qq.startsWith(",")) return c + " window" + s + " · Enter focuses"
     if (qq.startsWith(";")) return c + " emoji" + s
     if (qq.startsWith("=") || qq.startsWith("!") || qq.startsWith("@")) return c + " result" + s
@@ -1573,7 +1575,17 @@ Scope {
     if (actions.length === 0) {
       return [{ id: "action-empty", name: "No action found", comment: term, glyph: "󰅙", special: "noop" }]
     }
-    return actions.map(a => root.mapActionEntry(a))
+    return root.groupActions(actions.map(a => root.mapActionEntry(a)))
+  }
+
+  // `:` / Actions in sections (idea: omarchy's menu, Trigger › Capture / Toggle, System): the first row of each carries
+  // its caption (`head`); within a section the quickActions order stays. Panes and pickers come last (Quick has them).
+  function groupActions(rows) {
+    const order = Data.actionGroupOrder
+    const g = r => Data.actionGroups[r.key] || order[order.length - 1]
+    const rank = r => order.indexOf(g(r)) * 1000 + rows.indexOf(r)   // the engine's sort is not stable
+    const out = rows.slice().sort((a, b) => rank(a) - rank(b))
+    return out.map((r, i) => i === 0 || g(out[i - 1]) !== g(r) ? Object.assign({}, r, { head: g(r) }) : r)
   }
 
   // ":dnd" alone lists presets; ":dnd 45m" / ":dnd 8:00" / ":dnd off" one row (ArgCommands.parseDnd).
@@ -1639,6 +1651,11 @@ Scope {
     } else if (entry.special === "window") {
       root.focusWindowAfterClose(entry.address)
       return
+    } else if (entry.special === "bind") {
+      root.bindToRun = entry.desc
+      root.shouldShow = false
+      runBindAfterClose.restart()
+      return
     } else if (entry.special === "calc-hist" && (!entry.result || (root.query || "").substring(1).trim() !== entry.expr)) {
       // First activation loads the entry for editing; on the loaded one (↑↓, a second click) it copies.
       root.setSearchQuery("=" + entry.expr)
@@ -1654,6 +1671,7 @@ Scope {
       if (copy) Quickshell.execDetached(["sh", "-c", "printf %s \"$1\" | wl-copy", "sh", copy])
     } else if (entry.special === "lookup") {
       // Stays open: the result shows under the row (lookupPanel).
+      if (entry.id === "fb-def") root.setSearchQuery(":def " + entry.word)
       if (root.writingTools) root.writingTools.lookUpInLauncher(entry.word)
       return
     } else if (entry.special === "file" && entry.path) {
@@ -1677,6 +1695,11 @@ Scope {
       if (entry.query) {
         root.setSearchQuery(entry.query)
         root.focusLauncherInput()
+        return
+      }
+      if (entry.arm) {   // a prefix command with the typed word as its argument (dict.cc fallback)
+        root.setSearchQuery(entry.arm + " " + entry.word)
+        root.armArgument(entry.arm)
         return
       }
       if (entry.mode) {
@@ -2538,6 +2561,13 @@ Scope {
     onTriggered: Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ window = \"address:0x" + root.windowToFocus + "\" })"])
   }
   Timer { id: winRefresh; interval: 150; onTriggered: root.winVersion++ }
+  // A Keys row runs its bind once the launcher has closed: window binds act on the window under it.
+  property string bindToRun: ""
+  Timer {
+    id: runBindAfterClose
+    interval: Style.menuAnimOutMs + 80
+    onTriggered: Quickshell.execDetached(["hyprctl", "eval", "asahi_run_bind(" + root.luaQuote(root.bindToRun) + ")"])
+  }
   function refreshWindowsSoon() { Hyprland.refreshToplevels(); winRefresh.restart() }
   function windowResults(tokens) {
     root.winVersion
@@ -2722,7 +2752,7 @@ Scope {
     if (filter === "Actions") {
       const term = root.actionSearchTerm()
       const acts = (root.quickActions || []).filter(a => root.actionMatches(a, term))
-      const out = acts.map(a => root.mapActionEntry(a))
+      const out = root.groupActions(acts.map(a => root.mapActionEntry(a)))
       return out.length <= root.maxResults ? out : out.slice(0, root.maxResults)
     }
     if (filter === "Websearch") {
@@ -2749,6 +2779,10 @@ Scope {
       const terms = term.length ? term.split(/\s+/) : []
       const binds = root.keyBinds || []
       const out = []
+      // Enter runs the shortcut (idea: omarchy's keybindings menu dispatches the picked bind) by its desc through
+      // bindings.lua's asahi_run_bind; a desc several binds share (workspace loops, Play pause) and mouse binds only show.
+      const descs = {}
+      for (const b of binds) descs[b.desc] = (descs[b.desc] || 0) + 1
       for (let i = 0; i < binds.length; i++) {
         const b = binds[i]
         const hay = (b.desc + " " + b.combo).toLowerCase()
@@ -2758,8 +2792,8 @@ Scope {
         }
         if (!ok) continue
         out.push({
-          id: "key-" + i, title: b.desc, accessory: b.combo,
-          glyph: "󰌌", category: "Keys", special: "noop"
+          id: "key-" + i, title: b.desc, accessory: b.combo, desc: b.desc,
+          glyph: "󰌌", category: "Keys", special: descs[b.desc] === 1 && !/Click|Scroll/.test(b.combo) ? "bind" : "noop"
         })
       }
       return out.length <= root.maxResults ? out : out.slice(0, root.maxResults)
@@ -2861,7 +2895,24 @@ Scope {
     const lim = Math.min(scored.length, root.maxResults)
     const out = []
     for (let j = 0; j < lim; j++) out.push(scored[j].item)
-    return out
+    return out.length > 0 || (filter !== "" && filter !== "App") ? out : root.fallbackRows(root.query.trim())
+  }
+
+  // Nothing matched on the root: hand the text on (web, files, Look Up) instead of a dead end (idea: Spotlight / Raycast;
+  // omarchy only says "no matches"). Enter on the first row searches the web.
+  function fallbackRows(q) {
+    const rows = [
+      { id: "fb-web", name: "Search the web for “" + q + "”", comment: "Kagi", glyph: "󰖟", tint: "teal",
+        special: "web", url: root.defaultSearchUrl.replace("%s", encodeURIComponent(q)) },
+      { id: "fb-files", name: "Search files for “" + q + "”", comment: "fd in ~ · same as >" + q, glyph: "󰉋", tint: "yellow",
+        special: "action", query: ">" + q }
+    ]
+    if (!/\s/.test(q)) rows.push({ id: "fb-def", name: "Look up “" + q + "”", comment: "definition + translation · same as :def " + q,
+      glyph: "󰗚", tint: "peach", special: "lookup", word: q })
+    // dict.cc (phrases too): arms the dict prompt with the query, its results list right away.
+    rows.push({ id: "fb-dict", name: "Translate “" + q + "” with dict.cc", comment: "de ↔ en · same as dict " + q,
+      icon: root.dictIcon, special: "action", arm: "dict", word: q })
+    return rows
   }
 
   function isImageFile(p) {
@@ -3416,7 +3467,7 @@ Scope {
                 animate: root.chromeReveal === 1   // snaps while the card opens (slid from the last row to row 0)
                 opacity: resultsList.currentItem ? resultsList.currentItem.enterT : 1   // arrives with its row
                 width: resultsList.rowW
-                targetTop: resultsList.currentItem ? resultsList.currentItem.y + 1 : 0
+                targetTop: resultsList.currentItem ? resultsList.currentItem.y + resultsList.currentItem.capH + 1 : 0
                 targetBottom: resultsList.currentItem ? resultsList.currentItem.y + resultsList.currentItem.height - 1 : 0
               }
 
@@ -3433,9 +3484,10 @@ Scope {
                 required property int index
                 width: resultsList.rowW
                 readonly property string dName: modelData.name || modelData.title || "?"
+                readonly property int capH: modelData.head ? root.fontPx(8) + 18 : 0   // section caption above the row
                 readonly property string dSub: modelData.comment || ""
                 readonly property bool dCat: !!modelData.isCategory
-                height: dCat || dSub === "" ? root.launcherGeom.rowH : root.launcherGeom.rowHTall
+                height: (dCat || dSub === "" ? root.launcherGeom.rowH : root.launcherGeom.rowHTall) + capH
                 readonly property bool isSelected: resultsList.currentIndex === index
                 readonly property string dIcon: modelData.icon || ""
                 readonly property string dRawIcon: modelData.rawIcon || ""
@@ -3459,9 +3511,16 @@ Scope {
                   NumberAnimation { target: delegateRoot; property: "enterT"; to: 1; duration: Style.menuAnimMs; easing.type: Easing.OutCubic }
                 }
 
+                Menu.MenuCaption {
+                  visible: delegateRoot.capH > 0
+                  x: root.launcherGeom.rowPad
+                  y: delegateRoot.capH - height - 6
+                  text: modelData.head || ""
+                  font.pixelSize: root.fontPx(8)
+                }
                 Rectangle {
                   anchors.fill: parent
-                  anchors.topMargin: 1
+                  anchors.topMargin: 1 + delegateRoot.capH
                   anchors.bottomMargin: 1
                   radius: Style.menuSelRadius   // the selection's shape: hover → select does not morph
                   color: rowMa.containsMouse && !delegateRoot.isSelected ? Style.m3stateHover : "transparent"
@@ -3471,7 +3530,7 @@ Scope {
                 readonly property bool holding: !!root.holdEntry && root.holdEntry.exec === modelData.exec && !!modelData.confirm
                 ClippingRectangle {
                   anchors.fill: parent
-                  anchors.topMargin: 1
+                  anchors.topMargin: 1 + delegateRoot.capH
                   anchors.bottomMargin: 1
                   radius: Style.menuSelRadius
                   color: "transparent"
@@ -3490,6 +3549,7 @@ Scope {
 
                 RowLayout {
                   anchors.fill: parent
+                  anchors.topMargin: delegateRoot.capH
                   anchors.leftMargin: root.launcherGeom.rowPad
                   anchors.rightMargin: root.launcherGeom.rowPad
                   spacing: root.launcherGeom.colSpacing
@@ -3967,6 +4027,7 @@ Scope {
             if (!it) return ""
             if (it.special === "action" && it.command && it.command.length) return "$ " + it.command.join(" ")
             if (it.special === "file" && it.path) return "$ xdg-open " + it.path
+            if (it.special === "bind") return "$ hyprctl eval 'asahi_run_bind(" + root.luaQuote(it.desc) + ")'"
             // App rows keep the DesktopEntry under `raw`.
             if (it.execString || it.raw?.execString) return "$ " + (it.execString || it.raw.execString)
             if (it.exec) return "$ " + it.exec

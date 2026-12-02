@@ -116,6 +116,14 @@ function itemTint(item) {
   return ""
 }
 
+// Actions list sections (`:`, LauncherWindow.groupActions), in this order; keys not listed are panes and pickers.
+const actionGroupOrder = ["Capture", "Toggle", "Focus", "Window", "Session", "Panes"]
+const actionGroups = {
+  record: "Capture", "record-webcam": "Capture", "record-camera": "Capture", recorder: "Capture", ocr: "Capture", qr: "Capture",
+  nightlight: "Toggle", screensaver: "Toggle", "now-playing": "Toggle", "app-actions": "Toggle",
+  timer: "Focus", dnd: "Focus", pop: "Window", scale: "Window", lock: "Session", reload: "Session", hypr: "Session"
+}
+
 function deckTint(key) {
   return deckTints[key] || ""
 }

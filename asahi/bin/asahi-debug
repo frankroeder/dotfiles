@@ -72,6 +72,10 @@ rpm_query() {
   rpm -q "$1" 2>/dev/null || true
 }
 
+# Speaker protection: Aurora replaced speakersafetyd with speakerguardd-v2 (2026-11-28; in-graph, sgv2.* filters).
+guard=speakersafetyd
+[[ $(rpm_query speakerguardd-v2) == speakerguardd-v2-* ]] && guard=speakerguardd-v2
+
 check_fedora() {
   local osrel
   osrel=$(diag_path /etc/os-release)
@@ -95,7 +99,7 @@ check_kernel() {
   else
     record FAIL kernel "uname -r is '$release' (expected an asahi or aurora kernel)"
   fi
-  q=$(rpm_query "$pkg")
+  q=$(rpm_query "$pkg" | sort -V | tail -n 1)
   if [[ $q == "$pkg"-* ]]; then
     record PASS pkg-kernel "$q"
   elif [[ -n ${ASAHI_DIAG_ROOT:-} ]]; then
@@ -220,8 +224,8 @@ check_xart() {
 
 check_packages() {
   local pkg q
-  local pkgs=(speakersafetyd asahi-audio pipewire wireplumber NetworkManager mesa-vulkan-drivers)
-  $aurora && pkgs=(speakersafetyd aurora-audio pipewire wireplumber NetworkManager mesa-aurora-vulkan-drivers)
+  local pkgs=("$guard" asahi-audio pipewire wireplumber NetworkManager mesa-vulkan-drivers)
+  $aurora && pkgs=("$guard" aurora-audio pipewire wireplumber NetworkManager mesa-aurora-vulkan-drivers)
   for pkg in "${pkgs[@]}"; do
     q=$(rpm_query "$pkg")
     if [[ $q == "$pkg"-* ]]; then
@@ -291,7 +295,7 @@ check_audio() {
     record FAIL audio-dsp "wpctl returned nothing — PipeWire is not running"
   else
     effect_sink=$(sed -n '/Filters:/,/Streams:/p' <<<"$status" |
-      grep -E 'audio_effect\..*\[Audio/Sink\]' | head -1 |
+      grep -E '(audio_effect|sgv2\.voicing)\..*\[Audio/Sink\]' | head -1 |
       sed 's/^[ │*.]*//; s/ *\[Audio\/Sink\].*$//; s/[0-9]*\. *//')
     if [[ -n $effect_sink ]]; then
       record PASS audio-dsp "Asahi DSP chain loaded: $effect_sink"
@@ -300,11 +304,10 @@ check_audio() {
     fi
   fi
 
-  if systemctl is-active --quiet speakersafetyd 2>/dev/null; then
-    record PASS speakersafetyd "speaker protection service is active"
+  if systemctl is-active --quiet "$guard" 2>/dev/null; then
+    record PASS "$guard" "speaker protection service is active"
   else
-    record FAIL speakersafetyd \
-      "not active — speakers locked; sudo systemctl reset-failed speakersafetyd && sudo systemctl start speakersafetyd"
+    record FAIL "$guard" "not active — speakers locked; sudo systemctl reset-failed $guard && sudo systemctl start $guard"
   fi
 
   # A non-MONO DSP mic (old asahi-audio: 1ch AUX0) reaches stereo recorders on the left only.
@@ -315,9 +318,17 @@ check_audio() {
   fi
 
   # Amps can lock (e.g. 96 kHz playback) while the service looks active; the kernel log says.
+  # speakerguardd-v2 leases the amps per playback ("granted" / "withdrawn: released by the owner"): no unlock line.
   local amps
   if [[ -n $diag_root ]]; then
     record SKIP speaker-volumes "kernel log not mocked"
+  elif [[ $guard == speakerguardd-v2 ]]; then
+    amps=$(journalctl -k -b -q --no-pager -o cat -g 'Speaker protection (granted|withdrawn)' 2>/dev/null)
+    if [[ $amps == *granted* && ${amps##*$'\n'} != *"owner gone" ]]; then
+      record PASS speaker-volumes "amps leased per playback ($(grep -c granted <<<"$amps") grants this boot)"
+    else
+      record WARN speaker-volumes "no working amp lease this boot${amps:+ (last: ${amps##*: })}; journalctl -b -u $guard"
+    fi
   else
     amps=$(journalctl -k -b -q --no-pager -o cat -g 'Speaker volumes (un)?locked' 2>/dev/null | tail -n 1)
     if [[ $amps == *unlocked* ]]; then
@@ -573,6 +584,32 @@ check_coredumps() {
   record WARN coredumps "$count coredump(s) this week: ${summary% } (coredumpctl info <pid>)"
 }
 
+# What breaks quietly (no toast anywhere): failed units, a nearly full /, btrfs device errors.
+check_upkeep() {
+  local units free pct stats
+  units=$({ systemctl --failed --plain --no-legend; systemctl --user --failed --plain --no-legend; } 2>/dev/null |
+    awk '$1 { printf "%s ", $1 }')
+  if [[ -n $units ]]; then
+    record WARN failed-units "${units% } — systemctl status <unit> (--user for user units)"
+  else
+    record PASS failed-units "no failed system or user units"
+  fi
+  read -r free pct < <(df -B1G --output=avail,pcent "$(diag_path /)" | tail -n 1)
+  if ((${pct%\%} >= 90)); then
+    record WARN disk-root "${free} GB free (${pct} used): dnf and hourly snapshots need room — Storage pane, snapper list"
+  else
+    record PASS disk-root "${free} GB free (${pct} used)"
+  fi
+  # -c: exit non-zero when a counter is not 0 (read / write / flush / corruption / generation).
+  if stats=$(btrfs device stats -c "$(diag_path /)" 2>/dev/null); then
+    record PASS btrfs-errors "no read, write or corruption errors on $(awk -F'[][]' 'NR == 1 { print $2 }' <<<"$stats")"
+  elif [[ -n $stats ]]; then
+    record FAIL btrfs-errors "$(awk '$2 > 0 { sub(/.*\]\./, "", $1); printf "%s %s, ", $1, $2 }' <<<"$stats")run sudo btrfs scrub start -B /"
+  else
+    record SKIP btrfs-errors "/ is not btrfs"
+  fi
+}
+
 json_escape() {
   local value=$1
   value=${value//\\/\\\\}
@@ -638,5 +675,6 @@ check_logind
 check_charge_limit
 check_camera
 check_coredumps
+check_upkeep
 print_report
 ((fail_count == 0))

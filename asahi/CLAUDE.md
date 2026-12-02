@@ -285,7 +285,10 @@ relabel filter.
   `env.lua` + `environment.d/90-asahi.conf` (Fedora ignores `chromium-flags.conf`). No Google Chrome; Fedora ships
   `hyprland-share-picker`. xdph never reconnects to PipeWire (after a restart `Start` spins, shares hang) — drop-in
   `xdg-desktop-portal-hyprland.service.d/10-asahi-pipewire.conf` (`PartOf=pipewire.service`).
-- **asahi-debug**: Aurora / Fedora Asahi health (`asahi/bin/asahi-debug [--json]`; also root on LUKS, no disk key / header
+- **asahi-debug**: Aurora / Fedora Asahi health (`asahi/bin/asahi-debug [--json]`; speaker protection = Aurora's
+  `speakerguardd-v2` since 2026-11-28 (package, `sgv2.voicing.*` DSP sink, service, per-playback amp lease; speakersafetyd
+  checks gave 3 false FAILs), plus upkeep rows (idea: omarchy-rollcall): failed system / user units, / ≥ 90 % full, btrfs
+  device errors; also root on LUKS, no disk key / header
   copy on `/boot`, xART guard on with SEP `matching` not `blocked` (`unverified` = steady state under the guard: PASS),
   no Thunderbolt device awaiting bolt approval; dnf, `wpa_supplicant`, not
   pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Test: `asahi/bin/asahi_debug_test.sh`. Not in `make doctor`; must not flag
@@ -1298,6 +1301,17 @@ relabel filter.
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).
+- **Launcher round 4** (2026-12-02, his picks, omarchy quattro): a root search with no hit offers Search the web
+  (`defaultSearchUrl`), Search files (`>query`), Look up (`:def`, single words) and Translate with dict.cc (phrases too;
+  Enter arms the `dict` prompt with the query: `arm` on the row) instead of "Nothing matches"
+  (`fallbackRows()`). Keyboard Shortcuts (`?`): Enter / click runs the bind once the launcher closed — `bindings.lua` wraps
+  `hl.bind` into a desc → dispatcher registry (`asahi_run_bind(desc)`; Lua-function binds are called; a desc several binds
+  share, clicks and scrolls stay info rows); needs a Hyprland reload after edits. Actions (`:`) in sections (Capture,
+  Toggle, Focus, Window, Session, then the panes; `Data.js` `actionGroups`, a stable sort). Volume OSD titles the default
+  sink by its Media-pane label + kind glyph (`nodeLabel` / `sinkGlyph`; mic card unchanged). Media mixer rows: app name +
+  what it plays (`streamInfo`: Firefox's tab title from media.name; a generic Chromium "Playback" stream takes the track
+  of the one playing MPRIS player of that app, e.g. Apple Music; ambiguous = no guess); `isDspStream` also hides
+  speakerguardd-v2's own `sgv2.*` streams (since 2026-11-28 they showed as two "MacBook Pro J414 speakers" rows).
 - **Speed test**: `asahi-speedtest [--json|--live]` — Cloudflare 50 MB down / 25 MB up (100 MB is 403). Network pane
   button (`--live`: a line per phase, the pane shows the last).
 - **Network pane** (2026-11-30, omarchy quattro pass; sheets `~/screenshots/omarchy-quattro-2026-11-30/`): LAN card only
@@ -1305,7 +1319,14 @@ relabel filter.
   Wi-Fi or LAN (`asahi-net-quality --no-router` elsewhere: never ping public / campus hosts). Connect = `nmcli -w 30`;
   nmcli's error → `connectFailure()`: only a refused secret re-prompts (the passphrase unit writes stderr to
   `$XDG_RUNTIME_DIR/asahi-wifi-connect.err`, the wrapper prints + drops it). `passphraseOk()` gates Connect. A new 802.1X
-  network gets a "use Editor" card (`dev wifi connect` cannot make an enterprise profile). Row Forget = 2nd click
+  network gets a "use Editor" card (`dev wifi connect` cannot make an enterprise profile). Router ping on a LAN only once it
+  is trusted in Devices (`asahi-net-quality --trusted`: lan.json key iface|router MAC; 2026-12-01 fix: it pinged the
+  campus router). Wi-Fi off on a wired link (`wifiCompact`): the Wi-Fi card shrinks to a narrow card with its switch, the
+  LAN card is the hero (his pick 2026-12-02; a full-row LAN "thin bar" with a Wi-Fi pill was rejected): profile, adapter,
+  IP / gateway / speed / MAC in two columns (local reads on open / wired change), Disconnect + the public IP, and
+  the list opens on Devices (`shownTab`; untrusted = not scanned) until a tab is picked (the saved tab stays). Every other
+  wired adapter (dock, second USB adapter) = a row in the LAN card with its own link button (`ethOthers`,
+  `toggleEth(dev, connected)`; adapter + state text only while LAN has the full row). Row Forget = 2nd click
   within 3 s. NM WireGuard needs no `wg` tool. VPN card = one row (his ask: same facts in half the height): status
   left, runnable profiles as pills right (RTL Flow, models reversed; tap = `tapVpn`, active = selected), external tunnels
   as green chips; a hovered pill's kind + gateway replace the status text (no height change); 2nd line only for facts /

@@ -2,8 +2,17 @@
 # Router + internet ping probe for the launcher network panel.
 # Prints "<router_ms|x> <internet_ms|x>" — "x" marks a timeout/no-route.
 # --no-router: public / campus networks (never ping their hosts), the router reads "x".
+# --trusted: print "yes" if the default route's wired network is trusted in the Devices tab (asahi-lan's lan.json key
+#   "<iface>|<router MAC>"), else nothing; pings nothing. The pane pings a LAN's router only then.
 
 gw=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
+if [[ ${1:-} == --trusted ]]; then
+  dev=$(ip route show default 2>/dev/null | awk '{ for (k = 1; k < NF; k++) if ($k == "dev") { print $(k + 1); exit } }')
+  mac=$(ip neigh show "$gw" dev "$dev" 2>/dev/null | awk '/lladdr/ { print $5; exit }')
+  lan="${XDG_STATE_HOME:-$HOME/.local/state}/asahi/lan.json"
+  [[ -n $mac && -r $lan ]] && jq -e --arg k "$dev|$mac" '(.networks[$k].trusted // 0) > 0' "$lan" >/dev/null 2>&1 && echo yes
+  exit 0
+fi
 r=x
 i=x
 
