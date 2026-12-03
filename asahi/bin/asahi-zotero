@@ -2,6 +2,7 @@
 """Zotero library search for the launcher's `#` mode (standard library only, read-only).
 
   asahi-zotero search <query> [--limit N]    JSON list of {key, title, creators, year, citekey, pdf, type, select}
+  asahi-zotero recent [--limit N]            the same, newest added first (the launcher's bare `#`)
 
 Zotero (Flatpak) locks zotero.sqlite while it runs: the DB opens as `immutable=1&mode=ro` (no lock, never a write; a
 write landing mid-read can show a stale row). Every word of the query must appear, case-insensitive, in the title, a
@@ -23,13 +24,13 @@ ZDIR = os.environ.get("ASAHI_ZOTERO_DIR") or os.path.expanduser("~/Zotero")
 def load(db):
   """Every regular item outside the trash and feeds: {itemID: row}."""
   rows = {}
-  for iid, key, typ, group in db.execute("""
-      SELECT i.itemID, i.key, t.typeName, g.groupID FROM items i JOIN itemTypes t USING (itemTypeID)
+  for iid, key, typ, group, added in db.execute("""
+      SELECT i.itemID, i.key, t.typeName, g.groupID, i.dateAdded FROM items i JOIN itemTypes t USING (itemTypeID)
       JOIN libraries l USING (libraryID) LEFT JOIN groups g USING (libraryID)
       WHERE t.typeName NOT IN ('note', 'attachment', 'annotation') AND l.type != 'feed'
         AND i.itemID NOT IN (SELECT itemID FROM deletedItems)"""):
     lib = f"groups/{group}" if group else "library"
-    rows[iid] = {"key": key, "type": typ, "select": f"zotero://select/{lib}/items/{key}", "names": [], "last": [], "pdfs": []}
+    rows[iid] = {"key": key, "type": typ, "select": f"zotero://select/{lib}/items/{key}", "added": added or "", "names": [], "last": [], "pdfs": []}
   for iid, field, value in db.execute("""
       SELECT d.itemID, f.fieldName, v.value FROM itemData d JOIN fields f USING (fieldID) JOIN itemDataValues v USING (valueID)
       WHERE f.fieldName IN ('title', 'date', 'citationKey', 'DOI', 'url')"""):
@@ -65,7 +66,9 @@ def search(query, limit):
     year = r.get("date", "")[:4]
     r["year"] = year if year.isdigit() and year != "0000" else ""
     hay = " ".join([r.get("title", ""), " ".join(r["names"]), r["year"], r.get("citationKey", ""), r.get("DOI", ""), r.get("url", "")])
-    if all(w in hay.lower() for w in words):
+    if not words:   # recent: newest added first
+      hits.append(((r["added"],), r))
+    elif all(w in hay.lower() for w in words):
       first = r["last"][0].lower() if r["last"] else ""
       hits.append(((phrase in r.get("title", "").lower(), first in words, r["year"]), r))
   hits.sort(key=lambda h: h[0], reverse=True)
@@ -83,8 +86,10 @@ def main():
   s = sub.add_parser("search")
   s.add_argument("query", nargs="+")
   s.add_argument("--limit", type=int, default=50)
+  r = sub.add_parser("recent")
+  r.add_argument("--limit", type=int, default=8)
   a = ap.parse_args()
-  print(json.dumps(search(" ".join(a.query), a.limit), ensure_ascii=False))
+  print(json.dumps(search(" ".join(getattr(a, "query", [])), a.limit), ensure_ascii=False))
 
 
 if __name__ == "__main__":

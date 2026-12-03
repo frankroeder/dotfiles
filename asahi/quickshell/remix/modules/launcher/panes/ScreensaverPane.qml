@@ -8,7 +8,7 @@ import "../../../"
 
 // Screensaver pane (idea: omarchy quattro's screensaver picker, #20822): the saver's scenes as live tiles — its own
 // .qsb shaders at ~15 fps, only while the pane shows. A click takes a scene in or out of the rotation (one always
-// stays), the row below sets how long each runs. Kept in ~/.local/state/asahi/screensaver.json ({"off": [names],
+// stays), a right-click runs the saver on that scene alone, the row below sets how long each runs. Kept in ~/.local/state/asahi/screensaver.json ({"off": [names],
 // "cycle": s}), which the saver watches. `root` is the LauncherWindow.
 Item {
   id: saverPane
@@ -18,7 +18,7 @@ Item {
   readonly property string saverDir: Quickshell.env("HOME") + "/.dotfiles/asahi/quickshell/screensaver"
   readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
   readonly property var scenes: ["plasma", "fluid", "crt", "matrix", "hexdump", "buffer", "voronoi", "starfield",
-    "hypercube", "fireflies", "life", "ascii"]
+    "hypercube", "fireflies", "life", "ascii", "sunset", "aurora", "lava"]
   readonly property var cycles: [10, 22, 60]
   property var cfg: ({ off: [], cycle: 22 })
   readonly property int onCount: saverPane.scenes.filter(s => saverPane.cfg.off.indexOf(s) < 0).length
@@ -73,6 +73,10 @@ Item {
       }
       Menu.MenuBadge { fontScale: saverPane.root.uiFontScale; text: saverPane.onCount + "/" + saverPane.scenes.length }
       Item { Layout.fillWidth: true }
+      Text {
+        text: "Right-click a scene to preview it"
+        color: Style.m3onSurfaceVariant; font.pixelSize: saverPane.root.fontPx(9); font.family: saverPane.root.uiSans
+      }
       Menu.MenuPill {
         fontScale: saverPane.root.uiFontScale; label: "Preview"
         onClicked: Quickshell.execDetached([saverPane.root.binDir + "/asahi-screensaver", "start"])
@@ -81,7 +85,7 @@ Item {
 
     GridLayout {
       Layout.fillWidth: true; Layout.fillHeight: true
-      columns: 4; rowSpacing: 8; columnSpacing: 8
+      columns: 5; rowSpacing: 8; columnSpacing: 8
       Repeater {
         model: saverPane.scenes
         delegate: ClippingRectangle {
@@ -133,7 +137,15 @@ Item {
               }
             }
           }
-          MouseArea { id: tileMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: saverPane.toggle(tile.modelData) }
+          MouseArea {
+            id: tileMa
+            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => {
+              if (mouse.button === Qt.RightButton) Quickshell.execDetached([saverPane.root.binDir + "/asahi-screensaver", "scene", tile.modelData])
+              else saverPane.toggle(tile.modelData)
+            }
+          }
         }
       }
     }

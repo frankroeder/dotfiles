@@ -10,7 +10,7 @@ fail_at() { printf 'FAIL %s\n' "$1"; fail=1; }
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export PATH="$tmp:$PATH" LOG="$tmp/log" KEY="$tmp/key" UNLOCKED="$tmp/unlocked" JSON="$tmp/lsblk.json"
+export PATH="$tmp:$PATH" BUSY="$tmp/busy" LOG="$tmp/log" KEY="$tmp/key" UNLOCKED="$tmp/unlocked" JSON="$tmp/lsblk.json"
 
 cat >"$tmp/lsblk" <<'EOF'
 #!/usr/bin/env bash
@@ -25,6 +25,10 @@ EOF
 cat >"$tmp/udisksctl" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$LOG"
+if [ "$1" = unmount ] && [ -e "$BUSY" ]; then
+  echo "Error unmounting /dev/mapper/luks-1: GDBus.Error:org.freedesktop.UDisks2.Error.DeviceBusy: Error unmounting /dev/mapper/luks-1: target is busy" >&2
+  exit 1
+fi
 if [ "$1" = unlock ]; then
   cat >"$KEY"
   if [ "$(cat "$KEY")" != hunter2 ]; then
@@ -35,7 +39,18 @@ if [ "$1" = unlock ]; then
   echo "Unlocked /dev/sda1 as /dev/dm-0."
 fi
 EOF
-chmod +x "$tmp/lsblk" "$tmp/udisksctl"
+# A shell in a terminal and an editor hold the stick (pids 41 / 42; 41's parent 40 is the terminal).
+cat >"$tmp/fuser" <<'EOF'
+#!/usr/bin/env bash
+echo "/run/media/u/Backup:" >&2; echo " 41 42 41"
+EOF
+cat >"$tmp/ps" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "-o comm= -p 41") echo zsh ;; "-o comm= -p 42") echo nvim ;; "-o ppid= -p 41") echo "   40" ;; "-o comm= -p 40") echo ghostty ;;
+esac
+EOF
+chmod +x "$tmp/lsblk" "$tmp/udisksctl" "$tmp/fuser" "$tmp/ps"
 
 disk() {
   printf '{"blockdevices":[{"name":"sda","path":"/dev/sda","tran":"usb","type":"disk","size":1000,"hotplug":true,'
@@ -74,6 +89,11 @@ grep -q hunter2 "$LOG" && fail_at "passphrase in udisksctl argv" || pass "passph
 "$ROOT/asahi-usb-storage" eject /dev/sda >/dev/null
 [ "$(tail -n 2 "$LOG" | tr '\n' '|')" = "lock --no-user-interaction -b /dev/sda1|power-off --no-user-interaction -b /dev/sda|" ] \
   && pass "eject locks LUKS before power-off" || fail_at "eject: $(cat "$LOG")"
+: >"$LOG"; touch "$BUSY"
+if err=$("$ROOT/asahi-usb-storage" eject /dev/sda 2>&1 >/dev/null); then fail_at "busy eject: exit 0"; else pass "busy eject exits 1"; fi
+[ "$err" = "Still in use by zsh (ghostty), nvim: close it, then Eject again" ] && pass "busy eject names the blockers" || fail_at "busy: $err"
+grep -q power-off "$LOG" && fail_at "power-off after a busy unmount" || pass "no power-off while busy"
+rm -f "$BUSY"
 
 if [ "$fail" -ne 0 ]; then
   echo "$fail failed"

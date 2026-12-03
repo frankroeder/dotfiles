@@ -2,7 +2,8 @@
 # Session timers on transient systemd user units: they outlive quickshell
 # restarts and fire a notification when done.
 #
-#   asahi-timer add <duration> [label]   duration: 90, 10m, 1h30m, 1:30
+#   asahi-timer add <duration> [label]   duration: 90, 10m, 1h30m, 1:30, or @14:30 (that clock time, next occurrence;
+#                                        a calendar timer: it follows the wall clock across sleep)
 #   asahi-timer list [--json]            pending timers, soonest first
 #   asahi-timer cancel [unit|all]        default: the soonest
 set -euo pipefail
@@ -61,15 +62,24 @@ case "${1:-list}" in
   add)
     dur="${2:-}"
     shift 2 || { echo "usage: asahi-timer add <duration> [label]" >&2; exit 2; }
-    secs="$(to_seconds "$dur")" || { echo "asahi-timer: bad duration '$dur'" >&2; exit 2; }
+    if [[ $dur =~ ^@([0-9]{1,2}):([0-9]{2})$ ]]; then
+      now="$(date +%s)"
+      at="$(date -d "${BASH_REMATCH[1]}:${BASH_REMATCH[2]}" +%s)" || { echo "asahi-timer: bad time '$dur'" >&2; exit 2; }
+      if [ "$at" -le "$now" ]; then at=$((at + 86400)); fi
+      when=(--on-calendar="$(date -d "@$at" '+%F %T')"); done_msg="It's $(date -d "@$at" +%H:%M)"
+      rings="Rings at $(date -d "@$at" +%H:%M)"
+    else
+      secs="$(to_seconds "$dur")" || { echo "asahi-timer: bad duration '$dur'" >&2; exit 2; }
+      when=(--on-active="$secs"); done_msg="$(fmt_left "$secs") elapsed"; rings="Rings in $(fmt_left "$secs")"
+    fi
     label="${*:-Timer}"
     unit="${prefix}$(date +%s%N | tail -c 7)"
     systemd-run --user --quiet --collect \
       --unit="$unit" --description="$label" \
-      --on-active="$secs" --timer-property=AccuracySec=1s \
+      "${when[@]}" --timer-property=AccuracySec=1s \
       bash -c "$bin/asahi-notification-sound; notify-send -a 'Asahi Timer' -u critical -i alarm-symbolic -t 0 \"\$1\" \"\$2\"" \
-      _ "$label" "$(fmt_left "$secs") elapsed"
-    notify-send -a "Asahi Timer" -t 2500 -i alarm-symbolic "$label" "Rings in $(fmt_left "$secs")"
+      _ "$label" "$done_msg"
+    notify-send -a "Asahi Timer" -t 2500 -i alarm-symbolic "$label" "$rings"
     touch "$stamp"
     ;;
   list)

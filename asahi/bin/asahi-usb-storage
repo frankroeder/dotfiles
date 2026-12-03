@@ -75,10 +75,31 @@ lock() {
   udisksctl lock --no-user-interaction -b "$1" >/dev/null
 }
 
+# Who keeps a mount busy, by program: "zsh (ghostty), nvim" (a shell names its terminal: the usual blocker is a terminal
+# sitting in the stick's folder). fuser prints the pids on stdout, the access letters on stderr.
+busy_by() {
+  local p c names=()
+  for p in $(fuser -m "$1" 2>/dev/null); do
+    c=$(ps -o comm= -p "$p" 2>/dev/null) || continue
+    case $c in bash|zsh|fish|sh) c="$c ($(ps -o comm= -p "$(ps -o ppid= -p "$p" | tr -d ' ')" 2>/dev/null))" ;; esac
+    [[ " ${names[*]} " == *" $c "* ]] || names+=("$c")
+  done
+  local IFS=,; echo "${names[*]}" | sed 's/,/, /g'
+}
+
 eject() {
-  local disk=$1 part mounted
+  local disk=$1 part mounted err who
   while read -r part mounted; do
-    if [[ -n $mounted ]]; then udisksctl unmount --no-user-interaction -b "$part" >/dev/null; fi
+    [[ -n $mounted ]] || continue
+    if ! err=$(udisksctl unmount --no-user-interaction -b "$part" 2>&1 >/dev/null); then
+      if [[ $err == *DeviceBusy* || $err == *"target is busy"* ]]; then
+        who=$(busy_by "$mounted")
+        echo "Still in use${who:+ by $who}: close it, then Eject again" >&2
+      else
+        echo "$err" >&2
+      fi
+      return 1
+    fi
   done < <(lsblk -lnpo PATH,MOUNTPOINT "$disk")
   # power-off refuses a drive with an open LUKS mapping.
   for part in $(lsblk -lnpo PATH,FSTYPE "$disk" | awk '$2 == "crypto_LUKS" { print $1 }'); do lock "$part"; done

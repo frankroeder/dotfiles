@@ -126,10 +126,21 @@ function tabArm(query, entry, engines) {
 }
 
 // ":timer 10m tea" -> { duration: "10m", seconds: 600, label: "tea" }.
-// Same grammar as asahi-timer: 90, 10m, 1h30m, 1:30. null when incomplete.
-function parseTimer(term) {
+// Same grammar as asahi-timer: 90, 10m, 1h30m, 1:30 (= 90 s). ":timer at 14:30 standup" rings at that clock time
+// (next occurrence; `now` is a Date, tests) -> { duration: "@14:30", at: "14:30", seconds, label }. null when incomplete.
+function parseTimer(term, now) {
   const m = String(term || "").trim().match(/^timer(?:\s+(\S+))?(?:\s+(.*))?$/i)
   if (!m || !m[1]) return null
+  if (m[1].toLowerCase() === "at") {
+    const c = String(m[2] || "").match(/^(\d{1,2}):(\d{2})(?:\s+(.*))?$/)
+    if (!c || Number(c[1]) > 23 || Number(c[2]) > 59) return null
+    const n = now || new Date()
+    const t = new Date(n.getTime())
+    t.setHours(Number(c[1]), Number(c[2]), 0, 0)
+    if (t.getTime() <= n.getTime()) t.setDate(t.getDate() + 1)
+    const at = c[1].padStart(2, "0") + ":" + c[2]
+    return { duration: "@" + at, at: at, seconds: Math.round((t.getTime() - n.getTime()) / 1000), label: (c[3] || "").trim() || "Timer" }
+  }
   const dur = m[1]
   let secs = 0
   const clock = dur.match(/^(\d+):(\d{1,2})$/)
@@ -171,6 +182,20 @@ function parseDnd(term, now) {
   return { until: now.getTime() + t.seconds * 1000, label: "for " + formatShort(t.seconds) }
 }
 
+// ":night 21:00 7:00" -> { from: "21:00", to: "07:00" } (night-light schedule) / ":night off" -> { off: true } /
+// ":night" -> {}; null when not understood (equal times would be a window of the whole day).
+function parseNight(term) {
+  const m = String(term || "").trim().match(/^night(?:\s+(.*))?$/i)
+  if (!m) return null
+  const arg = (m[1] || "").trim().toLowerCase()
+  if (!arg) return {}
+  if (arg === "off") return { off: true }
+  const c = arg.match(/^(\d{1,2}):(\d{2})\s+(\d{1,2}):(\d{2})$/)
+  if (!c || Number(c[1]) > 23 || Number(c[3]) > 23 || Number(c[2]) > 59 || Number(c[4]) > 59) return null
+  const from = c[1].padStart(2, "0") + ":" + c[2], to = c[3].padStart(2, "0") + ":" + c[4]
+  return from === to ? null : { from: from, to: to }
+}
+
 // ":def Fernweh" / ":lookup kick the bucket" -> the text for Look Up ("" while none is typed);
 // null for any other action.
 function parseLookup(term) {
@@ -203,6 +228,7 @@ if (typeof module !== "undefined" && module.exports) {
     entryCommand: entryCommand,
     tabArm: tabArm,
     parseTimer: parseTimer,
+    parseNight: parseNight,
     parseLookup: parseLookup,
     parseDnd: parseDnd,
     formatSeconds: formatSeconds,

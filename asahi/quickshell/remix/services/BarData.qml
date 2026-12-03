@@ -76,6 +76,16 @@ Singleton {
     onLoaded: root.locked = true
     onLoadFailed: root.locked = false
   }
+  // The screensaver is up (it holds $XDG_RUNTIME_DIR/asahi-saver while a scene shows): toasts wait under it.
+  property bool saverUp: false
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-saver"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.saverUp = true
+    onLoadFailed: root.saverUp = false
+  }
   // A resume: Qt timers stand still through s2idle, so a SystemClock waited out its old minute timer and showed the
   // time from before the sleep for up to a minute after wake. asahi-idle wake (hypridle's after_sleep_cmd, and every
   // return from idle) touches $XDG_RUNTIME_DIR/asahi-idle-wake; that and the unlock bump clockEpoch, the bar clocks

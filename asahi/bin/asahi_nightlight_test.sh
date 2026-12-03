@@ -186,6 +186,15 @@ else
   fail_at "hyprsunset.conf missing identity"
 fi
 
+# A schedule needs two different times (equal = on all day); refused before any unit is written.
+if XDG_CONFIG_HOME="$tmp/cfg" ASAHI_STATE_DIR="$tmp/state3" "$NL" schedule 21:00 21:00 2>/dev/null; then
+  fail_at "schedule with equal times accepted"
+elif [ -e "$tmp/state3/nightlight-schedule" ] || [ -e "$tmp/cfg/systemd/user/asahi-nightlight.timer" ]; then
+  fail_at "refused schedule still wrote state"
+else
+  pass "schedule refuses equal times"
+fi
+
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi

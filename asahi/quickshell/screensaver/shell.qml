@@ -65,7 +65,11 @@ ShellRoot {
         "shaders/hypercube.frag.qsb",
         "shaders/fireflies.frag.qsb",
         "life",  // sentinel — special-cased in the stack
-        "ascii"  // sentinel — omarchy-style logo text effects (asciiContainer)
+        "ascii",  // sentinel — omarchy-style logo text effects (asciiContainer)
+        // Ported from omarchy's scene set (#20822); after the sentinels so their indices stay put.
+        "shaders/sunset.frag.qsb",
+        "shaders/aurora.frag.qsb",
+        "shaders/lava.frag.qsb"
     ]
     readonly property int shaderCount: shaderList.length
     readonly property int lifeIndex: 10
@@ -99,6 +103,8 @@ ShellRoot {
         return i
     }
     readonly property real fadeMs:   1600
+    // One scene only (the pane's right-click, `asahi-screensaver scene <name>`): no rotation until the saver ends.
+    property string solo: ""
 
     function shaderName(i) {
         const s = String(root.shaderList[i] || "")
@@ -173,6 +179,13 @@ ShellRoot {
         function toggle(): void { Qt.callLater(() => root.setActive(!root.active)); }
         function next():   void { root.setShader(root.shaderIndex + 1); }
         function pick(i: int): void { root.setShader(i); }
+        function scene(name: string): void {
+            const i = root.shaderList.findIndex((s, k) => root.shaderName(k) === name)
+            if (i < 0) return
+            root.solo = name
+            if (root.active) { root.fadeFrom = root.shaderIndex; root.shaderIndex = i; root.elapsed = 0; fadeHold.restart() }
+            else Qt.callLater(() => root.setActive(true))
+        }
         function showcase(): void {
             root.showcasing = true
             if (root.active)
@@ -198,7 +211,7 @@ ShellRoot {
             // headliner and runs several random effects back to back.
             const slot = (!root.showcasing && root.shaderIndex === root.asciiIndex)
                 ? root.cycleSec * 2 : root.cycleSec;
-            if (root.elapsed >= slot)
+            if (root.elapsed >= slot && root.solo === "")
                 root.setShader(root.shaderIndex + 1);
         }
     }
@@ -211,9 +224,14 @@ ShellRoot {
 
     property string focusScreenName: ""
 
+    // $XDG_RUNTIME_DIR/asahi-saver while a scene shows: the shell's toasts wait under it (same overlay layer).
+    readonly property string upFlag: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-saver"
+    Component.onCompleted: Quickshell.execDetached(["rm", "-f", root.upFlag])   // a crashed run left it behind
+
     onActiveChanged: {
         // No cursor over the saver (omarchy's native saver); motion still dismisses. asahi-screensaver stop restores it too.
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ cursor = { invisible = " + root.active + " } })"]);
+        Quickshell.execDetached(root.active ? ["touch", root.upFlag] : ["rm", "-f", root.upFlag]);
         if (active) {
             const mon = Hyprland.focusedMonitor;
             const screens = Quickshell.screens;
@@ -221,7 +239,11 @@ ShellRoot {
                 root.focusScreenName = screens.length ? screens[0].name : "";
             else
                 root.focusScreenName = mon.name;
-            if (root.showcasing) {
+            const soloIndex = root.shaderList.findIndex((s, k) => root.shaderName(k) === root.solo)
+            if (soloIndex >= 0) {
+                root.shaderIndex = soloIndex
+                root.fadeFrom = soloIndex
+            } else if (root.showcasing) {
                 root.shaderIndex = 0
                 root.fadeFrom = 0
             } else {
@@ -233,6 +255,7 @@ ShellRoot {
             root.armedFor = 0;
         } else {
             root.showcasing = false
+            root.solo = ""
             root.focusScreenName = "";
         }
     }

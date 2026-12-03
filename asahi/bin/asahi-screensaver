@@ -5,8 +5,9 @@ set -u
 action="${1:-toggle}"
 case "$action" in
   start|stop|toggle|next|showcase) ;;
+  scene) [ -n "${2:-}" ] || { echo "usage: asahi-screensaver scene <name>" >&2; exit 2; } ;;
   *)
-    echo "usage: asahi-screensaver {start|stop|toggle|next|showcase}" >&2
+    echo "usage: asahi-screensaver {start|stop|toggle|next|showcase|scene <name>}" >&2
     exit 2
     ;;
 esac
@@ -35,7 +36,7 @@ wait_for_screensaver_ipc() {
 }
 
 case "$action" in
-  start|toggle|next|showcase)
+  start|toggle|next|showcase|scene)
     if ! screensaver_running; then
       setsid -f qs -n -c screensaver >/dev/null 2>&1 || true
       wait_for_screensaver_ipc || {
@@ -48,6 +49,8 @@ esac
 
 # The saver hides the cursor while up and restores it itself; one that died while up left it hidden.
 if [ "$action" = stop ]; then hyprctl eval 'hl.config({ cursor = { invisible = false } })' >/dev/null 2>&1; fi
+# Its "up" flag (toasts wait under the saver) goes with it.
+if [ "$action" = stop ]; then rm -f "${XDG_RUNTIME_DIR:-/tmp}/asahi-saver"; fi
 
 # A wedged saver must not stay over the desktop (idea: omarchy's force-stop of a stuck saver): a stop that gets no answer
 # in 2 s kills the instance (the next start spawns a fresh one).
@@ -59,4 +62,6 @@ if [ "$action" = stop ]; then
   kill $pids 2>/dev/null
   exit 0
 fi
+# scene <name>: that scene alone until any input ends the saver (the Screensaver pane's right-click).
+if [ "$action" = scene ]; then exec qs -c screensaver ipc call saver scene "$2"; fi
 exec qs -c screensaver ipc call saver "$action"

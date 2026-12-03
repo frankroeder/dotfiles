@@ -222,7 +222,7 @@ Scope {
     { key: "record-camera", aliases: ["camera", "selfie video", "record camera"], icon: "󰄀", name: "Record camera only", comment: "Toggle a FaceTime camera recording with the mic, no screen", command: [root.binDir + "/asahi-cmd-record", "camera"] },
     { key: "ocr", aliases: ["text", "tesseract"], icon: "󰴑", name: "OCR region", comment: "Copy text from a screen region", command: [root.binDir + "/asahi-cmd-ocr"] },
     { key: "qr", aliases: ["qrcode", "zbar"], icon: "󰐲", name: "Scan QR", comment: "Copy a QR code from a screen region", command: [root.binDir + "/asahi-cmd-qr"] },
-    { key: "nightlight", aliases: ["night", "warm", "hyprsunset"], icon: "󰖔", name: "Night light toggle", comment: "hyprsunset.conf (identity / temperature)", command: [root.binDir + "/asahi-nightlight", "toggle"] },
+    { key: "nightlight", aliases: ["night", "warm", "hyprsunset", "schedule"], icon: "󰖔", name: "Night light toggle", comment: "hyprsunset.conf (identity / temperature) · :night 21:00 7:00 schedules it", command: [root.binDir + "/asahi-nightlight", "toggle"] },
     { key: "app-actions", aliases: ["desktop actions", "private window", "new window"], icon: "󰀻", name: "App actions in search", comment: "Rows like New Private Window · Firefox when you type (on / off, kept)", toggle: "appActions" },
     { key: "now-playing", aliases: ["track card", "song card", "media card"], icon: "󰝚", name: "Now-playing card", comment: "A short card on a track change and on the media keys (on / off, kept)", toggle: "nowPlaying" },
     { key: "pop", aliases: ["float", "pin"], icon: "󰖲", name: "Pop window", comment: "Super+O · float, center and pin the focused window (again to retile)", command: [root.binDir + "/asahi-window-pop"] },
@@ -230,7 +230,7 @@ Scope {
     { key: "reload", aliases: ["qs"], icon: "󰑐", name: "Reload Quickshell", comment: "Restart QS", command: [root.binDir + "/asahi-restart-quickshell"] },
     { key: "hypr", aliases: ["hyprland"], icon: "󰑓", name: "Reload Hyprland", comment: "Reload Hyprland config", command: [root.binDir + "/asahi-reload-hyprland"] },
     { key: "lock", aliases: ["lockscreen"], icon: "󰌾", name: "Lock", comment: "Lock session", command: ["asahi-lock"] },
-    { key: "timer", aliases: ["reminder", "alarm", "countdown"], icon: "󰔛", name: "Timer", comment: ":timer 10m tea · 1:30 · 1h15m", query: ":timer " },
+    { key: "timer", aliases: ["reminder", "alarm", "countdown"], icon: "󰔛", name: "Timer", comment: ":timer 10m tea · 1:30 · 1h15m · at 14:30", query: ":timer " },
     { key: "dnd", aliases: ["do not disturb", "quiet", "focus", "mute notifications"], icon: "󰂛", name: "Do not disturb",
       comment: ":dnd 30m · 2h · 8:00 (until) · off", query: ":dnd " }
   ]
@@ -1171,7 +1171,7 @@ Scope {
     if (root.fileMode) return "↑↓ / tab · ↩ open · ⇧↩ show in folder · esc back"
     if (root.categoryFilter === "Zotero") return "↑↓ / tab · ↩ open · ⇧↩ copy \\cite · esc back"
     if (root.calcMode) return "↑↓ history · ↩ copy · esc close"
-    if (root.projectMode) return "↑↓ / tab · ↩ Neovim · ⇧↩ Thunar · esc close"
+    if (root.projectMode) return "↑↓ / tab · ↩ Neovim · ⌃↩ shell · ⇧↩ Thunar · esc close"
     if (root.categoryFilter === "Keys") return "↓ / tab · ↩ run · esc back"
     return "↓ / tab · ↩ open · esc close"
   }
@@ -1591,14 +1591,16 @@ Scope {
       return [{ id: "lookup", name: "Look up · " + word, comment: "↩ definition + translation", glyph: "󰗚", special: "lookup", word: word }]
     }
     if (/^timer\s+\S/.test(term)) {
-      const t = ArgCommands.parseTimer(value.substring(1))
-      if (!t) return [{ id: "timer-bad", name: "Timer: 10m · 1:30 · 1h15m [label]", comment: "duration not understood", glyph: "󰔛", special: "noop" }]
+      const t = ArgCommands.parseTimer(value.substring(1), new Date())
+      if (!t) return [{ id: "timer-bad", name: "Timer: 10m · 1:30 · 1h15m · at 14:30 [label]", comment: "duration not understood", glyph: "󰔛", special: "noop" }]
       return [{
-        id: "timer-add", name: "Start timer · " + ArgCommands.formatSeconds(t.seconds) + " · " + t.label,
+        id: "timer-add", name: (t.at ? "Ring at " + t.at + " · in " + ArgCommands.formatShort(t.seconds)
+          : "Start timer · " + ArgCommands.formatSeconds(t.seconds)) + " · " + t.label,
         comment: "notifies when done · bar chip cancels", glyph: "󰔛", special: "action",
         command: [root.binDir + "/asahi-timer", "add", t.duration, t.label]
       }]
     }
+    if (/^night(\s|$)/.test(term)) return root.nightRows(value.substring(1))
     if (/^dnd(\s|$)/.test(term)) return root.dndRows(value.substring(1))
     const actions = root.quickActions.filter(a => root.actionMatches(a, term))
     if (actions.length === 0) {
@@ -1618,6 +1620,24 @@ Scope {
   }
 
   // ":dnd" alone lists presets; ":dnd 45m" / ":dnd 8:00" / ":dnd off" one row (ArgCommands.parseDnd).
+  // ":night" lists the toggle and the schedule (set or how to set one, also while the light is off: the bar's popup
+  // only exists while it is on); ":night 22:00 6:30" / ":night off" one row (ArgCommands.parseNight).
+  function nightRows(text) {
+    root.nightVersion
+    const nl = root.binDir + "/asahi-nightlight"
+    const sched = root.nightSchedule.split(" ")
+    const row = (id, name, comment, args) => ({ id: id, name: name, comment: comment, glyph: "󰖔", special: "action", command: [nl].concat(args) })
+    const p = ArgCommands.parseNight(text)
+    if (!p) return [{ id: "night-bad", name: "Night light: :night 21:00 7:00 · off", comment: "not understood (two different times)", glyph: "󰖔", special: "noop" }]
+    if (p.from) return [row("night-set", "Night light schedule · " + p.from + " → " + p.to, "warm every evening from " + p.from + ", off at " + p.to, ["schedule", p.from, p.to])]
+    if (p.off) return [row("night-off", "Night light schedule · off", "the light stays as it is now", ["schedule", "off"])]
+    const toggle = row("night-toggle", root.nightLightOn ? "Night light · turn off" : "Night light · turn on",
+      sched.length === 2 ? "now, until the next scheduled change" : "now", ["toggle"])
+    return [toggle, sched.length === 2
+      ? row("night-sched-off", "Schedule · " + sched[0] + " → " + sched[1], "↩ turns the schedule off · :night 22:00 6:30 changes it", ["schedule", "off"])
+      : { id: "night-sched-hint", name: "No schedule · :night 21:00 7:00", comment: "warm every evening, off in the morning", glyph: "󰖔", special: "noop" }]
+  }
+
   function dndRows(text) {
     const nc = root.notificationCenter
     const on = !!nc && nc.dndEnabled
@@ -2025,16 +2045,17 @@ Scope {
     return value.startsWith("#") ? value.substring(1).trim() : null
   }
 
+  // A bare `#` lists the newest additions (asahi-zotero recent): the paper just saved with the browser connector.
   function scheduleZotLookup() {
-    if (root.zotTerm(root.query)) zotDebounce.restart()
+    if (root.zotTerm(root.query) !== null) zotDebounce.restart()
     else zotDebounce.stop()
   }
 
   function startZotLookup() {
     const term = root.zotTerm(root.query)
-    if (!term || zotProc.running) return   // a run in flight starts the next one when it exits
+    if (term === null || zotProc.running) return   // a run in flight starts the next one when it exits
     zotProc.term = term
-    zotProc.command = [root.binDir + "/asahi-zotero", "search", term]
+    zotProc.command = term ? [root.binDir + "/asahi-zotero", "search", term] : [root.binDir + "/asahi-zotero", "recent"]
     zotProc.running = true
   }
 
@@ -2051,7 +2072,7 @@ Scope {
       root.zotRowsTerm = zotProc.term
       root.zotVersion++
       const now = root.zotTerm(root.query)
-      if (now && now !== zotProc.term) zotDebounce.restart()
+      if (now !== null && now !== zotProc.term) zotDebounce.restart()
     }
   }
 
@@ -2059,7 +2080,12 @@ Scope {
     const term = root.zotTerm(q)
     if (term === null) return null
     const row = (id, name, comment, glyph) => [{ id: id, name: name, comment: comment, glyph: glyph, tint: "red", special: "noop" }]
-    if (!term) return row("zot-prompt", "Search your Zotero library", "title, author, year or citekey · ↩ opens the PDF · ⇧↩ copies \\cite{…}", "󱉟")
+    if (!term) {
+      // The search hint stays first; the newest additions follow it under their caption.
+      const prompt = row("zot-prompt", "Search your Zotero library", "title, author, year or citekey · ↩ opens the PDF · ⇧↩ copies \\cite{…}", "󱉟")
+      const recent = root.zotRowsTerm === "" && !root.zotError ? root.zotRows : []
+      return prompt.concat(recent.map((r, i) => i === 0 ? Object.assign({}, r, { head: "Recently added" }) : r))
+    }
     if (root.zotRowsTerm !== term && root.zotRows.length === 0) return row("zot-loading", "Searching " + term, "Zotero library", "󱉟")
     if (root.zotError) return row("zot-error", "Zotero search failed", root.zotError, "󰅙")
     if (root.zotRows.length === 0) return row("zot-empty", "Nothing in your library", term, "󱉟")
@@ -2321,6 +2347,17 @@ Scope {
     // An empty / cut-short read is asahi-nightlight mid-rewrite: keep the last state (StatusIndicators).
     try { root.nightLightOn = !!JSON.parse(String(text || "").trim()).on } catch (e) { return }
     root.nightVersion++
+  }
+
+  // "21:00 07:00" (asahi-nightlight schedule), "" = none.
+  property string nightSchedule: ""
+  FileView {
+    path: root.nightStatePath.replace(/[^/]*$/, "nightlight-schedule")
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: { root.nightSchedule = String(text() || "").trim(); root.nightVersion++ }
+    onLoadFailed: { root.nightSchedule = ""; root.nightVersion++ }
   }
 
   FileView {
@@ -3479,7 +3516,11 @@ Scope {
               const e = root.currentResultEntry()
               if (!root.quickMode && e && e.confirm) { if (!event.isAutoRepeat) root.startHold(e); return }
               const shift = !!(event.modifiers & Qt.ShiftModifier)
-              if (shift && e && e.special === "file" && e.path) root.revealPath(e.path)
+              if ((event.modifiers & Qt.ControlModifier) && e && e.special === "project") {
+                // A shell in the repo (git pull, uv run, claude) instead of Neovim.
+                Quickshell.execDetached({ command: [root.binDir + "/asahi-launch-tui", Quickshell.env("SHELL") || "zsh"], workingDirectory: e.path })
+                root.closeLauncher()
+              } else if (shift && e && e.special === "file" && e.path) root.revealPath(e.path)
               else if (shift && e && e.special === "zotero" && e.citekey) { root.copyText(Papers.cite(e.citekey)); root.closeLauncher() }
               else if (shift && e && e.shift) root.launchApp(e.shift)   // a project in Thunar
               else root.launchCurrent()

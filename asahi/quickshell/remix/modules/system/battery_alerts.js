@@ -7,13 +7,15 @@
 var LOW = 20
 var CRITICAL = 10
 var REPEAT_MS = 60000
+var REARM = 3   // re-armed only above 23 %: a 20 ↔ 21 % wobble on battery warned again each time (omarchy #21446)
 
 function initial() { return { warned: false, criticalAt: 0 } }
 
 function next(s, pct, plugged, now) {
-  if (plugged || pct > LOW) {
+  if (plugged || pct > LOW + REARM) {
     return { state: initial(), card: plugged && s.warned ? ["Charging · " + pct + "%", "", 4000, "low"] : null }
   }
+  if (pct > LOW) return { state: s, card: null }
   if (pct <= CRITICAL) {
     if (s.criticalAt > 0 && now - s.criticalAt < REPEAT_MS) return { state: s, card: null }
     return { state: { warned: true, criticalAt: now },

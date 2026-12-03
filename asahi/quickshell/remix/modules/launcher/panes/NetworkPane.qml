@@ -23,8 +23,11 @@ Item {
   // jumped the scrolled list back to the top whenever a network appeared. Saved profiles the scan misses follow.
   ScriptModel {
     id: wifiNetworksModel; objectProp: "ssid"
-    values: QuickModels.wifiListRows(quickNetworkRoot.wifiNetworks || [], quickNetworkRoot.wifiEnabled ? quickNetworkRoot.savedRows : [],
-      quickNetworkRoot.knownOpen)
+    // "Scanning…" until the first list lands: instant when NetworkManager scanned in the last 30 s (`--rescan auto` takes
+    // its list then), else its scan (~4 s) — no own cache of older, soon-replaced rows.
+    values: !quickNetworkRoot.wifiScanned ? []
+      : QuickModels.wifiListRows(quickNetworkRoot.wifiNetworks || [], quickNetworkRoot.wifiEnabled ? quickNetworkRoot.savedRows : [],
+        quickNetworkRoot.knownOpen)
   }
   property bool knownOpen: false   // the "Known networks" fold, closed on every open of the pane
   property bool wifiEnabled: true
@@ -245,6 +248,17 @@ Item {
   }
   // asahi-wifi-band pins the profile to 2.4/5 GHz (band-steering flaps). Cycles auto → 5 → 2.4.
   property string wifiBand: ""
+  // The band the link is on now ("5 GHz"), from the scan's in-use row: the Auto pill names it.
+  readonly property string activeBand: ((quickNetworkRoot.wifiNetworks || []).find(n => n.active) || {}).band || ""
+  // Facts copy on click (IP, gateway, BSSID…): the value flashes "Copied" for a moment.
+  property string copiedFact: ""
+  Timer { id: copiedFactTimer; interval: 1200; onTriggered: quickNetworkRoot.copiedFact = "" }
+  function copyFact(key, value) {
+    if (!value) return
+    Quickshell.execDetached(["wl-copy", value])
+    quickNetworkRoot.copiedFact = key
+    copiedFactTimer.restart()
+  }
   onCurrentWifiSsidChanged: refreshBand()
   function refreshBand() {
     if (!quickNetworkRoot.currentWifiSsid) { quickNetworkRoot.wifiBand = ""; return }
@@ -529,6 +543,9 @@ Item {
       quickNetworkRoot.currentWifiSsid = inUse ? inUse[1] || "" : ""
       quickNetworkRoot.wifiScanned = true
       const out = []; const seen = {}
+      // Several access points share a name (eduroam): the one in use comes first, so the row (and the hero's signal
+      // and band) is the connected AP's, not the strongest namesake's (it read "2.4 GHz" on a ch 64 link).
+      rows.sort((a, b) => (b[0] === "*") - (a[0] === "*"))
       for (const p of rows) {
         if (p.length < 3) continue
         const ssid = p[1] || ""
@@ -1059,9 +1076,12 @@ Item {
                     spacing: 10
                     Secondary { text: modelData.label; width: root.fontPx(10) * 5.5 }
                     Secondary {
-                      text: fact; color: Style.m3onSurface
+                      text: quickNetworkRoot.copiedFact === modelData.key ? "Copied" : fact
+                      color: quickNetworkRoot.copiedFact === modelData.key ? Style.green : factHover.hovered ? Style.m3primary : Style.m3onSurface
                       font.family: Style.fontData   // addresses read as data
                       width: Math.max(0, factCol.cellW - root.fontPx(10) * 5.5 - 10)
+                      HoverHandler { id: factHover; cursorShape: Qt.PointingHandCursor }
+                      TapHandler { onTapped: quickNetworkRoot.copyFact(modelData.key, fact) }
                     }
                   }
                 }
@@ -1123,7 +1143,7 @@ Item {
               visible: (!!quickNetworkRoot.wifiBand || bandSetProc.running) && quickNetworkRoot.wifiEnabled
               icon: "󰖩"
               label: bandSetProc.running ? "Switching…"
-                : (quickNetworkRoot.wifiBand === "auto" ? "Band auto" : quickNetworkRoot.wifiBand + " GHz")
+                : (quickNetworkRoot.wifiBand === "auto" ? (quickNetworkRoot.activeBand ? "Auto · " + quickNetworkRoot.activeBand : "Band auto") : quickNetworkRoot.wifiBand + " GHz")
               bg: Style.m3secondaryContainer; selected: !!quickNetworkRoot.wifiBand && quickNetworkRoot.wifiBand !== "auto"
               onClicked: quickNetworkRoot.cycleBand()
             }
@@ -1570,13 +1590,14 @@ Item {
             fontScale: root.uiFontScale
             iconFamily: root.uiFont
             fontFamily: root.uiSans
-            glyph: !quickNetworkRoot.wifiEnabled ? "󰤮" : (quickNetworkRoot.wifiScanning ? "󰐷" : "󰤯")
+            readonly property bool scanning: quickNetworkRoot.wifiScanning || !quickNetworkRoot.wifiScanned
+            glyph: !quickNetworkRoot.wifiEnabled ? "󰤮" : (scanning ? "󰐷" : "󰤯")
             tint: quickNetworkRoot.wifiEnabled ? Style.m3primary : Style.m3onSurfaceVariant
             title: !quickNetworkRoot.wifiEnabled ? "Networks hidden"
-              : (quickNetworkRoot.wifiScanning ? "Scanning…" : "No networks found")
+              : (scanning ? "Scanning…" : "No networks found")
             detail: !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi to see networks nearby." : ""
             actionIcon: !quickNetworkRoot.wifiEnabled ? "󰤨" : "󰑐"
-            actionLabel: !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi" : (quickNetworkRoot.wifiScanning ? "" : "Rescan")
+            actionLabel: !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi" : (scanning ? "" : "Rescan")
             onAction: quickNetworkRoot.wifiEnabled ? quickNetworkRoot.rescanWifi() : quickNetworkRoot.toggleWifi()
           }
         }

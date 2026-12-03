@@ -83,7 +83,6 @@ dnf_install_user \
   pipewire-alsa \
   pulseaudio-utils \
   playerctl \
-  speakersafetyd \
   restic \
   ripgrep \
   slurp \
@@ -168,11 +167,15 @@ sudo systemctl enable --now cups cups-browsed
 # Skip: power-profiles-daemon / tuned-ppd (Aurora runs tuned "balanced" = schedutil; profiles gain nothing), seahorse/gdm,
 # NetworkManager-vpnc, NetworkManager-openconnect-gnome (nmcli --ask is enough).
 
-# The only enabler of speakersafetyd: without it the kernel keeps the speakers locked.
-sudo systemctl enable --now speakersafetyd || {
-  echo "speakersafetyd did not start (speakers stay locked): systemctl status speakersafetyd" >&2
-  exit 1
-}
+# Speaker protection: Aurora's speakerguardd-v2 (its package enables it; it obsoletes speakersafetyd, which the repo no
+# longer resolves) — else, on Fedora Asahi Remix, speakersafetyd: without it the kernel keeps the speakers locked.
+if ! rpm -q speakerguardd-v2 >/dev/null 2>&1; then
+  sudo dnf install -y speakersafetyd
+  sudo systemctl enable --now speakersafetyd || {
+    echo "speakersafetyd did not start (speakers stay locked): systemctl status speakersafetyd" >&2
+    exit 1
+  }
+fi
 
 systemctl --user daemon-reload
 systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service

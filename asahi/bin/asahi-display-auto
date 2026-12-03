@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Auto-brightness = Aurora's aurora-display-light (ambient light sensor → built-in display). Writes only Enabled / Profile
+# in its settings file; the service re-reads the file on change. Displays pane: Off / Dimmer / Balanced / Brighter.
+set -euo pipefail
+f="${XDG_CONFIG_HOME:-$HOME/.config}/aurora-display-lightrc"
+mode="${2:-}"
+case "${1:-}:$mode" in
+  set:off) en=false ;;
+  set:dimmer|set:balanced|set:brighter) en=true ;;
+  *) echo "usage: asahi-display-auto set off|dimmer|balanced|brighter" >&2; exit 2 ;;
+esac
+if [ ! -f "$f" ]; then printf '[General]\n' > "$f"; fi
+if ! grep -q '^\[General\]' "$f"; then sed -i '1i [General]' "$f"; fi
+setkey() {
+  if grep -q "^$1=" "$f"; then sed -i "s/^$1=.*/$1=$2/" "$f"; else sed -i "/^\[General\]/a $1=$2" "$f"; fi
+}
+setkey Enabled "$en"
+if [ "$en" = true ]; then setkey Profile "$mode"; fi

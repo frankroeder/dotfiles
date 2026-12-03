@@ -123,6 +123,7 @@ in_window() {
   local now from to
   read -r from to <"$SCHEDULE"
   now=${ASAHI_NIGHTLIGHT_NOW:-$(date +%H:%M)}   # env: tests
+  [[ $from != "$to" ]] || return 1   # an old equal pair: no window
   if [[ $from < $to ]]; then [[ ! $now < $from && $now < $to ]]; else [[ ! $now < $from || $now < $to ]]; fi
 }
 
@@ -133,7 +134,9 @@ case "${1:-toggle}" in
       systemctl --user disable --now asahi-nightlight.timer >/dev/null 2>&1 || true
       exit 0
     fi
-    [[ ${2:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ && ${3:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "usage: $0 schedule HH:MM HH:MM | off" >&2; exit 2; }
+    # Two different times: equal ones made a window of the whole day (on around the clock).
+    [[ ${2:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ && ${3:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ && $2 != "$3" ]] \
+      || { echo "usage: $0 schedule HH:MM HH:MM (two different times) | off" >&2; exit 2; }
     printf '%s %s\n' "$2" "$3" >"$SCHEDULE"
     write_schedule "$2" "$3"
     ;&

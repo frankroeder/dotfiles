@@ -25,7 +25,7 @@ SCHEMA = """
 CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT);
 CREATE TABLE groups (groupID INTEGER PRIMARY KEY, libraryID INT, name TEXT);
 CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
-CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT, libraryID INT, key TEXT);
+CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT, libraryID INT, key TEXT, dateAdded TEXT);
 CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
 CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
 CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value);
@@ -62,7 +62,7 @@ def build(root):
   db.executescript(SCHEMA)
   fid = {n: i for i, n in db.execute("SELECT fieldID, fieldName FROM fields")}
   for iid, typ, lib, key, data, creators in ITEMS:
-    db.execute("INSERT INTO items VALUES (?, ?, ?, ?)", (iid, typ, lib, key))
+    db.execute("INSERT INTO items VALUES (?, ?, ?, ?, ?)", (iid, typ, lib, key, f"2026-11-{iid:02d} 10:00:00"))
     for name, value in data.items():
       vid = db.execute("INSERT INTO itemDataValues (value) VALUES (?)", (value,)).lastrowid
       db.execute("INSERT INTO itemData VALUES (?, ?, ?)", (iid, fid[name], vid))
@@ -78,8 +78,8 @@ def build(root):
   (root / "storage/ATTPDF01/Schulman - PPO.pdf").write_bytes(b"%PDF-1.4\n")
 
 
-def search(root, *args):
-  out = subprocess.run([sys.executable, "-I", str(SCRIPT), "search", *args], env=dict(os.environ, ASAHI_ZOTERO_DIR=str(root)),
+def search(root, *args, cmd="search"):
+  out = subprocess.run([sys.executable, "-I", str(SCRIPT), cmd, *args], env=dict(os.environ, ASAHI_ZOTERO_DIR=str(root)),
                        capture_output=True, text=True, check=True).stdout
   return json.loads(out)
 
@@ -111,5 +111,8 @@ with tempfile.TemporaryDirectory(prefix="asahi-zotero-test-") as tmp:
   eq(search(root, "nothing-like-this"), [], "no hit → []")
   eq(len(search(root, "deep", "--limit", "1")), 1, "--limit")
   eq(len(search(root, "learning")), 4, "trashed / feed items stay out")
+  eq([r["key"] for r in search(root, cmd="recent")], ["NEWKEY01", "BOOK0001", "GRPKEY01", "PPOKEY01", "DQNKEY01"],
+     "recent: newest added first, trash / feed / notes / attachments out")
+  eq(len(search(root, "--limit", "2", cmd="recent")), 2, "recent --limit")
 
 sys.exit(1 if FAILED else 0)

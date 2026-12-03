@@ -521,8 +521,13 @@ Item {
           required property int index
           icon: quickBatteryRoot.factGlyph(modelData.k)
           numeric: true   // Power / Temp tick every 3 s
-          label: modelData.k + " " + modelData.v
-          bg: index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
+          // Apple's yardstick (80 % of design capacity at 1000 cycles; service below 80 %): orange within reach of it.
+          readonly property int ref: modelData.k === "Health" ? parseInt(modelData.v) : modelData.k === "Cycles" ? parseInt(modelData.v) : NaN
+          readonly property bool nearRef: modelData.k === "Health" ? ref < 85 : modelData.k === "Cycles" ? ref >= 900 : false
+          label: modelData.k === "Health" ? "Health " + ref + "%"
+            : modelData.k === "Cycles" ? "Cycles " + ref + "/1000" : modelData.k + " " + modelData.v
+          fg: nearRef ? Style.orange : Style.m3onSurface
+          bg: nearRef ? Qt.alpha(Style.orange, 0.16) : index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }
       }
       Chip {

@@ -142,12 +142,23 @@ Item {
     btActionProc.targetAudio = kind === "headset" || kind === "speaker"
     // Stay open (the row moves to Paired in place). A transient unit: a tile switch destroys the pane
     // and kills its Process, which would cut the chain after `pair` (never trusted / connected).
+    // asahi-bluetooth-pair holds an agent through the pairing, so BlueZ bonds (agent-less: "Bonded: no", HID refused);
+    // a code to type or check shows on the row (pairPrompt).
     btActionProc.command = ["systemd-run", "--user", "--wait", "--quiet", "--collect", "bash", "-c",
       root.shQuote(root.binDir + "/asahi-bluetooth-power") + " on >/dev/null 2>&1 || true; " +
-      "timeout 20s bluetoothctl pair " + root.shQuote(mac) +
-      " && bluetoothctl trust " + root.shQuote(mac) +
-      " && timeout 20s bluetoothctl connect " + root.shQuote(mac)]
+      root.shQuote(root.binDir + "/asahi-bluetooth-pair") + " " + root.shQuote(mac)]
     btActionProc.running = true
+  }
+  // The code asahi-bluetooth-pair wants typed on the device or checked ({mac, state: "type" | "confirm", code}); the
+  // file exists only while it pairs.
+  property var pairPrompt: ({})
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-bt-pair.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: { try { quickBtRoot.pairPrompt = JSON.parse(text()) } catch (e) { quickBtRoot.pairPrompt = ({}) } }
+    onLoadFailed: quickBtRoot.pairPrompt = ({})
   }
   function btForget(mac, name) {
     if (!mac || btActionProc.running) return
@@ -282,6 +293,8 @@ Item {
   function rowStatus(row) {
     const p = row.pending || ""
     if (quickBtRoot.forgetArmed && quickBtRoot.forgetArmed === row.address) return t("btReallyForget")
+    const pp = quickBtRoot.pairPrompt
+    if (p === "connecting" && pp.mac === row.address && pp.code) return t(pp.state === "type" ? "btPairType" : "btPairConfirm", [pp.code])
     if (p === "connecting") return t("btConnecting")
     if (p === "disconnecting") return t("btDisconnecting")
     if (p === "forgetting") return t("btForgetting")
@@ -760,7 +773,8 @@ Item {
                   height: Math.max(root.fontPx(36), btText.implicitHeight + 16)
                   radius: Style.menuRowRadius
                   color: btd.containsMouse || btDelegate.settingsShown ? Style.m3stateHover : "transparent"
-                  opacity: btDelegate.busy ? 0.65 : 1
+                  // Dimmed while busy, unless it shows a pairing code to type / check.
+                  opacity: btDelegate.busy && quickBtRoot.pairPrompt.mac !== btDelegate.modelData.address ? 0.65 : 1
                   Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
                   Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
                   // Hover; a row with HID++ settings opens them on click (its buttons take their own clicks).

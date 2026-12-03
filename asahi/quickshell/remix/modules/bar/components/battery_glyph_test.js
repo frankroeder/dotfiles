@@ -112,7 +112,8 @@ eq(fullGlyph === "\uf1e6", false, "fully charged is not U+F1E6");
 ok(!qml.includes("\\uf1e6"), "Battery.qml has no \\\\uf1e6 escape");
 ok(!qml.includes("\uf1e6"), "Battery.qml has no U+F1E6 character");
 ok(qml.includes('text: root.percentage + "%"'), "chip still shows the percent");
-ok(qml.includes("root.percentage <= 10 ? Style.red : (root.percentage <= 20 ? Style.orange : Style.green)"), "color rules unchanged");
+ok(qml.includes("root.percentage <= 10 ? Style.red : root.percentage <= 20 ? Style.orange : Style.green"), "color rules unchanged");
+ok(qml.includes("UPowerDeviceState.FullyCharged ? Style.green"), "on the charger: green, no low colours");
 ok(qml.includes('quickRequested("battery")'), "click still opens the battery pane");
 
 const at71 = glyph(71, "PendingCharge");

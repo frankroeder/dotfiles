@@ -38,6 +38,7 @@ var TABLES = {
     btScanningShort: "Scanning", btOffHint: "Turn Bluetooth on to scan", btNoAdapter: "No Bluetooth adapter", btOn: "On", btOffState: "Off",
     btReallyForget: "Really forget?",
     btConnecting: "Connecting…", btDisconnecting: "Disconnecting…", btForgetting: "Forgetting…",
+    btPairType: "Type {0} on the device, then Return", btPairConfirm: "Pairing code {0} · shown on the device too",
     // ---- pane
     btManager: "Bluetooth manager", btScan: "Scan", btSecWired: "USB & receivers",
     offDetail: "Paired devices reconnect once Bluetooth is back on.", pairHint: "Put the device in pairing mode.",
@@ -85,6 +86,7 @@ var TABLES = {
     btNoAdapter: "Kein Bluetooth-Adapter", btOn: "Ein", btOffState: "Aus", btReallyForget: "Wirklich entfernen?",
     btConnecting: "Verbinde …", btDisconnecting: "Trenne …",
     btForgetting: "Entferne …",
+    btPairType: "{0} am Gerät eingeben, dann Return", btPairConfirm: "Kopplungscode {0} · auch am Gerät angezeigt",
     // ---- pane
     btManager: "Bluetooth-Verwaltung", btScan: "Suchen", btSecWired: "USB & Empfänger",
     offDetail: "Gekoppelte Geräte verbinden sich wieder, sobald Bluetooth an ist.",

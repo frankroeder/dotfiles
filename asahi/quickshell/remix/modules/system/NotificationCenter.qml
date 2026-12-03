@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../"
 import "../menu" as Menu
+import "../../services" as Services
 import "NotificationModel.js" as Model
 
 Scope {
@@ -626,8 +627,9 @@ Scope {
   PanelWindow {
     // Top-right under the bar (omarchy 4.5): the surface's top edge is the bar's floor, so cards drop
     // out from under the bar and rise back into it. Hidden while the sheet (also top-right) is open, the
-    // countdowns paused: the sheet masks codes, so a code toast is back to copy once it closes.
-    visible: root.toasts.length > 0 && !root.historyVisible
+    // countdowns paused: the sheet masks codes, so a code toast is back to copy once it closes. Hidden under the
+    // screensaver too (same overlay layer: a newer toast stacked over the scene).
+    visible: root.toasts.length > 0 && !root.historyVisible && !Services.BarData.saverUp
     color: "transparent"
     screen: root.toastScreen
     // Normal + zone 0: sit below the bar's exclusive zone (notch floor).
@@ -703,7 +705,8 @@ Scope {
           live: true
           contentShown: place ? place.front || place.open : restShown
           timeout: !toast.gone
-          paused: root.openDeck !== "" || root.historyVisible
+          // Locked or the saver up (both cover the toasts): the countdown waits, so what came in is still up afterwards.
+          paused: root.openDeck !== "" || root.historyVisible || Services.BarData.locked || Services.BarData.saverUp
           enabled: !toast.gone
           onDismiss: root.closeToast(modelData.key, "dismiss")
           onExpired: root.closeToast(modelData.key, "expire")
@@ -996,6 +999,7 @@ Scope {
 
     // Copy feedback (a tick for 1.4 s); a card whose only point is one code closes after it.
     property string copied: ""
+    property bool copiedSel: false   // a history body selection just went to the clipboard
     Timer { id: copiedTick; interval: 1400; onTriggered: card.copied = "" }
     Timer { id: codeTaken; interval: 900; onTriggered: card.dismiss() }
 
@@ -1186,7 +1190,7 @@ Scope {
         Text {
           id: bodyText
           text: card.entry ? card.entry.rich ?? Model.textRich(card.entry.body) : ""
-          visible: text.length > 0
+          visible: text.length > 0 && !card.compact
           textFormat: Text.StyledText
           linkColor: Style.menuSeal
           onLinkActivated: (url) => {
@@ -1200,6 +1204,49 @@ Scope {
           elide: Text.ElideRight
           maximumLineCount: card.expanded ? 1000 : card.compact ? 3 : 2
           Layout.fillWidth: true
+        }
+        // History cards: the same body as selectable text (pass-5 F14). Dragging over it selects, and a selection is
+        // copied when the drag ends ("Copied" in place of more / less); a plain click still opens the sender. Clipped to
+        // 3 lines until "more" (TextEdit has no elide or line limit).
+        TextEdit {
+          id: bodyEdit
+          readonly property real lines3: Math.ceil(bodyLine.height * 3)
+          readonly property bool clipped: !card.expanded && contentHeight > lines3 + 1
+          visible: card.compact && text.length > 0
+          text: card.compact && card.entry ? card.entry.rich ?? Model.textRich(card.entry.body) : ""
+          textFormat: TextEdit.RichText
+          readOnly: true
+          selectByMouse: true
+          persistentSelection: false
+          selectionColor: Qt.alpha(Style.menuSeal, 0.3)
+          selectedTextColor: Style.menuInk
+          font.family: Style.menuSans
+          font.pixelSize: Style.typeLead
+          color: Style.menuInkDeep
+          wrapMode: TextEdit.Wrap
+          clip: true
+          Layout.fillWidth: true
+          Layout.preferredHeight: card.expanded ? contentHeight : Math.min(contentHeight, lines3)
+          onLinkActivated: (url) => {
+            const u = Model.safeHttpUrl(url)
+            if (u) Quickshell.execDetached([root.binDir + "/asahi-launch", "xdg-open", u])
+          }
+          TextMetrics { id: bodyLine; font: bodyEdit.font; text: "Ag" }
+          HoverHandler { cursorShape: bodyEdit.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
+          TapHandler { onTapped: if (bodyEdit.selectedText === "") card.activated() }
+          onSelectedTextChanged: selCopy.restart()
+          Timer {
+            id: selCopy
+            interval: 350
+            onTriggered: {
+              const s = bodyEdit.selectedText
+              if (!s) return
+              Quickshell.execDetached(["wl-copy", "--", s])
+              card.copiedSel = true
+              selShown.restart()
+            }
+          }
+          Timer { id: selShown; interval: 1400; onTriggered: card.copiedSel = false }
         }
         // Progress hint (`value`: downloads, copies, renders): a slim bar + percent under the body, live toasts only.
         RowLayout {
@@ -1220,8 +1267,8 @@ Scope {
           }
         }
         Text {
-          visible: card.compact && (bodyText.truncated || card.expanded)
-          text: card.expanded ? "less" : "more"
+          visible: card.compact && (bodyEdit.clipped || card.expanded || card.copiedSel)
+          text: card.copiedSel ? "󰄬 Copied" : card.expanded ? "less" : "more"
           color: Style.menuSeal
           font.family: Style.menuSans; font.pixelSize: Style.typeBody; font.weight: Font.Medium
           MouseArea {

@@ -86,6 +86,18 @@ assert.strictEqual(A.parseTimer("timer 90 kettle on").label, "kettle on", "label
 assert.strictEqual(A.parseTimer("timer"), null, "no duration yet");
 assert.strictEqual(A.parseTimer("timer 5x"), null, "bad unit");
 assert.strictEqual(A.parseTimer("timer 0m"), null, "zero length");
+const noon = new Date(2026, 11, 3, 12, 0, 0)
+assert.deepStrictEqual(A.parseTimer("timer at 14:30 standup", noon), { duration: "@14:30", at: "14:30", seconds: 9000, label: "standup" });
+assert.strictEqual(A.parseTimer("timer at 9:05", noon).seconds, 21 * 3600 + 300, "a past time rings tomorrow");
+assert.strictEqual(A.parseTimer("timer at 9:05", noon).at, "09:05");
+assert.strictEqual(A.parseTimer("timer at 25:00", noon), null, "bad hour");
+assert.strictEqual(A.parseTimer("timer at", noon), null, "no time yet");
+assert.deepStrictEqual(A.parseNight("night 21:00 7:00"), { from: "21:00", to: "07:00" });
+assert.deepStrictEqual(A.parseNight("night off"), { off: true });
+assert.deepStrictEqual(A.parseNight("night"), {});
+assert.strictEqual(A.parseNight("night 21:00 21:00"), null, "equal times: the whole day");
+assert.strictEqual(A.parseNight("night 25:00 7:00"), null, "bad hour");
+assert.strictEqual(A.parseNight("nightlight"), null, "the action word stays an action");
 assert.strictEqual(A.parseLookup("def Fernweh"), "Fernweh");
 assert.strictEqual(A.parseLookup("LOOKUP  kick the bucket "), "kick the bucket", "phrase, case-insensitive");
 assert.strictEqual(A.parseLookup("def"), "", "no word yet");

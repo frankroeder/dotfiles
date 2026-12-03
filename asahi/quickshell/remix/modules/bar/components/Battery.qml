@@ -11,6 +11,10 @@ Item {
 
   readonly property var dev: UPower.displayDevice
   readonly property int percentage: dev.ready ? Math.round(dev.percentage * 100) : 0
+  // Low / critical colours only while it drains (omarchy #21447): on the charger a 15 % battery is no alarm.
+  readonly property color levelColor: dev.state === UPowerDeviceState.Charging || dev.state === UPowerDeviceState.PendingCharge
+    || dev.state === UPowerDeviceState.FullyCharged ? Style.green
+    : root.percentage <= 10 ? Style.red : root.percentage <= 20 ? Style.orange : Style.green
   // asahi-battery's glyphs: ten steps; charging bolts while charging or the charge limit holds.
   readonly property string iconGlyph: {
     const i = Math.min(9, Math.floor(percentage / 10))
@@ -63,7 +67,7 @@ Item {
       }
       font.family: Style.fontFamily
       font.pixelSize: Style.barFontGlyphTall
-      color: root.percentage <= 10 ? Style.red : (root.percentage <= 20 ? Style.orange : Style.green)
+      color: root.levelColor
       Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
     }
 
@@ -73,7 +77,7 @@ Item {
       font.pixelSize: Style.barFontBody
         // Level bar (his pick 2026-11-20, variant "Levels"): 2 px under the value, its fill = the value.
         Rectangle { anchors { left: parent.left; right: parent.right; top: parent.bottom; topMargin: 1 } height: 2; radius: 1; color: Qt.alpha(Style.textMuted, 0.22)
-          Rectangle { height: parent.height; radius: 1; color: (root.percentage <= 10 ? Style.red : root.percentage <= 20 ? Style.orange : Style.green); width: parent.width * Math.max(0, Math.min(1, root.percentage / 100)) } }
+          Rectangle { height: parent.height; radius: 1; color: root.levelColor; width: parent.width * Math.max(0, Math.min(1, root.percentage / 100)) } }
       color: barHost ? barHost.barForeground : Style.text
     }
   }

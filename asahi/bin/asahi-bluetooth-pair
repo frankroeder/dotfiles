@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Pair one device WITH an agent, so BlueZ bonds it: an agent-less `bluetoothctl pair` left keyboards "Paired, Bonded: no"
+# and bluetoothd then refused their input link (`!bonded device`). One bluetoothctl is held open through a fifo:
+# agent KeyboardDisplay + default-agent + pairable on, then pair. Its prompts are answered: yes to "Confirm passkey",
+# "Accept pairing" and "Authorize service"; a PIN request gets a random 6-digit PIN typed on the device. A code the user
+# must type or check goes to $XDG_RUNTIME_DIR/asahi-bt-pair.json ({"mac","state":"type"|"confirm","code"}) for the
+# Bluetooth pane; the file goes when this ends. After `Bonded: yes`: trust, connect, pairable off.
+#   asahi-bluetooth-pair <mac>      exit 0 bonded + connected, 1 failed / timed out
+
+set -uo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
+
+trap "" PIPE   # bluetoothctl may be gone already when finish() writes to the fifo
+mac=${1:?usage: asahi-bluetooth-pair <mac>}
+timeout_s=${ASAHI_BT_PAIR_TIMEOUT:-45}
+status="$(runtime_dir)/asahi-bt-pair.json"
+work=$(mktemp -d)
+fifo="$work/in"; out="$work/out"
+mkfifo "$fifo"; : >"$out"
+
+bluetoothctl <"$fifo" >"$out" 2>&1 &
+bt=$!
+exec 3>"$fifo"
+say() { printf '%s\n' "$1" >&3; }
+show() { printf '{"mac":"%s","state":"%s","code":"%s"}\n' "$mac" "$1" "$2" >"$status.tmp" && mv "$status.tmp" "$status"; }
+finish() {
+  say "pairable off"; say "quit"; exec 3>&-
+  wait "$bt" 2>/dev/null
+  rm -rf "$work" "$status"
+}
+trap finish EXIT
+
+say "agent KeyboardDisplay"; say "default-agent"; say "pairable on"; say "pair $mac"
+
+seen=0   # prompt lines already answered
+bonded=no
+end=$((SECONDS + timeout_s))
+while [ $SECONDS -lt $end ]; do
+  # bluetoothctl prints prompts without a newline; read whole buffer, act on the ones after `seen`.
+  mapfile -t lines < <(tr '\r' '\n' <"$out" | grep -E '\[agent\]|Failed to pair|Pairing successful|not available')
+  while [ "$seen" -lt "${#lines[@]}" ]; do
+    l=${lines[$seen]}; seen=$((seen + 1))
+    case "$l" in
+      *"Confirm passkey"*) show confirm "$(grep -oE '[0-9]{6}' <<<"$l" | head -n 1)"; say yes ;;
+      *"Accept pairing"*|*"Authorize service"*) say yes ;;
+      *"Enter PIN code"*) pin=$(printf '%06d' $((RANDOM * RANDOM % 1000000))); show type "$pin"; say "$pin" ;;
+      *"Passkey: "*) show type "$(grep -oE '[0-9]{6}' <<<"$l" | head -n 1)" ;;
+      *"Failed to pair"*|*"not available"*) echo "asahi-bluetooth-pair: $l" >&2; exit 1 ;;
+    esac
+  done
+  if bluetoothctl info "$mac" 2>/dev/null | grep -q 'Bonded: yes'; then bonded=yes; break; fi
+  sleep 0.4
+done
+[ "$bonded" = yes ] || { echo "asahi-bluetooth-pair: $mac not bonded after ${timeout_s}s" >&2; exit 1; }
+bluetoothctl trust "$mac" >/dev/null
+timeout 20s bluetoothctl connect "$mac" >/dev/null

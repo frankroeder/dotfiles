@@ -199,7 +199,7 @@ Item {
   property int brightness: -1  // percent; -1 = no controllable backlight
   function setBrightness(pct) {
     quickMonitorsRoot.brightness = QuickModels.clampBrightness(pct)
-    brightSet.restart()
+    if (!brightSet.running) brightSet.start()   // at most every 90 ms while dragging; the last value lands too
   }
   Process {
     id: brightProc
@@ -211,11 +211,36 @@ Item {
       }
     }
   }
-  // Debounced write so dragging the slider doesn't spawn a process per pixel.
+  // Throttled write so dragging the slider doesn't spawn a process per pixel (the panel follows the drag).
   Timer {
     id: brightSet
     interval: 90
     onTriggered: Quickshell.execDetached(["brightnessctl", "set", quickMonitorsRoot.brightness + "%"])
+  }
+
+  // ---- Auto-brightness: Aurora's aurora-display-light (ambient light → built-in level) ----
+  // Settings: ~/.config/aurora-display-lightrc (Enabled / Profile via asahi-display-auto; the service re-reads it).
+  // Status: its runtime file (lux, state: holding = a level someone set, kept until the light changes ~3×).
+  property var autoLight: ({})
+  property string autoMode: ""
+  readonly property bool autoLightShown: quickMonitorsRoot.autoLight.state !== undefined || quickMonitorsRoot.autoMode === "off"
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/aurora-display-light/status"
+    watchChanges: true; printErrors: false
+    onFileChanged: reload()
+    onLoaded: quickMonitorsRoot.autoLight = QuickModels.keyValues(text())
+    onLoadFailed: quickMonitorsRoot.autoLight = ({})
+  }
+  FileView {
+    path: Quickshell.env("HOME") + "/.config/aurora-display-lightrc"
+    watchChanges: true; printErrors: false
+    onFileChanged: reload()
+    onLoaded: quickMonitorsRoot.autoMode = QuickModels.autoLightMode(text())
+    onLoadFailed: quickMonitorsRoot.autoMode = "balanced"   // no file: the service's defaults (on, balanced)
+  }
+  function setAutoLight(mode) {
+    quickMonitorsRoot.autoMode = mode
+    Quickshell.execDetached([root.binDir + "/asahi-display-auto", "set", mode])
   }
 
   // ---- Scale presets for the focused monitor (omarchy.monitor) ----
@@ -893,6 +918,27 @@ Item {
               color: Style.m3onSurface; font.pixelSize: root.fontPx(10); font.family: root.uiSans; font.weight: Font.DemiBold
               font.features: Style.fontTabular
               Layout.preferredWidth: root.fontPx(30); horizontalAlignment: Text.AlignRight
+            }
+          }
+        }
+        // Auto-brightness (Aurora's light-sensor service) for the built-in panel: off or one of its three curves.
+        SettingRow {
+          label: "Auto"; hint: QuickModels.autoLightHint(quickMonitorsRoot.autoLight, quickMonitorsRoot.autoMode)
+          visible: quickMonitorsRoot.autoLightShown && quickMonitorsRoot.brightness >= 0 && !!dispCol.fm && dispCol.fm.name === "eDP-1"
+          RowLayout {
+            width: parent.width; spacing: 12
+            Menu.MenuSegmented {
+              fontScale: root.uiFontScale
+              segHeight: 24
+              labelPx: root.fontPx(9)
+              model: [{ label: "Off" }, { label: "Dimmer" }, { label: "Balanced" }, { label: "Brighter" }]
+              current: ["off", "dimmer", "balanced", "brighter"].indexOf(quickMonitorsRoot.autoMode)
+              onActivated: index => quickMonitorsRoot.setAutoLight(["off", "dimmer", "balanced", "brighter"][index])
+            }
+            Item { Layout.fillWidth: true }
+            Text {
+              text: QuickModels.autoLightState(quickMonitorsRoot.autoLight, quickMonitorsRoot.autoMode)
+              color: Style.m3onSurfaceVariant; font.pixelSize: root.fontPx(9); font.family: root.uiSans
             }
           }
         }

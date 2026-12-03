@@ -623,6 +623,36 @@ function brightnessName(percent) {
   return "Night owl"
 }
 
+// Auto-brightness (Aurora's aurora-display-light): its status file ("key=value" lines) and settings file
+// ([General] Enabled / Profile, inline "# …" comments allowed) in words for the Displays pane.
+function keyValues(text) {
+  var o = {}
+  String(text || "").split("\n").forEach(function(l) {
+    var i = l.indexOf("=")
+    if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).replace(/\s+#.*$/, "").trim()
+  })
+  return o
+}
+var AUTO_LIGHT_MODES = ["off", "dimmer", "balanced", "brighter"]
+function autoLightMode(rcText) {
+  var kv = keyValues(rcText)
+  if (kv.Enabled === "false") return "off"
+  var p = String(kv.Profile || "balanced").toLowerCase()
+  return AUTO_LIGHT_MODES.indexOf(p) > 0 ? p : "balanced"   // "custom": shown as Balanced, kept until a pick
+}
+function autoLightHint(st, mode) {
+  if (mode === "off") return "slider only"
+  var lux = Number(st && st.lux)
+  return isFinite(lux) && st.lux !== undefined ? Math.round(lux) + " lx room light" : ""
+}
+// Beside the curve picker: what the service does right now (its status `state`: holding = a level you set, kept until
+// the light changes ~3×; off = Enabled=false: no sensor reads, no writes; waiting = panel asleep / lid shut).
+function autoLightState(st, mode) {
+  if (mode === "off" || !st || !st.state || st.state === "off") return ""
+  return st.state === "holding" ? "Holding your level" : st.state === "waiting" ? "Waiting for the display"
+    : "Following the room"
+}
+
 // ---------- bluetooth (omarchy panels/bluetooth) ----------
 
 function cloneMap(map) {
@@ -1171,6 +1201,10 @@ if (typeof module !== "undefined") {
     wifiRowDetail: wifiRowDetail,
     wifiOrder: wifiOrder,
     parseSpeedLine: parseSpeedLine,
-    wifiListRows: wifiListRows
+    wifiListRows: wifiListRows,
+    keyValues: keyValues,
+    autoLightMode: autoLightMode,
+    autoLightHint: autoLightHint,
+    autoLightState: autoLightState
   }
 }

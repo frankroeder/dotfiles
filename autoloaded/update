@@ -42,6 +42,9 @@ snap_neovim_plug_update() {
   awk -F'"' '/^ +"[^"]+": \{/ && $2 != "plugins" { name = $2 } /"rev":/ { print name "\t" substr($4, 1, 7) }' \
     "${XDG_CONFIG_HOME:-$HOME/.config}/nvim/nvim-pack-lock.json"
   [ -x "$HOME/.fzf/bin/fzf" ] && print -r -- "fzf"$'\t'"${$("$HOME/.fzf/bin/fzf" --version)[(w)1]}"
+  # Mason: the version in each install receipt's purl (source.id "pkg:pypi/ruff@0.15.22").
+  local -a receipts=(${XDG_DATA_HOME:-$HOME/.local/share}/nvim/mason/packages/*/mason-receipt.json(N))
+  (( ${#receipts} )) && jq -r '"mason/" + (input_filename | split("/")[-2]) + "\t" + (.source.id | sub(".*@"; ""))' $receipts
 }
 snap_npm_update() {
   npm ls -g --depth=0 --parseable --long |
@@ -51,7 +54,11 @@ snap_gem_update() { gem list --local | awk '{ name = $1; $1 = ""; gsub(/^ \(|\)$
 snap_brew_update() { brew list --versions | awk '{ name = $1; $1 = ""; print name "\t" substr($0, 2) }' }
 snap_mas_update() { mas list | awk '{ v = $NF; gsub(/[()]/, "", v); $1 = ""; $NF = ""; gsub(/^ +| +$/, ""); print $0 "\t" v }' }
 snap_misc() {
+  [ $commands[uv] ] || return 0
   [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/uv/uv-receipt.json" ] && print -r -- "uv"$'\t'"${$(uv --version)[(w)2]}"
+  # Tools: "ty v0.0.104" (their executables follow as "- ty"). Pythons per minor: "cpython-3.13" 3.13.14 (newest wins).
+  uv tool list | awk '!/^-/ { print $1 "\t" substr($2, 2) }'
+  uv python list --only-installed --managed-python | awk '{ split($1, v, "-"); m = v[2]; sub(/\.[0-9]+$/, "", m); print v[1] "-" m "\t" v[2] }' | sort -u
 }
 snap_apt_update() { dpkg-query -W -f='${Package}\t${Version}\n' }
 snap_dnf_update() { rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\n' }
@@ -124,12 +131,12 @@ exec_routine() {
   r_secs[$routine]=$secs r_what[$routine]=$what r_up[$routine]=${(F)up} r_added[$routine]=${(F)added} r_gone[$routine]=${(F)gone}
 }
 
-# Changed items under a summary row: up to 6 one per line with versions, else one line of names.
+# Changed items under a summary row: up to 10 one per line with versions, else one line of names (all in the run's .tsv).
 upd_items() {  # color, sign, newline-joined "name<TAB>version[<TAB>new version]" items
   local color=$1 sign=$2 line name text n=1 pad="${GRAY}│${RESET}     "
   local -a items=(${(f)3}) f names
   (( ${#items} )) || return 0
-  if (( ${#items} <= 6 )); then
+  if (( ${#items} <= 10 )); then
     for line in $items; do
       f=("${(@ps:\t:)line}")
       printf -v name '%-26s' "$f[1]"
@@ -167,6 +174,21 @@ upd_summary() {
   for line in $notes; do
     print -r -- "${GRAY}│${RESET} ${YELLOW}${BOLD}${ICON_WARN} ${line}${RESET}"
   done
+  # Every change with its versions (the rows above fold long lists into names): one file per run, the 10 newest kept.
+  local log="${XDG_STATE_HOME:-$HOME/.local/state}/update/$(date +%F_%H%M).tsv"
+  local -a old
+  mkdir -p "${log:h}"
+  {
+    print -r -- "# update $(date '+%F %T') · routine<TAB>change<TAB>name<TAB>old<TAB>new"
+    for r in $routines; do
+      for line in ${(f)r_up[$r]}; do print -r -- "$r"$'\t'"↑"$'\t'"$line"; done
+      for line in ${(f)r_added[$r]}; do print -r -- "$r"$'\t'"+"$'\t'"$line"; done
+      for line in ${(f)r_gone[$r]}; do print -r -- "$r"$'\t'"−"$'\t'"$line"; done
+    done
+  } > "$log"
+  old=("${log:h}"/*.tsv(N.Om))
+  (( ${#old} > 10 )) && rm -f -- ${old[1,-11]}
+  if (( $(wc -l < "$log") > 1 )); then print -r -- "${GRAY}│${RESET} ${DIM}All changes with versions: ${log}${RESET}"; fi
   if (( ${#failed_routines} )); then
     for r in $failed_routines; do failed_labels+=("${ROUTINE_LABEL[$r]#* }"); done
     print -r -- "${GRAY}╰─${RESET} ${RED}${BOLD}${ICON_FAIL} ${#failed_routines} failed: ${(j:, :)failed_labels}${RESET}"
@@ -249,7 +271,12 @@ neovim_plug_update() {
     (cd $HOME/.fzf && git pull --quiet && ./install --bin)
   fi
   nvim --headless "+lua vim.pack.update(nil, { force = true })" "+qa"
-  nvim --headless foo "+MasonUpdate" "+qa";
+  # MasonUpdate only refreshes the registry: reinstall every package behind it (headless MasonInstall waits, exits 1 on a failure).
+  local mason="local o = {} for _, p in ipairs(require('mason-registry').get_installed_packages()) do"
+  mason+=" if p:get_installed_version() ~= p:get_latest_version() then o[#o + 1] = p.name end end"
+  mason+=" io.write(#o > 0 and ('Mason: updating ' .. table.concat(o, ', ') .. '\\n') or 'Mason: all packages current\\n')"
+  mason+=" if #o > 0 then vim.cmd('MasonInstall ' .. table.concat(o, ' ')) end"
+  nvim --headless foo "+MasonUpdate" "+lua $mason" "+qa";
   print  # headless nvim ends without a newline: keeps the routine footer off its last line
 }
 
@@ -324,6 +351,11 @@ misc() {
   # Standalone installer only (comp_python on non-dnf Linux); dnf / brew uv update with their package manager.
   if [ $commands[uv] ] && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/uv/uv-receipt.json" ]; then
     uv self update;
+  fi
+  # uv tools and uv-managed Pythons (latest patch of each minor) never move by themselves.
+  if [ $commands[uv] ]; then
+    uv tool upgrade --all;
+    uv python upgrade;
   fi
   # if [ $commands[sketchybar] ]; then
   #   bash $DOTFILES/scripts/sketchybar_app_font.sh;
