@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import "../../../"
 import "../../menu" as Menu
 import "../BarModel.js" as BarModel
@@ -17,6 +18,59 @@ PopupWindow {
   property int shown: root.temperature    // the slider's, ahead of the file while dragging
   onTemperatureChanged: if (!send.running) root.shown = root.temperature
   readonly property string binDir: Quickshell.env("HOME") + "/.dotfiles/asahi/bin"
+
+  // Schedule (asahi-nightlight schedule): "from to" in nightlight-schedule beside the state file, none = off.
+  property string schedule: ""
+  // The picker's times (minutes), ahead of the file while stepping; sent 600 ms after the last step.
+  property int fromMin: 21 * 60
+  property int toMin: 7 * 60
+  onScheduleChanged: {
+    const t = root.schedule.split(" ")
+    if (t.length === 2 && !sendSchedule.running) { root.fromMin = root.minutes(t[0]); root.toMin = root.minutes(t[1]) }
+  }
+  function minutes(hm) { const p = hm.split(":"); return Number(p[0]) * 60 + Number(p[1]) }
+  function hhmm(m) {
+    m = ((m % 1440) + 1440) % 1440
+    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0")
+  }
+  function stepTime(which, d) {
+    if (which === "from") root.fromMin = (root.fromMin + d + 1440) % 1440
+    else root.toMin = (root.toMin + d + 1440) % 1440
+    sendSchedule.restart()
+  }
+  Timer {
+    id: sendSchedule
+    interval: 600
+    onTriggered: Quickshell.execDetached([root.binDir + "/asahi-nightlight", "schedule", root.hhmm(root.fromMin), root.hhmm(root.toMin)])
+  }
+  // One time: ‹ 21:00 ›, 30 min a click, 15 min a wheel notch.
+  component TimeStep: RowLayout {
+    property string which
+    spacing: 0
+    Menu.MenuIconBtn { icon: "󰅁"; onClicked: root.stepTime(parent.which, -30) }
+    Text {
+      text: root.hhmm(parent.which === "from" ? root.fromMin : root.toMin)
+      color: Style.m3onSurface
+      font.family: Style.menuSans; font.pixelSize: Style.typeLead; font.weight: Font.DemiBold; font.features: Style.fontTabular
+      WheelHandler {
+        property real acc: 0
+        onWheel: ev => {
+          acc += ev.angleDelta.y
+          while (Math.abs(acc) >= 120) { root.stepTime(parent.parent.which, acc > 0 ? 15 : -15); acc -= acc > 0 ? 120 : -120 }
+        }
+      }
+    }
+    Menu.MenuIconBtn { icon: "󰅂"; onClicked: root.stepTime(parent.which, 30) }
+  }
+  FileView {
+    path: (Quickshell.env("ASAHI_NIGHTLIGHT_STATE") || Quickshell.env("HOME") + "/.local/state/asahi/nightlight.json")
+      .replace(/[^/]*$/, "nightlight-schedule")
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.schedule = text().trim()
+    onLoadFailed: root.schedule = ""
+  }
 
   function close() { if (root.barHost && root.barHost.openPanel === "night") root.barHost.openPanel = "" }
   function warmth(t) { return (6000 - t) / 5000 }
@@ -101,6 +155,34 @@ PopupWindow {
         Text { text: "Neutral"; color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption }
         Item { Layout.fillWidth: true }
         Text { text: "Warm"; color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption }
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        Text {
+          Layout.fillWidth: true
+          text: "Schedule"
+          color: Style.m3onSurface; font.family: Style.menuSans; font.pixelSize: Style.typeBody; font.weight: Font.Medium
+        }
+        Menu.MenuSwitch {
+          checked: root.schedule !== ""
+          onToggled: {
+            sendSchedule.stop()
+            if (root.schedule !== "") Quickshell.execDetached([root.binDir + "/asahi-nightlight", "schedule", "off"])
+            else sendSchedule.restart()
+          }
+        }
+      }
+      RowLayout {
+        visible: root.schedule !== "" || sendSchedule.running
+        Layout.fillWidth: true
+        spacing: 4
+        Text { text: "From"; color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption }
+        TimeStep { which: "from" }
+        Item { Layout.fillWidth: true }
+        Text { text: "To"; color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption }
+        TimeStep { which: "to" }
       }
 
       RowLayout {

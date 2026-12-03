@@ -66,10 +66,13 @@ Item {
   property bool fsOpen: true
   property bool homeOpen: true
   function listUsb() { if (!usbListProc.running) usbListProc.running = true }
-  function usbAction(args) {
+  // `secret`: an unlock passphrase, written to the script's stdin (argv is ps-visible).
+  function usbAction(args, secret) {
     if (usbActionProc.running) return
     quickStorageRoot.usbError = ""
     quickStorageRoot.usbBusy = args.join(" ")
+    usbActionProc.pending = secret || ""
+    usbActionProc.stdinEnabled = true
     usbActionProc.command = [root.binDir + "/asahi-usb-storage"].concat(args)
     usbActionProc.running = true
   }
@@ -82,7 +85,11 @@ Item {
     command: [root.binDir + "/asahi-usb-storage", "list"]
     stdout: StdioCollector {
       onStreamFinished: {
-        try { quickStorageRoot.usbDisks = JSON.parse(String(text || "").trim() || "[]") } catch (e) {}
+        // Only on change: a reassigned list rebuilds every row (and closed an open passphrase field after a wrong one).
+        try {
+          const disks = JSON.parse(String(text || "").trim() || "[]")
+          if (JSON.stringify(disks) !== JSON.stringify(quickStorageRoot.usbDisks)) quickStorageRoot.usbDisks = disks
+        } catch (e) {}
       }
     }
   }
@@ -95,6 +102,10 @@ Item {
   Timer { id: usbDebounce; interval: 600; onTriggered: quickStorageRoot.listUsb() }
   Process {
     id: usbActionProc
+    property string pending: ""
+    stdinEnabled: true
+    // Closing stdin ends udisksctl's --key-file read.
+    onStarted: { write(pending); pending = ""; stdinEnabled = false }
     stderr: StdioCollector { onStreamFinished: quickStorageRoot.usbError = String(text || "").trim() }
     onExited: { quickStorageRoot.usbBusy = ""; quickStorageRoot.listUsb() }
   }
@@ -318,14 +329,23 @@ Item {
                     onClicked: quickStorageRoot.usbAction(["eject", usbRowRoot.modelData.path])
                   }
                 }
-                // One line per partition: Mount, or mount point + usage + Unmount (click opens).
+                // One line per partition: Mount, or mount point + usage + Unmount (click opens). LUKS: Unlock opens a
+                // passphrase field in the row, unlocked ones mount at once and offer Lock.
                 Repeater {
                   model: usbRowRoot.modelData.partitions
                   delegate: Rectangle {
                     id: partRoot
                     required property var modelData
                     readonly property bool mounted: !!modelData.mount
-                    readonly property bool busy: quickStorageRoot.usbBusy === (mounted ? "unmount " : "mount ") + modelData.path
+                    readonly property bool locked: !!modelData.crypt && !modelData.clear
+                    property bool asking: false  // passphrase field open; stays open (cleared) after a wrong one
+                    readonly property string verb: locked ? "unlock" : mounted ? (modelData.crypt ? "lock" : "unmount") : "mount"
+                    readonly property bool busy: quickStorageRoot.usbBusy === verb + " " + modelData.path
+                    function submit() {
+                      if (!passInput.text) return
+                      quickStorageRoot.usbAction(["unlock", modelData.path], passInput.text)
+                      passInput.text = ""
+                    }
                     Layout.fillWidth: true
                     implicitHeight: partCol.implicitHeight + 12
                     radius: Style.menuRowRadius
@@ -350,22 +370,64 @@ Item {
                       RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
-                        Glyph { text: partRoot.mounted ? "󰉋" : "󰋊"; font.pixelSize: root.fontPx(11) }
+                        Glyph { text: partRoot.locked ? "󰌾" : partRoot.mounted ? "󰉋" : "󰋊"; font.pixelSize: root.fontPx(11) }
                         Text {
                           Layout.preferredWidth: root.fontPx(110)
                           // Node only for real partitions (a whole-disk filesystem repeats the disk line).
                           text: [partRoot.modelData.label,
                             partRoot.modelData.path !== usbRowRoot.modelData.path ? partRoot.modelData.path.replace("/dev/", "") : "",
-                            partRoot.modelData.fstype].filter(function(x) { return x }).join(" · ")
+                            partRoot.locked ? "Encrypted" : partRoot.modelData.fstype].filter(function(x) { return x }).join(" · ")
                           textFormat: Text.PlainText
                           color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
                           elide: Text.ElideRight
                         }
                         Secondary {
+                          visible: !(partRoot.asking && partRoot.locked)
                           Layout.fillWidth: true
                           text: partRoot.modelData.mount
                           textFormat: Text.PlainText
                           elide: Text.ElideLeft  // keep the mount point's own name
+                        }
+                        Rectangle {
+                          visible: partRoot.asking && partRoot.locked
+                          // Hidden (Esc, Cancel) or gone (unlocked: the row rebuilds): keys go back to the launcher.
+                          onVisibleChanged: if (!visible && passInput.activeFocus) root.focusLauncherInput()
+                          Layout.fillWidth: true
+                          Layout.preferredHeight: root.fieldHSm
+                          radius: Style.menuRadiusFull
+                          color: Style.m3containerHigh
+                          border.width: passInput.activeFocus ? Style.focusRingWidth : 0
+                          border.color: Style.focusRing
+                          TextInput {
+                            id: passInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 12; anchors.rightMargin: 12
+                            color: Style.m3onSurface
+                            font.family: root.uiSans
+                            font.pixelSize: root.fontPx(11)
+                            echoMode: TextInput.Password
+                            verticalAlignment: TextInput.AlignVCenter
+                            Component.onDestruction: if (activeFocus) root.focusLauncherInput()
+                            Text {
+                              visible: !passInput.text
+                              anchors.verticalCenter: parent.verticalCenter
+                              text: "Passphrase"
+                              color: Style.m3onSurfaceVariant; font: passInput.font
+                            }
+                            // Keys stay in the field (as the Wi-Fi passphrase): Tab / arrows / Return would reach the launcher.
+                            Keys.onPressed: event => {
+                              if (event.key === Qt.Key_Escape) partRoot.asking = false
+                              else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) partRoot.submit()
+                              else if (!(event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Tab
+                                         || event.key === Qt.Key_Backtab)) return
+                              event.accepted = true
+                            }
+                          }
+                        }
+                        Pill {
+                          visible: partRoot.asking && partRoot.locked
+                          label: "Cancel"; bg: "transparent"; fg: Style.m3onSurfaceVariant
+                          onClicked: partRoot.asking = false
                         }
                         Cell {
                           visible: partRoot.mounted
@@ -378,11 +440,16 @@ Item {
                           text: root.prettyBytes(partRoot.modelData.avail) + " free"
                         }
                         Pill {
-                          icon: partRoot.mounted ? "󰅖" : "󰋊"
-                          label: partRoot.mounted ? (partRoot.busy ? "Unmounting…" : "Unmount") : (partRoot.busy ? "Mounting…" : "Mount")
+                          icon: ({ unlock: "󰿆", lock: "󰌾", unmount: "󰅖", mount: "󰋊" })[partRoot.verb]
+                          label: ({ unlock: ["Unlock", "Unlocking…"], lock: ["Lock", "Locking…"], unmount: ["Unmount", "Unmounting…"],
+                            mount: ["Mount", "Mounting…"] })[partRoot.verb][partRoot.busy ? 1 : 0]
                           bg: partRoot.mounted ? Style.m3containerHigh : Style.m3primaryContainer
                           fg: partRoot.mounted ? Style.m3onSurface : Style.m3primary
-                          onClicked: quickStorageRoot.usbAction([partRoot.mounted ? "unmount" : "mount", partRoot.modelData.path])
+                          onClicked: {
+                            if (partRoot.locked && !partRoot.asking) { partRoot.asking = true; passInput.forceActiveFocus() }
+                            else if (partRoot.locked) partRoot.submit()
+                            else quickStorageRoot.usbAction([partRoot.verb, partRoot.modelData.path])
+                          }
                         }
                       }
                       Menu.MenuMeter {

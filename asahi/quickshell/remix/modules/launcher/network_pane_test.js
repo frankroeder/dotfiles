@@ -133,6 +133,31 @@ check(
   /pct >= 70 \? "Excellent" : pct >= 50 \? "Good" : pct >= 30 \? "Fair" : "Weak"/.test(qml),
   "card quality: Excellent ≥ 70, Good ≥ 50, Fair ≥ 30, Weak below"
 );
+console.log("\n== wifiOrder (held order between scans) ==");
+const net = (ssid, signal, extra) => Object.assign({ ssid: ssid, signal: signal, active: false, known: false }, extra || {});
+const scan1 = M.wifiOrder([net("A", 62), net("B", 58), net("Home", 80, { active: true, known: true }), net("C", 55)], []);
+check(scan1.map(n => n.ssid).join() === "Home,A,B,C", "first scan: connected, then by signal");
+const scan2 = M.wifiOrder([net("C", 64), net("New", 71), net("A", 57), net("B", 59), net("Home", 78, { active: true, known: true })], scan1);
+check(scan2.map(n => n.ssid).join() === "Home,A,B,C,New", "next scan: shown rows hold their order, new rows follow");
+const scan3 = M.wifiOrder([net("B", 59, { known: true }), net("A", 57), net("C", 64)], scan2);
+check(scan3.map(n => n.ssid).join() === "B,A,C", "a newly known network still moves up");
+check(qml.indexOf("QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks)") !== -1, "the scan parser keeps the held order");
+console.log("\n== wifiListRows (known networks folded) ==");
+{
+  const nets = [{ ssid: "Home", active: true, known: true }, { ssid: "eduroam", known: true }, { ssid: "Café" }];
+  const saved = [{ ssid: "WIFI@DB", saved: true, known: true }];
+  const ids = (rows) => rows.map(r => r.header ? "[" + r.count + (r.open ? " open]" : "]") : r.ssid).join(",");
+  check(ids(M.wifiListRows(nets, saved, false)) === "Home,[2],Café", "folded: connected, the fold row, never-joined");
+  check(ids(M.wifiListRows(nets, saved, true)) === "Home,[2 open],eduroam,WIFI@DB,Café", "open: known in range, then saved");
+  check(ids(M.wifiListRows([{ ssid: "Café" }], [], false)) === "Café", "no known profiles: no fold row");
+}
+console.log("\n== parseSpeedLine (speed-test dials) ==");
+const sp = (line) => JSON.stringify(M.parseSpeedLine(line));
+check(sp("Measuring latency…") === '{"down":null,"up":null,"ping":null}', "nothing measured yet");
+check(sp("14 ms · measuring download…") === '{"down":null,"up":null,"ping":14}', "ping first");
+check(sp("↓ 245 Mbit/s · 14 ms · measuring upload…") === '{"down":245,"up":null,"ping":14}', "download landed");
+check(sp("↓ 245 Mbit/s  ↑ 38 Mbit/s  14 ms") === '{"down":245,"up":38,"ping":14}', "final line");
+check(qml.indexOf("speedProc.running || quickNetworkRoot.speedNums.up !== null") !== -1, "dials while running or after a full result");
 const tooltip = fs.readFileSync(path.join(__dirname, "../../../../bin/asahi-network"), "utf8");
 check(tooltip.indexOf("dBm:") !== -1 && tooltip.indexOf("^-?[0-9]{1,3}$") !== -1, "tooltip dBm is a short signed integer");
 check(tooltip.indexOf("Channel:") !== -1 && tooltip.indexOf('"$channel" != 0') !== -1, "tooltip channel, 0 omitted");

@@ -23,8 +23,10 @@ Item {
   // jumped the scrolled list back to the top whenever a network appeared. Saved profiles the scan misses follow.
   ScriptModel {
     id: wifiNetworksModel; objectProp: "ssid"
-    values: (quickNetworkRoot.wifiNetworks || []).concat(quickNetworkRoot.wifiEnabled ? quickNetworkRoot.savedRows : [])
+    values: QuickModels.wifiListRows(quickNetworkRoot.wifiNetworks || [], quickNetworkRoot.wifiEnabled ? quickNetworkRoot.savedRows : [],
+      quickNetworkRoot.knownOpen)
   }
+  property bool knownOpen: false   // the "Known networks" fold, closed on every open of the pane
   property bool wifiEnabled: true
   property string currentWifiSsid: ""
   property bool wifiScanned: false
@@ -195,9 +197,18 @@ Item {
   }
   // asahi-speedtest: ~15 s of curl against speed.cloudflare.com; `--live` prints each phase as it lands.
   property string speedResult: ""
+  // Dials (idea: omarchy quattro SpeedTestOverlay): numbers parsed from the --live lines, one full scale for both that
+  // steps up once a reading passes ~92 % of it, and a short sweep to full and back as a test starts.
+  readonly property var speedNums: QuickModels.parseSpeedLine(quickNetworkRoot.speedResult)
+  readonly property real speedScale: [100, 250, 500, 1000, 2500]
+    .find(s => Math.max(quickNetworkRoot.speedNums.down || 0, quickNetworkRoot.speedNums.up || 0) <= s * 0.92) || 5000
+  property bool speedIgnite: false
+  Timer { id: igniteTimer; interval: 450; onTriggered: quickNetworkRoot.speedIgnite = false }
   function runSpeedtest() {
     if (speedProc.running) return
     quickNetworkRoot.speedResult = "Measuring latency…"
+    quickNetworkRoot.speedIgnite = !Style.reduceMotion
+    igniteTimer.restart()
     speedProc.running = true
   }
   Process {
@@ -534,19 +545,12 @@ Item {
       if (out.length === 1 && out[0].active && (quickNetworkRoot.wifiNetworks || []).length > 1) {
         next = [out[0]].concat((quickNetworkRoot.wifiNetworks || []).filter(n => n.ssid !== out[0].ssid))
       }
-      // omarchy ordering: connected, then known, then by signal.
-      next.sort(function(a, b) {
-        if (a.active !== b.active) return a.active ? -1 : 1
-        if (a.known !== b.known) return a.known ? -1 : 1
-        return b.signal - a.signal
-      })
-      next = next.slice(0, 20)
+      // Connected, known, then held order: rows on screen keep their place between scans.
+      next = QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks).slice(0, 20)
       for (let i = 0; i < next.length; i++) {
         const curKnown = next[i].active || next[i].known
         const prevKnown = i > 0 ? (next[i - 1].active || next[i - 1].known) : null
-        next[i].section = ""
-        if (i === 0 && curKnown) next[i].section = "Known networks"
-        else if (!curKnown && (i === 0 || prevKnown)) next[i].section = "Other networks"
+        next[i].section = !curKnown && (i === 0 || prevKnown) ? "Other networks" : ""
       }
       // Only reassign when contents actually changed — a fresh array per
       // 6s poll rebuilt every Repeater row and made the list twitch.
@@ -1462,13 +1466,36 @@ Item {
             // Gutter so the scrollbar never sits on the connect buttons.
             width: netList.width - (netScroll.overflow ? netScroll.implicitWidth + 4 : 0)
             spacing: 2
+            // The fold: caption, count and a chevron; a click opens / closes the known networks below it.
+            Item {
+              visible: !!netDelegate.modelData.header
+              width: parent.width; height: knownCap.implicitHeight
+              Menu.MenuCaption {
+                id: knownCap
+                text: "Known networks · " + (netDelegate.modelData.count || 0)
+                font.pixelSize: quickNetworkRoot.root.fontPx(8)
+                leftPadding: 10; topPadding: 8; bottomPadding: 4
+              }
+              Text {
+                anchors.left: knownCap.right; anchors.leftMargin: 4; anchors.verticalCenter: knownCap.verticalCenter
+                anchors.verticalCenterOffset: 2
+                text: "󰅂"; rotation: netDelegate.modelData.open ? 90 : 0
+                color: Style.m3onSurfaceVariant; font.family: root.uiFont; font.pixelSize: root.fontPx(10)
+                Behavior on rotation { enabled: !Style.reduceMotion; NumberAnimation { duration: 150 } }
+              }
+              MouseArea {
+                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                onClicked: quickNetworkRoot.knownOpen = !quickNetworkRoot.knownOpen
+              }
+            }
             Menu.MenuCaption {
-              visible: !!netDelegate.modelData.section
+              visible: !netDelegate.modelData.header && !!netDelegate.modelData.section
               text: netDelegate.modelData.section || ""
               font.pixelSize: quickNetworkRoot.root.fontPx(8)
               leftPadding: 10; topPadding: 8; bottomPadding: 4
             }
             Rectangle {
+              visible: !netDelegate.modelData.header
               width: parent.width
               height: root.listRowH
               radius: Style.menuRowRadius
@@ -1577,8 +1604,51 @@ Item {
         onClicked: quickNetworkRoot.runSpeedtest()
       }
     }
+    // Speed test: Down / Up dials + ping in place of the result line while a test runs and after it; a failure stays text.
+    // The number beside a dial counts with its arc; "…" = that phase still runs (the ignition sweep is the arc only).
+    component SpeedNum: Text {
+      color: Style.m3onSurface
+      font.family: quickNetworkRoot.root.uiSans
+      font.pixelSize: quickNetworkRoot.root.fontPx(13)
+      font.weight: Font.DemiBold
+      font.features: Style.fontTabular
+    }
+    RowLayout {
+      id: speedDials
+      visible: speedProc.running || quickNetworkRoot.speedNums.up !== null
+      Layout.alignment: Qt.AlignHCenter
+      spacing: 24
+      Repeater {
+        model: [{ key: "down", glyph: "↓", name: "Download" }, { key: "up", glyph: "↑", name: "Upload" }]
+        RowLayout {
+          id: speedCell
+          required property var modelData
+          readonly property var mbps: quickNetworkRoot.speedNums[modelData.key]
+          spacing: 8
+          Menu.MenuHudDial {
+            id: speedDial
+            Layout.preferredWidth: root.fontPx(40)
+            Layout.preferredHeight: root.fontPx(40)
+            value: quickNetworkRoot.speedIgnite ? quickNetworkRoot.speedScale : (speedCell.mbps || 0)
+            maxValue: quickNetworkRoot.speedScale
+            readout: speedCell.modelData.glyph
+            fontFamily: root.uiFont
+            labelFamily: root.uiSans
+          }
+          Column {
+            Layout.preferredWidth: root.fontPx(84)  // fixed: the centred row must not shift as numbers land
+            SpeedNum { text: (speedCell.mbps === null ? "…" : Math.round(speedDial.shown)) + " Mbit/s" }
+            Secondary { text: speedCell.mbps === null && speedProc.running ? "Measuring…" : speedCell.modelData.name }
+          }
+        }
+      }
+      Column {
+        SpeedNum { text: (quickNetworkRoot.speedNums.ping === null ? "…" : quickNetworkRoot.speedNums.ping) + " ms" }
+        Secondary { text: "Ping" }
+      }
+    }
     Secondary {
-      visible: !!quickNetworkRoot.speedResult
+      visible: !!quickNetworkRoot.speedResult && !speedDials.visible
       Layout.fillWidth: true
       text: quickNetworkRoot.speedResult
       horizontalAlignment: Text.AlignHCenter

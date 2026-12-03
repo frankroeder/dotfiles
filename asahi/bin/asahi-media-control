@@ -100,7 +100,11 @@ case "$target" in
     show_osd mic
     ;;
   playerctl)
-    exec playerctl "$action"
+    playerctl "$action"
+    # The now-playing card (cover + title) once the player reports the new track; off with its Actions switch.
+    case "$action" in
+      next | previous | play-pause) qs -c remix ipc call nowplaying key "$action" >/dev/null 2>&1 || true ;;
+    esac
     ;;
   brightness)
     exec {lock_fd}>"$(runtime_dir)/asahi-brightness.lock"

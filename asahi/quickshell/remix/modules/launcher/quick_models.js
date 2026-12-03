@@ -1018,6 +1018,38 @@ function wifiRowDetail(net, connecting) {
   return parts.join(" · ")
 }
 
+// Wi-Fi list order (omarchy quattro "held order"): connected, then known, then the rows already shown keep their order;
+// new rows follow them by signal. A plain signal sort swapped rows on every ~6 s scan while the pointer aimed at one.
+function wifiOrder(rows, prev) {
+  var at = Object.create(null)
+  for (var i = 0; prev && i < prev.length; i++) at[prev[i].ssid] = i
+  function held(n) { return n.ssid in at ? at[n.ssid] : Infinity }
+  return rows.slice().sort(function(a, b) {
+    if (a.active !== b.active) return a.active ? -1 : 1
+    if (a.known !== b.known) return a.known ? -1 : 1
+    return (held(a) - held(b)) || (b.signal - a.signal)
+  })
+}
+
+// List rows: the connected network, one "Known networks" row standing for every other known / saved profile (folded
+// by default: the list does not show where you have been; `open` unfolds it), then the networks nearby never joined.
+function wifiListRows(nets, saved, open) {
+  var active = [], known = [], other = []
+  for (var i = 0; i < nets.length; i++) (nets[i].active ? active : nets[i].known ? known : other).push(nets[i])
+  known = known.concat(saved)
+  // The fold row carries a scan row's fields (the hidden row template still binds them).
+  var head = known.length ? [{ ssid: "\u0001known", header: true, count: known.length, open: !!open, signal: 0, known: false, sec: "" }] : []
+  return active.concat(head, open ? known : [], other)
+}
+
+// asahi-speedtest --live lines → numbers for the dials (null = not measured yet): "12 ms · measuring download…",
+// "↓ 245 Mbit/s · 12 ms · measuring upload…", "↓ 245 Mbit/s  ↑ 38 Mbit/s  12 ms".
+function parseSpeedLine(line) {
+  var s = String(line || "")
+  function num(re) { var m = s.match(re); return m ? Number(m[1]) : null }
+  return { down: num(/↓ (\d+) Mbit/), up: num(/↑ (\d+) Mbit/), ping: num(/(\d+) ms/) }
+}
+
 // Open and Enhanced Open have no password (asking for one on OWE looped on "wrong password").
 // Everything else (WEP, WPA*, 802.1X) asks.
 function wifiNeedsPassword(sec) {
@@ -1136,6 +1168,9 @@ if (typeof module !== "undefined") {
     wifiPlaceKind: wifiPlaceKind,
     wifiPlaceWord: wifiPlaceWord,
     wifiPlaceNote: wifiPlaceNote,
-    wifiRowDetail: wifiRowDetail
+    wifiRowDetail: wifiRowDetail,
+    wifiOrder: wifiOrder,
+    parseSpeedLine: parseSpeedLine,
+    wifiListRows: wifiListRows
   }
 }

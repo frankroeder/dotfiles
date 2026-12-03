@@ -3,6 +3,8 @@
 # off = identity. warmer / cooler [n] step it by n × 250 K while on (the bar chip's wheel, one run per gesture; ideas:
 # dhrruvsharma, serpantinum). set <K> (the bar popup's slider): that temperature, on, 1000–6000 K. One run at a time (flock): two at once read the same state and set their own
 # temperature in turns — the screen flickered and each run's check saw the other's value ("Night light failed").
+# schedule HH:MM HH:MM | schedule off: on in the evening, off in the morning (a user timer firing `auto` at both times;
+# missed while asleep or off = fires on resume / at the next start); auto = the state the clock asks for.
 
 set -euo pipefail
 
@@ -10,6 +12,8 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 STATE_DIR="${ASAHI_STATE_DIR:-$HOME/.local/state/asahi}"
 STATE_FILE="${ASAHI_NIGHTLIGHT_STATE:-$STATE_DIR/nightlight.json}"
 CONF="${ASAHI_NIGHTLIGHT_CONF:-$HOME/.config/hypr/hyprsunset.conf}"
+SCHEDULE="$STATE_DIR/nightlight-schedule"   # "21:00 07:00"
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 TRIES="${ASAHI_NIGHTLIGHT_TRIES:-10}"
 SETTLE="${ASAHI_NIGHTLIGHT_SETTLE:-0.2}"
 
@@ -103,7 +107,41 @@ set_temperature() {
   write_state true "$temp"
 }
 
+# The schedule's timer: one unit pair, both times in one OnCalendar list, Persistent for a start after the time.
+write_schedule() {
+  mkdir -p "$UNITS"
+  printf '[Unit]\nDescription=Night light on schedule\n[Service]\nType=oneshot\nExecStart=%s auto\n' "$HERE/asahi-nightlight" \
+    >"$UNITS/asahi-nightlight.service"
+  printf '[Unit]\nDescription=Night light on schedule\n[Timer]\nOnCalendar=*-*-* %s:00\nOnCalendar=*-*-* %s:00\nPersistent=true\n[Install]\nWantedBy=timers.target\n' \
+    "$1" "$2" >"$UNITS/asahi-nightlight.timer"
+  systemctl --user daemon-reload
+  systemctl --user enable --now asahi-nightlight.timer >/dev/null 2>&1
+}
+
+# Inside the evening window (it may wrap midnight)?
+in_window() {
+  local now from to
+  read -r from to <"$SCHEDULE"
+  now=${ASAHI_NIGHTLIGHT_NOW:-$(date +%H:%M)}   # env: tests
+  if [[ $from < $to ]]; then [[ ! $now < $from && $now < $to ]]; else [[ ! $now < $from || $now < $to ]]; fi
+}
+
 case "${1:-toggle}" in
+  schedule)
+    if [ "${2:-}" = off ]; then
+      rm -f "$SCHEDULE"
+      systemctl --user disable --now asahi-nightlight.timer >/dev/null 2>&1 || true
+      exit 0
+    fi
+    [[ ${2:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ && ${3:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "usage: $0 schedule HH:MM HH:MM | off" >&2; exit 2; }
+    printf '%s %s\n' "$2" "$3" >"$SCHEDULE"
+    write_schedule "$2" "$3"
+    ;&
+  auto)
+    [[ -f $SCHEDULE ]] || exit 0
+    hyprctl version >/dev/null 2>&1 || exit 0   # no live session (timer after logout): the login's autostart runs auto
+    if in_window; then [[ $(read_on) == "true" ]] || set_temperature "$(read_temp)"; else [[ $(read_on) != "true" ]] || set_identity; fi
+    ;;
   toggle)
     if [[ $(read_on) == "true" ]]; then
       set_identity
@@ -131,7 +169,7 @@ case "${1:-toggle}" in
     set_temperature "$t"
     ;;
   *)
-    echo "usage: $0 [toggle|warmer [n]|cooler [n]|set <K>]" >&2
+    echo "usage: $0 [toggle|warmer [n]|cooler [n]|set <K>|schedule HH:MM HH:MM|schedule off|auto]" >&2
     exit 2
     ;;
 esac

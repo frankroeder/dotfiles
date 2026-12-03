@@ -214,7 +214,8 @@ Scope {
     { key: "clipboard", aliases: ["clip", "cliphist", "paste"], icon: "󰅌", name: "Clipboard", comment: "cliphist history — copy, delete, wipe", mode: "clipboard" },
     { key: "servers", aliases: ["ports", "listening", "services", "systemd"], icon: "󰒍", name: "Servers", comment: "Listening ports and services: start, stop, restart", mode: "servers" },
     { key: "packages", aliases: ["pkg", "dnf", "pkgman"], icon: "󰏖", name: "Packages", comment: "Search and manage dnf packages", ipc: "pkgman" },
-    { key: "screensaver", aliases: ["saver"], icon: "󱄄", name: "Screensaver", comment: "Shader idle display", command: [root.binDir + "/asahi-screensaver", "toggle"] },
+    { key: "screensaver", aliases: ["saver"], icon: "󱄄", name: "Screensaver", comment: "Scenes, rotation and preview", mode: "screensaver" },
+    { key: "saver-start", aliases: ["saver now", "start screensaver"], icon: "󱄄", name: "Start screensaver", comment: "Shader idle display now", command: [root.binDir + "/asahi-screensaver", "toggle"] },
     { key: "recorder", aliases: ["rec-panel", "screen recorder", "recordings"], icon: "󰑋", name: "Recorder", comment: "Screen recorder panel: start, stop, recent recordings", ipc: "recording" },
     { key: "record", aliases: ["rec", "wf-recorder"], icon: "󰑋", name: "Record display", comment: "Toggle focused-display recording (wf-recorder)", command: [root.binDir + "/asahi-cmd-record", "fullscreen"] },
     { key: "record-webcam", aliases: ["recam", "webcam", "facecam"], icon: "󰄀", name: "Record with webcam", comment: "Display recording plus a pinned face-cam overlay", command: [root.binDir + "/asahi-cmd-record", "webcam"] },
@@ -223,7 +224,7 @@ Scope {
     { key: "qr", aliases: ["qrcode", "zbar"], icon: "󰐲", name: "Scan QR", comment: "Copy a QR code from a screen region", command: [root.binDir + "/asahi-cmd-qr"] },
     { key: "nightlight", aliases: ["night", "warm", "hyprsunset"], icon: "󰖔", name: "Night light toggle", comment: "hyprsunset.conf (identity / temperature)", command: [root.binDir + "/asahi-nightlight", "toggle"] },
     { key: "app-actions", aliases: ["desktop actions", "private window", "new window"], icon: "󰀻", name: "App actions in search", comment: "Rows like New Private Window · Firefox when you type (on / off, kept)", toggle: "appActions" },
-    { key: "now-playing", aliases: ["track card", "song card", "media card"], icon: "󰝚", name: "Now-playing card", comment: "A short card on each track change (on / off, kept)", toggle: "nowPlaying" },
+    { key: "now-playing", aliases: ["track card", "song card", "media card"], icon: "󰝚", name: "Now-playing card", comment: "A short card on a track change and on the media keys (on / off, kept)", toggle: "nowPlaying" },
     { key: "pop", aliases: ["float", "pin"], icon: "󰖲", name: "Pop window", comment: "Super+O · float, center and pin the focused window (again to retile)", command: [root.binDir + "/asahi-window-pop"] },
     { key: "scale", aliases: ["zoom", "hidpi"], icon: "󰍹", name: "Display scale", comment: "Super+Ctrl+plus/minus · cycle the focused display through legal scales", command: [root.binDir + "/asahi-monitor-scale", "cycle"] },
     { key: "reload", aliases: ["qs"], icon: "󰑐", name: "Reload Quickshell", comment: "Restart QS", command: [root.binDir + "/asahi-restart-quickshell"] },
@@ -266,7 +267,7 @@ Scope {
     wallpaper: true,
     packages: true,
     recorder: true,
-    screensaver: true,
+    "saver-start": true,
     record: true,
     "record-webcam": true,
     "record-camera": true,
@@ -1081,6 +1082,7 @@ Scope {
   Component { id: quickBackupComp; Panes.BackupPane { root: launcherSelf } }
   Component { id: quickClipboardComp; Panes.ClipboardPane { root: launcherSelf } }
   Component { id: quickServersComp; Panes.ServersPane { root: launcherSelf } }
+  Component { id: quickSaverComp; Panes.ScreensaverPane { root: launcherSelf } }
 
   Component { id: quickDefaultComp; Item {
     anchors.fill: parent
@@ -1102,6 +1104,7 @@ Scope {
       case "backup": return quickBackupComp
       case "clipboard": return quickClipboardComp
       case "servers": return quickServersComp
+      case "screensaver": return quickSaverComp
       default: return quickDefaultComp
     }
   }
@@ -3399,13 +3402,34 @@ Scope {
               // Behind the caret: the hint is the empty-field ghost text, including while focused.
               z: -1
               anchors.fill: parent
-              text: root.argArmed
-                ? (root.argPlaceholder || "argument…")
-                : (root.fileMode ? "Search files" : "Search  ·  ctrl+hjkl  ·  tab argument  ·  !  >  #  ~  ,  :  ?  ;  @  =  dict")
+              text: root.argArmed ? (root.argPlaceholder || "argument…") : (root.fileMode ? "Search files" : "Search")
               color: Style.m3onSurfaceVariant
               font: parent.font
               visible: !parent.text
               verticalAlignment: Text.AlignVCenter
+            }
+            // The prefixes the home rows do not show (they carry , > : ? ; @ # as keycaps), as keycaps too, quiet,
+            // right-aligned; gone with the first key.
+            Row {
+              z: -1
+              anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+              spacing: Math.round(10 * root.uiFontScale)
+              visible: !parent.text && !root.argArmed && !root.fileMode
+              opacity: 0.8
+              Repeater {
+                model: [["=", "calc"], ["!", "web"], ["~", "projects"], ["dict", "translate"], ["tab", "argument"]]
+                delegate: Row {
+                  required property var modelData
+                  spacing: Math.round(4 * root.uiFontScale)
+                  Menu.MenuKeycap { key: modelData[0]; fontScale: root.uiFontScale }
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData[1]
+                    color: Style.m3onSurfaceVariant
+                    font.family: root.uiSans; font.pixelSize: root.fontPx(9)
+                  }
+                }
+              }
             }
 
             onTextChanged: {

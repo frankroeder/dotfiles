@@ -38,6 +38,8 @@ hl.on("hyprland.start", function()
   -- Identity profile in hyprsunset.conf: no tint until the Actions toggle. The last session's state would
   -- show the bar chip lit without a tint.
   hl.exec_cmd "rm -f ~/.local/state/asahi/nightlight.json; hyprsunset"
+  -- A night-light schedule (asahi-nightlight schedule) tints at login inside its evening window.
+  hl.exec_cmd("sleep 1; " .. dotfilesDir .. "/asahi/bin/asahi-nightlight auto")
   hl.exec_cmd(dotfilesDir .. "/asahi/bin/asahi-hdmi sync")
   -- Restore wallpaper-adaptive theme (Quickshell / Ghostty / borders / browsers / gsettings).
   hl.exec_cmd(dotfilesDir .. "/asahi/bin/asahi-autotheme")

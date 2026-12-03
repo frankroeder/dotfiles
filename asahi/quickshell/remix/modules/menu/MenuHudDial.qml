@@ -23,8 +23,12 @@ Item {
   readonly property real start: -225
   readonly property real sweep: 270
   readonly property real gapDeg: (stroke * 1.6 / Math.max(1, arcR)) * 180 / Math.PI
+  // Full scale (100 = percent); the speed test's dials use Mbit/s on a shared scale.
+  property real maxValue: 100
   property real shown: 0
-  readonly property real frac: Math.max(0.003, Math.min(1, shown / 100))
+  readonly property real frac: Math.max(0.003, Math.min(1, shown / maxValue))
+  // Centre text; a caller can swap it (the speed dials show "…" while a phase runs).
+  property string readout: Math.round(shown) + suffix
 
   // Values landing in the first 0.4 s (read just after the pane is built: disk from the fastfetch cache, the first
   // battery / memory sample) snap: they swept from 0 / 100 on every Dashboard build. Later changes and the open sweep glide.
@@ -110,7 +114,7 @@ Item {
       }
       Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        text: Math.round(dial.shown) + dial.suffix
+        text: dial.readout
         font.features: Style.fontTabular
         color: dial.accent
         font.family: dial.labelFamily

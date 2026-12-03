@@ -2,9 +2,11 @@
 # External disks (USB / hotplug) for the launcher Storage pane. Everything goes through udisks (no root).
 #
 #   asahi-usb-storage list           JSON array, one entry per external disk
-#   asahi-usb-storage mount <part>     mount a partition
+#   asahi-usb-storage mount <part>     mount a partition (a LUKS one: its unlocked filesystem)
 #   asahi-usb-storage unmount <part>   unmount it (the disk stays powered)
-#   asahi-usb-storage eject <disk>     unmount every partition, then power the disk off
+#   asahi-usb-storage unlock <part>    unlock a LUKS partition with the passphrase on stdin (never argv), mount it
+#   asahi-usb-storage lock <part>      unmount a LUKS partition's filesystem, lock it again
+#   asahi-usb-storage eject <disk>     unmount every partition, lock LUKS ones, then power the disk off
 #
 # Adapted from https://github.com/HakataMike/omarchy-usb-storage
 
@@ -35,15 +37,42 @@ list() {
           speed: ($speeds[$d.name] // 0),
           partitions: [ ($d.children // [$d])[]
             | select(.fstype != null)
+            # LUKS: facts of its unlocked filesystem (the dm-crypt child); clear = "" while locked.
+            | (if .fstype == "crypto_LUKS" then ((.children // [])[0] // {}) else . end) as $fs
             | {
-                path, fstype,
-                label: (.label // ""),
-                mount: ((.mountpoints // []) | map(select(. != null)) | first // ""),
-                size: (.fssize // .size),
-                used: (.fsused // 0),
-                avail: (.fsavail // 0)
+                path,
+                fstype: ($fs.fstype // .fstype),
+                crypt: (.fstype == "crypto_LUKS"),
+                clear: (if .fstype == "crypto_LUKS" then ($fs.path // "") else "" end),
+                label: ($fs.label // .label // ""),
+                mount: (($fs.mountpoints // []) | map(select(. != null)) | first // ""),
+                size: ($fs.fssize // $fs.size // .size),
+                used: ($fs.fsused // 0),
+                avail: ($fs.fsavail // 0)
               } ]
         } ]' <<<"$disks"
+}
+
+# The unlocked filesystem of a LUKS partition (its dm-crypt child); empty while locked.
+cleartext() { lsblk -lnpo PATH,TYPE "$1" | awk '$2 == "crypt" { print $1 }'; }
+
+unlock() {
+  local err
+  # --key-file takes the stream as is: the pane writes the passphrase without a newline, then closes stdin.
+  if ! err=$(udisksctl unlock --no-user-interaction -b "$1" --key-file /dev/stdin 2>&1 >/dev/null); then
+    [[ $err == *"Incorrect passphrase"* ]] && err="Wrong passphrase"
+    echo "$err" >&2
+    return 1
+  fi
+  udisksctl mount --no-user-interaction -b "$(cleartext "$1")"
+}
+
+lock() {
+  local clear
+  clear=$(cleartext "$1")
+  [[ -n $clear ]] || return 0
+  if [[ -n $(lsblk -no MOUNTPOINT "$clear") ]]; then udisksctl unmount --no-user-interaction -b "$clear" >/dev/null; fi
+  udisksctl lock --no-user-interaction -b "$1" >/dev/null
 }
 
 eject() {
@@ -51,16 +80,20 @@ eject() {
   while read -r part mounted; do
     if [[ -n $mounted ]]; then udisksctl unmount --no-user-interaction -b "$part" >/dev/null; fi
   done < <(lsblk -lnpo PATH,MOUNTPOINT "$disk")
+  # power-off refuses a drive with an open LUKS mapping.
+  for part in $(lsblk -lnpo PATH,FSTYPE "$disk" | awk '$2 == "crypto_LUKS" { print $1 }'); do lock "$part"; done
   udisksctl power-off --no-user-interaction -b "$disk"
 }
 
 case "${1:-}" in
   list) list ;;
-  mount) udisksctl mount --no-user-interaction -b "$2" ;;
+  mount) clear=$(cleartext "$2"); udisksctl mount --no-user-interaction -b "${clear:-$2}" ;;
   unmount) udisksctl unmount --no-user-interaction -b "$2" ;;
+  unlock) unlock "$2" ;;
+  lock) lock "$2" ;;
   eject) eject "$2" ;;
   *)
-    echo "usage: ${0##*/} list | mount <part> | unmount <part> | eject <disk>" >&2
+    echo "usage: ${0##*/} list | mount <part> | unmount <part> | unlock <part> | lock <part> | eject <disk>" >&2
     exit 2
     ;;
 esac

@@ -35,7 +35,7 @@ ShellRoot {
 
     function setShader(n) {
         const count = root.shaderCount
-        const idx = ((n % count) + count) % count
+        const idx = root.skipsOff(((n % count) + count) % count)
         if (idx === root.shaderIndex) {
             root.elapsed = 0
             return
@@ -82,7 +82,22 @@ ShellRoot {
     // and a fixed viewer notices the pattern repeating. Showcase is a
     // fast labelled walk of every slot.
     property bool showcasing: false
-    readonly property real cycleSec: showcasing ? 4.0 : 22.0
+    readonly property real cycleSec: showcasing ? 4.0 : root.cycle
+    // Rotation from the launcher's Screensaver pane: scenes switched off there are skipped (showcase still runs all).
+    property var off: []
+    property real cycle: 22
+    FileView {
+        path: root.stateHome + "/asahi/screensaver.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { const c = JSON.parse(text()); root.off = c.off || []; root.cycle = Number(c.cycle) || 22 } catch (e) {} }
+    }
+    function skipsOff(i) {
+        for (let k = 0; k < root.shaderCount && !root.showcasing && root.off.indexOf(root.shaderName(i)) >= 0; k++)
+            i = (i + 1) % root.shaderCount
+        return i
+    }
     readonly property real fadeMs:   1600
 
     function shaderName(i) {
@@ -147,6 +162,7 @@ ShellRoot {
             return;
         }
         root.panelVisible = true;
+        root.setShader(root.shaderIndex);   // the last scene may have been switched off since
         Qt.callLater(() => { if (root.panelVisible) root.active = true; });
     }
 

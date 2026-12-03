@@ -265,8 +265,15 @@ apt_update() {
 
 # -q: drops repo loading + per-package download / progress lines (~700 per big update); tables and errors stay.
 dnf_update() {
-  sudo dnf upgrade --refresh -y -q;
-  sudo dnf autoremove -y -q;
+  local desktop=$(rpm -q --qf '%{NAME} %{VERSION}\n' hyprland quickshell 2>/dev/null | grep -v 'not installed')
+  # No sleep while dnf runs kernel-install (lid close waits too), like asahi-pkg tui-upgrade.
+  systemd-inhibit --what=sleep --who=update --why="dnf upgrade" sudo dnf upgrade --refresh -y -q;
+  # Unneeded packages are listed, not removed: `autoremove -y` here took pactl (16 Nov) and linux-firmware
+  # (30 Nov) unasked (idea: omarchy orphan review). `sudo dnf autoremove` shows them again and asks.
+  local -a unneeded=(${(f)"$(dnf repoquery --unneeded --qf '%{name}\n' 2>/dev/null)"})
+  if (( ${#unneeded} )); then
+    notes+=("Kept ${#unneeded} unneeded: ${(j:, :)unneeded[1,4]}${unneeded[5]:+ …} · sudo dnf autoremove")
+  fi
   sudo dnf clean all -q;
   # Aurora: newest kernel has image + initramfs and Stage 2 is built from its DTBs (exit 1 = boot chain problem);
   # also says if a restart is due (repeated in the summary). Same check as asahi-pkg tui-upgrade.
@@ -276,6 +283,28 @@ dnf_update() {
     print -r -- "$boot"
     if [[ $boot == "Restart needed"* ]]; then notes+=("$boot"); fi
   fi
+  upd_desktop "$desktop"
+}
+
+# The running session keeps the old Hyprland / Quickshell until a restart. A new Hyprland reads our Lua config only at
+# the next login: check it now (--verify-config; ASAHI_VERIFY keeps monitors.lua's reload hooks from acting, no
+# instance env = no IPC to the live session), so a broken config shows here, not as a session that won't start.
+upd_desktop() {  # $1 = "name version" lines from before the upgrade
+  local name old new check
+  for name old in ${=1}; do
+    new=$(rpm -q --qf '%{VERSION}' "$name" 2>/dev/null) || continue
+    [[ $new == "$old" ]] && continue
+    case $name in
+      hyprland)
+        check=$(env -u HYPRLAND_INSTANCE_SIGNATURE ASAHI_VERIFY=1 Hyprland --verify-config \
+          -c "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -a -A 3 '= Config parsing result' | grep -v -e '^=' -e '^$' | head -n 1)
+        check=${check//*\/hypr\//hypr/}
+        if [[ $check == "config ok" ]]; then notes+=("Hyprland $old → $new: config ok · runs from the next login")
+        else notes+=("Hyprland $old → $new: fix before you log out · ${check:-config not checked}"); fi ;;
+      quickshell)
+        notes+=("Quickshell $old → $new: restart the shell (Super+Ctrl+Alt+W)") ;;
+    esac
+  done
 }
 
 flatpak_update() {

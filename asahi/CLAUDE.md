@@ -295,7 +295,12 @@ relabel filter.
   pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Test: `asahi/bin/asahi_debug_test.sh`. Not in `make doctor`; must not flag
   Hyprland on generic Linux.
 - **Night light**: menu-only (Launcher > Actions → `asahi-nightlight`, hyprsunset); on = the last temperature (else
-  `hyprsunset.conf`'s), off = `hyprctl hyprsunset identity`; the bar chip's wheel = `warmer` / `cooler [n]` (250 K a
+  `hyprsunset.conf`'s), off = `hyprctl hyprsunset identity`; **schedule** (round 6): `asahi-nightlight schedule HH:MM HH:MM | off`
+  writes `~/.local/state/asahi/nightlight-schedule` + one user timer (`~/.config/systemd/user/asahi-nightlight.timer`, both
+  times in one `OnCalendar` list, `Persistent=true`: missed while asleep → on resume) running `auto` (on inside the window
+  with the last temperature, off outside; skips without a live Hyprland); autostart runs `auto` 1 s after hyprsunset; a
+  manual toggle holds until the next boundary. The popup's Schedule switch + From / To steppers (30 min a click, 15 min a
+  wheel notch, sent 600 ms after the last step; the popup only exists while the light is on); the bar chip's wheel = `warmer` / `cooler [n]` (250 K a
   notch, 1000–6000 K, kept while off): the chip sums a gesture and sends one run 250 ms after the wheel stops, and the
   script holds a flock (`flock -w 10`; a hyprsunset it starts gets `9>&-`, else the daemon held the lock for good —
   review 2026-11-23, test checks fd 9) (2026-11-23: a run per notch raced — the runs set their own temperature in turns, the screen
@@ -560,7 +565,8 @@ relabel filter.
   (whole disks) every 2 s while open, mirrored `Shape` graphs (sqrt scale), history per open. Pre-shutdown warnings:
   `asahi-session check` (package manager, partial downloads < 2 min old, wf-recorder, restic, live Claude markers) → one
   red row above the power rows (launcher open, System, hold start). `System.NowPlayingCard`: once per track while playing
-  (Apple Music only, his call 2026-11-26: browsers / video do not announce; 5 s settle; not while the launcher is open or over fullscreen), Actions › "Now-playing card" (`now-playing-card` flag).
+  (Apple Music only, his call 2026-11-26: browsers / video do not announce; 5 s settle; not while the launcher is open or over fullscreen), Actions › "Now-playing card" (`now-playing-card` flag);
+  the media keys show the same card for any player (see Volume keys), off with the same switch.
   Servers pane: speaker protection (`speakersafetyd` / `speakerguardd*`) is never stopped or restarted (`asahi-servers`
   refuses; buttons off). Claude hold gives way below 20 % discharging (`battery_low`; `ASAHI_BATTERY_DIR` in tests); the
   bar cup shows it dim amber without a tooltip (bar rule). Display prompt pings use `qs ipc --any-display` (the
@@ -593,7 +599,8 @@ relabel filter.
   leading `*`/`/`/`^` continues it. Units (`=10 km to mi`, `in` / `to` / `->`; length, mass, time, data, speed,
   volume, energy, °C/°F/K): `convert()`, 6 significant digits, copies the number; no qalc (not installed), no
   currency (needs a fetch). History in `~/.local/state/asahi/calc-history.json`. Legend = `CalcHist.LEGEND`.
-- **Launcher search**: name tiers exact > prefix > word start > anywhere (`primaryScore`, omarchy AppSearch), then
+- **Launcher search**: empty field = "Search" + quiet keycaps for the prefixes no home row shows (`=` calc, `!` web,
+  `~` projects, `dict`, `tab` argument; round 6 — the rows carry `, > : ? ; @ #`). Name tiers exact > prefix > word start > anywhere (`primaryScore`, omarchy AppSearch), then
   score, usage, shorter name. Windows mode = `,` prefix / "Windows" nav row: `Hyprland.toplevels`, most recent first
   (`focusHistoryID`, `refreshToplevels()` on entry), Enter = `hl.dsp.focus({ window = "address:0x…" })`.
   `Terminal=true` entries (btop, htop, nvim, cliamp) launch through `asahi-launch-tui` (they started windowless before),
@@ -637,7 +644,16 @@ relabel filter.
   30 min). Flatpaks (idea: hyprconf): `updates` appends `flatpak
   remote-ls --updates` rows (`source: flatpak`, offline `--cached`), the bar's 30-min check counts them, the pane
   sends Flatpak rows to `tui-flatpak-update` and Upgrade all runs `flatpak update` after dnf. Grok Bot = Cursor's AppImage feed (`grokbot.sh`; icons linked
-  into `~/.local/share/icons` for `BarHost`).
+  into `~/.local/share/icons` for `BarHost`). zsh `update` (round 6): dnf under `systemd-inhibit --what=sleep`, **no
+  `autoremove -y`** (it took pactl 16 Nov and linux-firmware 30 Nov unasked): `dnf repoquery --unneeded` names go to the
+  summary ("Kept N unneeded … · sudo dnf autoremove"); a replaced Hyprland gets `Hyprland --verify-config` at once
+  (`upd_desktop`: "config ok · runs from the next login" or the file:line to fix), a replaced Quickshell a restart hint.
+  `--verify-config` fires `config.reloaded` (asahi-hdmi sync ×7, clamshell apply, …): the check runs with
+  `ASAHI_VERIFY=1` (monitors.lua's hook returns) and without `HYPRLAND_INSTANCE_SIGNATURE` — never run it bare.
+- **Encrypted USB drives** (round 6, omarchy #20099): Storage pane rows of a `crypto_LUKS` partition read "Encrypted" +
+  Unlock → passphrase field in the row → `asahi-usb-storage unlock <part>` (passphrase on stdin, `udisksctl unlock
+  --key-file /dev/stdin`, never argv), then the cleartext device mounts; Lock / Eject lock it again; a wrong passphrase
+  keeps the field (cleared) + the pane's red line. Test: `asahi/bin/asahi_usb_storage_test.sh`.
 - **Wallpaper**: one picker, `WallpaperManager` (Super+Shift+W); `ipc: "wallpaper"` + `wallpaper: true` in
   `quickDeckHidden` (not a Quick tile; search finds it). `WallpaperCarousel`: ←/→, Ctrl+h/l, wheel select; ⏎ applies,
   Esc restores. Live preview **opt-in** (`WallpaperService.liveMode`, default off; Shift / Shift+←/→ / Live chip);
@@ -818,7 +834,12 @@ relabel filter.
   `readlink -f /sys/bus/hid/devices/*/driver`. Live trackpad recovery:
   `sudo udevadm trigger --action=add /dev/input/eventN` (input node, not drm).
 - **Volume keys**: `asahi-media-control output-volume raise|lower|+1|-1` (and Media pane slider) unmutes the sink **only
-  if muted** (`unmute_if_muted`; unconditional `set-mute 0` clicked the speakers); never unmutes the mic. Launcher
+  if muted** (`unmute_if_muted`; unconditional `set-mute 0` clicked the speakers); never unmutes the mic. Media keys
+  (round 6, omarchy #19556): `playerctl next|previous|play-pause`, then `ipc call nowplaying key <action>`: the
+  now-playing card (his ask: one card, one switch with the track-change card; any player here; kicker "Now playing" /
+  "Playing" / "Paused") waits ≤ 3 s for the player's new title (Chromium blanks MPRIS 200–400 ms between tracks); a
+  change that landed < 1 s before the IPC counts. Inside `onTrackKeyChanged` read
+  `Players.active.trackTitle` and show on `Qt.callLater`: the sibling `Players.title` binding has not caught up there. Launcher
   Logout / Restart / Shutdown: `confirm: true` (Data.js), second Enter within 3 s runs; they (and Restart into macOS)
   go through `asahi-session logout|reboot|reboot-macos|poweroff` (reboot-macos arms the one-shot macOS boot,
   `pkexec asahi-bless --set-boot-macos --next`, only once the windows are gone: armed first, a cancelled reboot left it
@@ -888,8 +909,12 @@ relabel filter.
 - **Captive portals** (omarchy 4.5): `asahi-connectivity.conf` gives NM a plain-HTTP probe (GNOME's documented pair;
   never an HSTS host); `asahi-network` reports the cached state (`full/limited/portal/none/unknown`); the bar chip
   tints (`Style.connectivityColor`: red portal, orange limited); the pane shows Sign-in required/Limited + a
-  Sign-into-network pill → `asahi-captive-portal <url>` (flock, xdg-open, C-locale `nmcli check` wait; no window
-  close — never kill the browser). Pane URL == probe URI, test-enforced; rescan re-polls, no extra timer.
+  Sign-into-network pill → `asahi-captive-portal <url>` (flock, C-locale `nmcli check` wait). Round 6 (his pick: the
+  default browser): a **new window** of `xdg-settings get default-web-browser` (its entry's Exec minus field codes +
+  `--new-window`; Firefox and Chromium take it), found as the new Hyprland client of the entry's class within 10 s,
+  floated 900×700 + centred and closed **by address** once full — a window, never the browser process; none found (a tab)
+  or no entry (xdg-open) = nothing closes. A second click only xdg-opens the URL. Pane URL == probe URI, test-enforced;
+  rescan re-polls, no extra timer.
 - **Kernel (Aurora)**: `kernel-aurora-core` (16k pages): USB-C DP alt mode (`typec_displayport`, `phy-apple-atc`,
   appledrm `typec_follow_crtc`), USB4/Thunderbolt, SEP, AVD with `avd-fw`. `asahi-debug` accepts `*asahi*` / `*aurora*`.
   The self-built fairydust kernel (`~/linux-fairydust`, gone) is retired; its local fixes on Aurora: brcmfmac
@@ -1086,7 +1111,11 @@ relabel filter.
   theme) not ported: our `ascii` scene is its look (2026-11-30: kept over their shell-side idle + D-Bus helper #20606 —
   hypridle owns `org.freedesktop.ScreenSaver` here). `asahi-lock` stops the saver at start (background; a launcher-started
   saver rendered under the lock and outlived the unlock); `asahi-screensaver stop` kills the instance when its IPC
-  (`--any-display`) gets no answer in 2 s. One
+  (`--any-display`) gets no answer in 2 s. Screensaver pane (round 6, idea: omarchy #20822 picker): Quick tile
+  `screensaver` (`panes/ScreensaverPane.qml`; "Start screensaver" = the old one-Enter toggle): the scenes as live tiles
+  (the saver's `.qsb` at ~15 fps, only while shown; Life / ascii stills), click = in / out of the rotation (one stays),
+  pace 10 s / 22 s / 1 min → `~/.local/state/asahi/screensaver.json` `{off, cycle}`; the saver watches it, `skipsOff`
+  (showcase runs all; a start re-checks the current scene). One
   shared tick, no per-scene timers; Life's recursive source not `live`. Saver keys need `focus: true` on its Loader
   and no `focusable:` (overrides `WlrLayershell.keyboardFocus`).
   **Aurora: a key or trackpad click wakes s2idle** (dockchannel-hid wakeup source; touches don't; no lid check, logind
@@ -1325,7 +1354,9 @@ relabel filter.
   removed the same day (his call). Tests: papers / projects
   `*_test.js`, `asahi_zotero_test.py`, `asahi_projects_test.sh`.
 - **Speed test**: `asahi-speedtest [--json|--live]` — Cloudflare 50 MB down / 25 MB up (100 MB is 403). Network pane
-  button (`--live`: a line per phase, the pane shows the last).
+  button (`--live`: a line per phase). Round 6: Down / Up `MenuHudDial`s on one shared scale + ping beside them
+  (`QuickModels.parseSpeedLine`), a short start sweep (none under reduceMotion); shown while running or after a full
+  result, the list gives up ~one row.
 - **Network pane** (2026-11-30, omarchy quattro pass; sheets `~/screenshots/omarchy-quattro-2026-11-30/`): LAN card only
   with an Ethernet device (Wi-Fi facts then 2 columns, public IP in the Wi-Fi button row). Router ping only on a private
   Wi-Fi or LAN (`asahi-net-quality --no-router` elsewhere: never ping public / campus hosts). Connect = `nmcli -w 30`;
@@ -1342,7 +1373,10 @@ relabel filter.
   within 3 s. NM WireGuard needs no `wg` tool. VPN card = one row (his ask: same facts in half the height): status
   left, runnable profiles as pills right (RTL Flow, models reversed; tap = `tapVpn`, active = selected), external tunnels
   as green chips; a hovered pill's kind + gateway replace the status text (no height change); 2nd line only for facts /
-  status / error.
+  status / error. List (round 6, his picks): **held order** (`QuickModels.wifiOrder`: connected, known, then rows already
+  shown keep their place, new ones join at the end — a signal sort swapped rows every ~6 s scan) and **known networks
+  folded** (`wifiListRows`: connected row, one "Known networks · N" fold row for every other known / saved profile —
+  the list does not show where you have been —, then never-joined networks; `knownOpen` resets with the pane).
 - **Wi-Fi QR**: `asahi-wifi-qr` → `$XDG_RUNTIME_DIR` mode 600; `nmcli -s` for the PSK (the PNG holds it: deleted on
   Hide / disconnect / pane close). Code sits inside the Wi-Fi card
   (layout reserves its width; a raw width painted over the LAN card).

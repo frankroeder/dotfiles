@@ -206,6 +206,8 @@ hl.on("monitor.removed", function(m)
 end)
 -- A reload re-applies the static rules above; restore the session overrides.
 hl.on("config.reloaded", function()
+  -- `update` checks a new Hyprland with --verify-config, which fires this too: no output changes from a check.
+  if os.getenv "ASAHI_VERIFY" then return end
   for _, n in ipairs(gated) do
     if drm_status(n) then
       hl.exec_cmd(hdmi .. " sync " .. n)

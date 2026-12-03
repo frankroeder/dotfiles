@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Open a captive portal's sign-in page, wait until NM reports full, done.
-# Port of omarchy-network-captive-portal minus tailscale (none here) and minus
-# the window close (xdg-open may reuse a tab; never kill the user's browser).
+# Open a captive portal's sign-in page, wait until NM reports full, close the page.
+# Port of omarchy-network-captive-portal minus tailscale (none here): a NEW window of the default browser (its desktop
+# entry's Exec + --new-window, which Firefox and the Chromium family take), floated 900×700 and centred by its Hyprland
+# address, closed by that address once online — a window, never the browser process (your other windows live there).
+# No new window of the browser within 10 s (it opened a tab instead), or no desktop entry (xdg-open): nothing closes.
 # Usage: asahi-captive-portal <url>
 
 set -euo pipefail
@@ -9,12 +11,53 @@ set -euo pipefail
 
 url=${1:?Usage: asahi-captive-portal <url>}
 lock=$(runtime_dir)/asahi-captive-portal.lock
+browser=${ASAHI_PORTAL_BROWSER:-$(xdg-settings get default-web-browser 2>/dev/null || true)}   # e.g. org.mozilla.firefox.desktop
 launcher=0
+win=""
+
+# The entry's first Exec line without field codes (flatpak's `@@u %u @@` too).
+browser_exec() {
+  local d
+  for d in "${XDG_DATA_HOME:-$HOME/.local/share}" ${XDG_DATA_DIRS//:/ }; do
+    [ -n "$browser" ] && [ -f "$d/applications/$browser" ] || continue
+    sed -n 's/^Exec=//p' "$d/applications/$browser" | sed -n 1p | sed -E 's/@@[a-z]?//g; s/%[a-zA-Z]//g'
+    return 0
+  done
+}
+
+# Windows of the browser's class (app id = the entry name, as Firefox / Chromium set it), by address.
+browser_windows() {
+  hyprctl clients -j 2>/dev/null | jq -r --arg c "${browser%.desktop}" '.[] | select((.class | ascii_downcase) == ($c | ascii_downcase)) | .address'
+}
+dispatch() { hyprctl dispatch "hl.dsp.window.$1({ ${2:+$2, }window = \"address:$win\" })" >/dev/null 2>&1 || true; }
 
 open_portal_window() {
+  local cmd before
+  read -ra cmd <<<"$(browser_exec)"
+  if ((${#cmd[@]} == 0)); then
+    xdg-open "$url" >/dev/null 2>&1 &
+    launcher=$!
+    return
+  fi
+  before=$(browser_windows)
   # Background: the wait must start even if no browser is running to take it.
-  xdg-open "$url" >/dev/null 2>&1 &
+  "${cmd[@]}" --new-window "$url" >/dev/null 2>&1 &
   launcher=$!
+  for _ in $(seq 1 50); do
+    sleep 0.2
+    win=$(browser_windows | grep -vxF -e "${before:-none}" | sed -n 1p || true)
+    [ -n "$win" ] && break
+  done
+  [ -n "$win" ] || return 0
+  dispatch float 'action = "enable"'
+  dispatch resize 'x = 900, y = 700, relative = false'
+  dispatch center
+}
+
+# Our window only, if it is still there (closed by hand: nothing to do).
+close_portal_window() {
+  [ -n "$win" ] && browser_windows | grep -qxF "$win" && dispatch close
+  return 0
 }
 
 portal_window_failed() {
@@ -54,7 +97,8 @@ exec 9>"$lock"
 if flock -n 9; then
   open_portal_window
   wait_until_online
+  close_portal_window
 else
   # A first click already watches for the sign-in; just resurface the page.
-  open_portal_window
+  xdg-open "$url" >/dev/null 2>&1 &
 fi

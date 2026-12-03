@@ -1,0 +1,160 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import Quickshell.Widgets
+import "../../menu" as Menu
+import "../../../"
+
+// Screensaver pane (idea: omarchy quattro's screensaver picker, #20822): the saver's scenes as live tiles — its own
+// .qsb shaders at ~15 fps, only while the pane shows. A click takes a scene in or out of the rotation (one always
+// stays), the row below sets how long each runs. Kept in ~/.local/state/asahi/screensaver.json ({"off": [names],
+// "cycle": s}), which the saver watches. `root` is the LauncherWindow.
+Item {
+  id: saverPane
+  property var root
+  anchors.fill: parent
+
+  readonly property string saverDir: Quickshell.env("HOME") + "/.dotfiles/asahi/quickshell/screensaver"
+  readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
+  readonly property var scenes: ["plasma", "fluid", "crt", "matrix", "hexdump", "buffer", "voronoi", "starfield",
+    "hypercube", "fireflies", "life", "ascii"]
+  readonly property var cycles: [10, 22, 60]
+  property var cfg: ({ off: [], cycle: 22 })
+  readonly property int onCount: saverPane.scenes.filter(s => saverPane.cfg.off.indexOf(s) < 0).length
+
+  // The saver's palette (asahi-autotheme writes it), so a tile looks like the real thing.
+  property color paper: Style.m3surfaceSolid
+  property color ink: Style.m3onSurface
+  property color accent: Style.m3primary
+  property color seal: Style.red
+  FileView {
+    path: saverPane.stateHome + "/asahi-theme/screensaver-colors.toml"
+    printErrors: false
+    onLoaded: {
+      for (const line of text().split("\n")) {
+        const m = line.match(/^\s*(\w+)\s*=\s*"([^"]+)"/)
+        if (!m) continue
+        if (m[1] === "background") saverPane.paper = m[2]
+        else if (m[1] === "foreground") saverPane.ink = m[2]
+        else if (m[1] === "color1") saverPane.seal = m[2]
+        else if (m[1] === "accent") saverPane.accent = m[2]
+      }
+    }
+  }
+  FileView {
+    id: cfgFile
+    path: saverPane.stateHome + "/asahi/screensaver.json"
+    printErrors: false
+    onLoaded: { try { saverPane.cfg = Object.assign({ off: [], cycle: 22 }, JSON.parse(text())) } catch (e) {} }
+  }
+  function save(next) { saverPane.cfg = next; cfgFile.setText(JSON.stringify(next) + "\n") }
+  function toggle(name) {
+    const off = saverPane.cfg.off.slice()
+    const i = off.indexOf(name)
+    if (i >= 0) off.splice(i, 1)
+    else if (saverPane.onCount > 1) off.push(name)
+    saverPane.save(Object.assign({}, saverPane.cfg, { off: off }))
+  }
+
+  property real t: 0
+  Timer { interval: 66; repeat: true; running: saverPane.root.shouldShow && saverPane.visible; onTriggered: saverPane.t += 0.066 }
+
+  ColumnLayout {
+    anchors.fill: parent
+    spacing: 12
+
+    RowLayout {
+      Layout.fillWidth: true; spacing: 8
+      Menu.MenuGlyphTile { glyph: "󱄄"; fontScale: saverPane.root.uiFontScale }
+      Text {
+        text: "Screensaver"
+        color: Style.m3onSurface; font.pixelSize: saverPane.root.fontPx(13); font.family: saverPane.root.uiSans; font.weight: Font.DemiBold
+      }
+      Menu.MenuBadge { fontScale: saverPane.root.uiFontScale; text: saverPane.onCount + "/" + saverPane.scenes.length }
+      Item { Layout.fillWidth: true }
+      Menu.MenuPill {
+        fontScale: saverPane.root.uiFontScale; label: "Preview"
+        onClicked: Quickshell.execDetached([saverPane.root.binDir + "/asahi-screensaver", "start"])
+      }
+    }
+
+    GridLayout {
+      Layout.fillWidth: true; Layout.fillHeight: true
+      columns: 4; rowSpacing: 8; columnSpacing: 8
+      Repeater {
+        model: saverPane.scenes
+        delegate: ClippingRectangle {
+          id: tile
+          required property string modelData
+          readonly property bool on: saverPane.cfg.off.indexOf(modelData) < 0
+          Layout.fillWidth: true; Layout.fillHeight: true
+          radius: Style.menuRowRadius
+          color: saverPane.paper
+          border.width: tileMa.containsMouse ? 2 : 0; border.color: Style.m3primary
+          Loader {
+            anchors.fill: parent
+            active: tile.modelData !== "life" && tile.modelData !== "ascii"
+            sourceComponent: ShaderEffect {
+              property real iTime: saverPane.t
+              property size iResolution: Qt.size(width, height)
+              property color colPaper: saverPane.paper
+              property color colInk: saverPane.ink
+              property color colAccent: saverPane.accent
+              property color colSeal: saverPane.seal
+              fragmentShader: "file://" + saverPane.saverDir + "/shaders/" + tile.modelData + ".frag.qsb"
+            }
+          }
+          // Life needs the saver's feedback loop and the logo its text engine: a still stands in.
+          Text {
+            visible: tile.modelData === "life" || tile.modelData === "ascii"
+            anchors.centerIn: parent
+            text: tile.modelData === "ascii" ? "A S A H I" : "▪ ▪   ▪\n  ▪ ▪ ▪\n▪   ▪"
+            color: tile.modelData === "ascii" ? saverPane.ink : saverPane.accent
+            font.family: Style.fontMono; font.pixelSize: saverPane.root.fontPx(11); horizontalAlignment: Text.AlignHCenter
+          }
+          Rectangle { anchors.fill: parent; color: Style.m3surfaceSolid; opacity: tile.on ? 0 : 0.62 }
+          Rectangle {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: saverPane.root.fontPx(22)
+            color: Qt.alpha(Style.m3surfaceSolid, 0.78)
+            RowLayout {
+              anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+              Text {
+                Layout.fillWidth: true
+                text: tile.modelData.charAt(0).toUpperCase() + tile.modelData.slice(1)
+                color: tile.on ? Style.m3onSurface : Style.m3onSurfaceVariant
+                font.pixelSize: saverPane.root.fontPx(9); font.family: saverPane.root.uiSans; font.weight: Font.Medium
+              }
+              Text {
+                text: tile.on ? "󰄬" : "Off"
+                color: tile.on ? Style.m3primary : Style.m3onSurfaceVariant
+                font.pixelSize: saverPane.root.fontPx(tile.on ? 11 : 8); font.family: tile.on ? Style.fontMono : saverPane.root.uiSans
+              }
+            }
+          }
+          MouseArea { id: tileMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: saverPane.toggle(tile.modelData) }
+        }
+      }
+    }
+
+    RowLayout {
+      Layout.fillWidth: true; spacing: 12
+      Text {
+        text: "Each scene"
+        color: Style.m3onSurface; font.pixelSize: saverPane.root.fontPx(10); font.family: saverPane.root.uiSans; font.weight: Font.Medium
+      }
+      Menu.MenuSegmented {
+        fontScale: saverPane.root.uiFontScale; segHeight: 24; labelPx: saverPane.root.fontPx(9)
+        model: saverPane.cycles.map(s => ({ label: s < 60 ? s + " s" : s / 60 + " min" }))
+        current: saverPane.cycles.indexOf(Number(saverPane.cfg.cycle) || 22)
+        onActivated: index => saverPane.save(Object.assign({}, saverPane.cfg, { cycle: saverPane.cycles[index] }))
+      }
+      Item { Layout.fillWidth: true }
+      Text {
+        text: "Starts after 3 min on power · never on battery · any input ends it"
+        color: Style.m3onSurfaceVariant; font.pixelSize: saverPane.root.fontPx(9); font.family: saverPane.root.uiSans
+      }
+    }
+  }
+}
