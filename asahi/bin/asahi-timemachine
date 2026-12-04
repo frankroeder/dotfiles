@@ -5,7 +5,7 @@
 #   2. the same drive on another machine, reachable over SFTP → $TM_SFTP:$TM_SFTP_PATH
 #
 #   asahi-timemachine init                    one-time: sftp-only ssh key, password, repo, timer
-#   asahi-timemachine run [--force]           backup + forget (timer: skips if last ok < $TM_MIN_AGE_H)
+#   asahi-timemachine run [--force]           backup + forget (timer: skips if last ok < $TM_MIN_AGE_H); never over a metered network
 #   asahi-timemachine start                   run --force as a transient unit (launcher button)
 #   asahi-timemachine stop                    stop a running backup (timer or start)
 #   asahi-timemachine check                   restic check + 1% of the data (also monthly after a backup)
@@ -133,6 +133,14 @@ cmd_init() {
   systemctl --user enable --now asahi-timemachine.timer
 }
 
+# The default route is metered: a phone hotspot (NetworkManager guesses it, "yes (guessed)": the phone's DHCP answer
+# carries ANDROID_METERED, or its beacon a "Network Cost" element) or a
+# profile marked so in the Network pane's Details.
+metered() {
+  case "$(nmcli -t -f METERED general 2>/dev/null || true)" in yes*) return 0 ;; esac
+  return 1
+}
+
 # Nothing to back up to: drive not here, host down, or the host up without its drive (restic rc 10).
 # The timer retries hourly; only "Back up now" says so.
 offline() {
@@ -157,6 +165,14 @@ cmd_run() {
     fi
   fi
   pick_repo || offline
+  # Not the home directory over a phone's data plan, timer or "Back up now": it waits (hourly re-check, no log line)
+  # like offline. The USB drive runs. A network guessed wrong: Network pane › Details › Metered off.
+  if [ "$target" = sftp ] && metered; then
+    put '.state = "metered" | .checked = (now | todate)'
+    (( force )) && notify "Backup not started" "Metered network (phone hotspot): backups wait for another network"
+    overdue
+    exit 0
+  fi
 
   started="$(date -Is)"
   : >"$progress"

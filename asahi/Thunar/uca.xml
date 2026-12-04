@@ -2,26 +2,108 @@
 <actions>
 <action>
 	<icon>utilities-terminal</icon>
-	<name>Open Terminal Here</name>
+	<name>Open Ghostty here</name>
 	<submenu></submenu>
 	<unique-id>1787144228918685-1</unique-id>
-	<command>exo-open --working-directory %f --launch TerminalEmulator</command>
-	<description>Example for a custom action</description>
+	<command>$HOME/.dotfiles/asahi/bin/asahi-launch ghostty --working-directory=%f</command>
+	<description>A terminal window in this folder</description>
 	<range></range>
 	<patterns>*</patterns>
 	<startup-notify/>
 	<directories/>
 </action>
 <action>
-	<icon></icon>
-	<name>unzip there</name>
+	<icon>nvim</icon>
+	<name>Open in Neovim</name>
+	<submenu></submenu>
+	<unique-id>1796300000000001-1</unique-id>
+	<command>$HOME/.dotfiles/asahi/bin/asahi-launch-tui nvim %F</command>
+	<description>The selection in Neovim, in its own Ghostty window</description>
+	<range>*</range>
+	<patterns>*</patterns>
+	<directories/>
+	<text-files/>
+</action>
+<action>
+	<icon>edit-copy</icon>
+	<name>Copy path</name>
+	<submenu></submenu>
+	<unique-id>1796300000000002-1</unique-id>
+	<command>printf '%%s\n' %F | wl-copy -n</command>
+	<description>Full path to the clipboard (several: one per line)</description>
+	<range>*</range>
+	<patterns>*</patterns>
+	<directories/>
+	<audio-files/>
+	<image-files/>
+	<other-files/>
+	<text-files/>
+	<video-files/>
+</action>
+<action>
+	<icon>document-open-recent</icon>
+	<name>Browse backups of this</name>
+	<submenu></submenu>
+	<unique-id>1796300000000003-1</unique-id>
+	<command>p=%f; [ -d "$p" ] || p=%d; qs -c remix ipc --any-display call launcher backupAt "$p"</command>
+	<description>The Backup pane at this folder (a file: its folder)</description>
+	<range></range>
+	<patterns>*</patterns>
+	<directories/>
+	<audio-files/>
+	<image-files/>
+	<other-files/>
+	<text-files/>
+	<video-files/>
+</action>
+<action>
+	<icon>extract-archive</icon>
+	<name>Extract here</name>
 	<submenu></submenu>
 	<unique-id>1791967284062354-1</unique-id>
-	<command>bn=`basename -s .zip %n`;mkdir &quot;$bn&quot;&amp;&amp;unzip -d&quot;$bn&quot; -qqnXK %f
-</command>
-	<description>extract in a new directory named as the zip file without extension</description>
+	<command>$HOME/.dotfiles/asahi/bin/asahi-archive extract %F</command>
+	<description>Each archive beside itself: its one folder, else a new folder named after it (a taken name gets " 2")</description>
 	<range>*</range>
-	<patterns>*.zip</patterns>
+	<patterns>*.zip;*.tar;*.tar.gz;*.tgz;*.tar.xz;*.txz;*.tar.zst;*.tar.bz2;*.tbz2;*.7z;*.rar</patterns>
 	<other-files/>
+</action>
+<action>
+	<icon>add-files-to-archive</icon>
+	<name>Compress to .zip</name>
+	<submenu></submenu>
+	<unique-id>1796300000000004-1</unique-id>
+	<command>$HOME/.dotfiles/asahi/bin/asahi-archive compress %F</command>
+	<description>The selection into "first name".zip beside it (a taken name gets " 2")</description>
+	<range>*</range>
+	<patterns>*</patterns>
+	<directories/>
+	<audio-files/>
+	<image-files/>
+	<other-files/>
+	<text-files/>
+	<video-files/>
+</action>
+<action>
+	<icon>application-pdf</icon>
+	<name>Convert to PDF</name>
+	<submenu></submenu>
+	<unique-id>1796300000000005-1</unique-id>
+	<command>for f in %F; do magick "$f" "${f%%.*}.pdf"; done</command>
+	<description>Each image as a PDF beside it (ImageMagick)</description>
+	<range>*</range>
+	<patterns>*</patterns>
+	<image-files/>
+</action>
+<action>
+	<icon>application-pdf</icon>
+	<name>Convert to PDF</name>
+	<submenu></submenu>
+	<unique-id>1796300000000006-1</unique-id>
+	<command>flatpak run org.libreoffice.LibreOffice --headless --convert-to pdf --outdir %d %F</command>
+	<description>Office documents as PDFs beside them (LibreOffice, no window)</description>
+	<range>*</range>
+	<patterns>*.docx;*.doc;*.odt;*.rtf;*.pptx;*.ppt;*.odp;*.xlsx;*.xls;*.ods</patterns>
+	<other-files/>
+	<text-files/>
 </action>
 </actions>

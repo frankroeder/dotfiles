@@ -15,6 +15,7 @@ RowLayout {
 
   property bool updatesAvailable: false
   property bool stayAwake: false
+  property int awakeLeft: 0   // seconds of a timed stay awake (":awake 2h"); 0 = until turned off
   property int claudeSessions: 0
   property bool nightLightOn: false
   property int nightTemp: 3000
@@ -32,7 +33,7 @@ RowLayout {
   property bool showShare: true
   property bool showTimer: true
   property bool showUpdates: true
-  readonly property real cupWidth: stayAwakeGlyph.implicitWidth + 6 + root.spacing
+  readonly property real cupWidth: cupRow.implicitWidth + 6 + root.spacing
   readonly property real nightWidth: root.nightLightOn ? Style.barIconSlot + root.spacing : 0
   readonly property real recWidth: recChip.wanted
     ? recGlyph.implicitWidth + (recChip.rec ? recRow.spacing + recText.implicitWidth : 0) + 8 + root.spacing : 0
@@ -74,13 +75,28 @@ RowLayout {
   }
 
   // --- stay awake: asahi-stay-awake creates / removes a flag file (the watch sees both).
+  // A timed one holds the epoch second it ends at: the cup counts down and asks the script at that second (its
+  // `status` removes the ended flag: the chip and the idle chain are back, the OSD says "Off").
   FileView {
+    id: awakeFile
     path: root.runtimeDir + "/asahi-stay-awake"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: root.stayAwake = true
-    onLoadFailed: root.stayAwake = false
+    onLoaded: { root.stayAwake = true; awakeTick.until = parseInt(awakeFile.text()) || 0; awakeTick.sync() }
+    onLoadFailed: { root.stayAwake = false; awakeTick.until = 0; root.awakeLeft = 0 }
+  }
+  Timer {
+    id: awakeTick
+    property int until: 0
+    function sync() {
+      root.awakeLeft = until > 0 ? Math.max(1, until - Math.floor(Date.now() / 1000)) : 0
+      if (until > 0 && until <= Math.floor(Date.now() / 1000)) Quickshell.execDetached([root.binDir + "/asahi-stay-awake", "status"])
+    }
+    interval: Math.min(30, Math.max(1, root.awakeLeft)) * 1000   // the label shows minutes; the last one ends on its second
+    running: until > 0
+    repeat: true
+    onTriggered: sync()
   }
 
   // --- Claude Code at work: the hooks keep the live session count in a file (rewritten on change, gone at 0). A
@@ -145,16 +161,30 @@ RowLayout {
 
   Item {
     visible: root.showCup
-    implicitWidth: stayAwakeGlyph.implicitWidth + 6
+    implicitWidth: cupRow.implicitWidth + 6
     implicitHeight: Style.barHeight
 
-    Text {
-      id: stayAwakeGlyph
+    Row {
+      id: cupRow
       anchors.centerIn: parent
-      text: "󰅶"
-      font.family: Style.fontFamily
-      font.pixelSize: Style.barFontGlyph
-      color: root.stayAwake ? Style.yellow : root.claudeSessions > 0 ? Qt.alpha(Style.yellow, 0.5) : root.fg
+      spacing: 4
+      Text {
+        id: stayAwakeGlyph
+        anchors.verticalCenter: parent.verticalCenter
+        text: "󰅶"
+        font.family: Style.fontFamily
+        font.pixelSize: Style.barFontGlyph
+        color: root.stayAwake ? Style.yellow : root.claudeSessions > 0 ? Qt.alpha(Style.yellow, 0.5) : root.fg
+      }
+      Text {   // time left of a timed one, as the timer chip writes it
+        visible: root.awakeLeft > 0
+        anchors.verticalCenter: parent.verticalCenter
+        text: ArgCommands.formatShort(root.awakeLeft)
+        font.family: Style.fontFamily
+        font.pixelSize: Style.barFontCaption
+        font.bold: true
+        color: root.fg
+      }
     }
 
     HoverTint { down: chipMouse1.pressed; lit: chipMouse1.containsMouse }

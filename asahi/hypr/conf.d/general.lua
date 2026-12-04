@@ -6,6 +6,8 @@ hl.config {
     border_size = 2,
     resize_on_border = true,
     extend_border_grab_area = 30,
+    -- A dragged floating window sticks to window and screen edges, keeping the gaps (idea: end-4).
+    snap = { enabled = true, window_gap = 4, monitor_gap = 5, respect_gaps = true },
     ["col.active_border"] = { colors = { "rgb(89b4fa)", "rgb(cba6f7)" }, angle = 45 },
     ["col.inactive_border"] = "rgb(45475a)",
   },
@@ -108,6 +110,11 @@ hl.gesture {
   action = "workspace",
   scale = 0.75,
 }
+
+-- One finger more than the workspace swipe takes the focused window along (idea: omarchy).
+for dir, ws in pairs({ left = "r+1", right = "r-1" }) do
+  hl.gesture { fingers = 4, direction = dir, action = function() hl.dispatch(hl.dsp.window.move { workspace = ws }) end }
+end
 
 -- Super + pinch zooms the magnifier live (Super+Ctrl+Z / +Shift+Z / +Alt+Z stay the keys; idea: Gren-95).
 hl.gesture {

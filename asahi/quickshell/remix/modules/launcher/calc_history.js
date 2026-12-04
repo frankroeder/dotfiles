@@ -231,6 +231,72 @@ function convert(expr, ans) {
   return { value: fmt6(x * ua.f / ub.f), unit: ub.name, per: "1 " + ua.name + " = " + fmt6(ua.f / ub.f) + " " + ub.name }
 }
 
+// Dates ("=in 6 weeks", "=today + 90 days", "=until 24 dec", "=15.1.2027 - today", "=12 mar"): date ± span → a date,
+// date − date / until → days, a date alone → how far it is. Dates: today / tomorrow / yesterday, 2027-01-15, 15.1.[2027],
+// 15 jan [2027], jan 15 (German month names too); no year = the next such day. UTC midnights: no DST hour in a difference.
+var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+var MONTHS_DE = { "mär": 2, mrz: 2, mai: 4, okt: 9, dez: 11 }
+var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+var SPANS = { d: 1, day: 1, days: 1, w: 7, wk: 7, week: 7, weeks: 7, mo: "m", month: "m", months: "m", y: "y", yr: "y", year: "y", years: "y" }
+var DAY_MS = 86400000
+function utcDay(y, m, d) { return new Date(Date.UTC(y, m, d)) }
+function parseDate(s, today) {
+  s = s.trim()
+  const rel = { today: 0, tomorrow: 1, yesterday: -1 }
+  if (Object.prototype.hasOwnProperty.call(rel, s)) return new Date(today.getTime() + rel[s] * DAY_MS)
+  let m, y = null, mo, d
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) { y = +m[1]; mo = m[2] - 1; d = +m[3] }
+  else if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})?$/))) { d = +m[1]; mo = m[2] - 1; if (m[3]) y = +m[3] }
+  else if ((m = s.match(/^(\d{1,2})\.?\s*([a-zä]{3,9})(?:\s+(\d{4}))?$/)) || (m = s.match(/^([a-zä]{3,9})\s+(\d{1,2})(?:,?\s+(\d{4}))?$/))) {
+    const dayFirst = /^\d/.test(m[1]), name = (dayFirst ? m[2] : m[1]).slice(0, 3)
+    d = +(dayFirst ? m[1] : m[2]); if (m[3]) y = +m[3]
+    mo = MONTHS.indexOf(name) >= 0 ? MONTHS.indexOf(name) : Object.prototype.hasOwnProperty.call(MONTHS_DE, name) ? MONTHS_DE[name] : -1
+  } else return null
+  let out = utcDay(y === null ? today.getUTCFullYear() : y, mo, d)
+  if (y === null && out < today) out = utcDay(today.getUTCFullYear() + 1, mo, d)
+  return mo >= 0 && out.getUTCMonth() === mo && out.getUTCDate() === d ? out : null   // month 13, 31 feb
+}
+function addSpan(date, n, unit) {
+  const u = Object.prototype.hasOwnProperty.call(SPANS, unit) ? SPANS[unit] : null
+  if (u === null) return null
+  if (typeof u === "number") return new Date(date.getTime() + n * u * DAY_MS)
+  const first = utcDay(date.getUTCFullYear() + (u === "y" ? n : 0), date.getUTCMonth() + (u === "m" ? n : 0), 1)
+  const last = utcDay(first.getUTCFullYear(), first.getUTCMonth() + 1, 0).getUTCDate()   // 31 jan + 1 month = 28 feb
+  return utcDay(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date.getUTCDate(), last))
+}
+function isoWeek(date) {
+  const thu = utcDay(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 3 - (date.getUTCDay() + 6) % 7)
+  const jan4 = utcDay(thu.getUTCFullYear(), 0, 4)
+  return 1 + Math.round(((thu - jan4) / DAY_MS - 3 + (jan4.getUTCDay() + 6) % 7) / 7)
+}
+function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s") }
+// → { name, comment, result } or null. result = what Enter copies: 2027-03-03 for a date, the day count for a span.
+function dates(expr, now) {
+  const s = String(expr || "").trim().toLowerCase()
+  if (!/[a-zä]|\d\.\d+\./.test(s)) return null   // digits and operators only (2026-12-24) stays arithmetic
+  const n0 = now || new Date()
+  const today = utcDay(n0.getFullYear(), n0.getMonth(), n0.getDate())   // the local calendar day
+  const days = function (a, b) { return Math.round((a - b) / DAY_MS) }
+  const dateRow = function (d) {
+    const n = days(d, today), mon = MONTHS[d.getUTCMonth()]
+    return { name: WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + " " + mon[0].toUpperCase() + mon.slice(1) + " " + d.getUTCFullYear(),
+      comment: "week " + isoWeek(d) + " · " + (n === 0 ? "today" : n > 0 ? "in " + plural(n, "day") : plural(-n, "day") + " ago"),
+      result: d.toISOString().slice(0, 10) }
+  }
+  const spanRow = function (n) {
+    const a = Math.abs(n), w = Math.floor(a / 7), r = a % 7
+    return { name: plural(n, "day"), comment: a < 7 ? "" : plural(w, "week") + (r ? " " + plural(r, "day") : ""), result: String(n) }
+  }
+  let m, a, b
+  if ((m = s.match(/^in\s+(\d+)\s*([a-z]+)$/)) && (a = addSpan(today, +m[1], m[2]))) return dateRow(a)
+  if ((m = s.match(/^(\d+)\s*([a-z]+)\s+ago$/)) && (a = addSpan(today, -m[1], m[2]))) return dateRow(a)
+  if ((m = s.match(/^(?:days\s+)?(?:until|till|to)\s+(.+)$/)) && (a = parseDate(m[1], today))) return spanRow(days(a, today))
+  if ((m = s.match(/^(.+?)\s*([+-])\s*(\d+)\s*([a-z]+)$/)) && (a = parseDate(m[1], today))
+    && (b = addSpan(a, (m[2] === "-" ? -1 : 1) * m[3], m[4]))) return dateRow(b)
+  if ((m = s.match(/^(.+?)\s+-\s+(.+)$/)) && (a = parseDate(m[1], today)) && (b = parseDate(m[2], today))) return spanRow(days(a, b))
+  return (a = parseDate(s, today)) ? dateRow(a) : null
+}
+
 // Integer result in the bases the expression itself uses (0x / 0b / 0o), e.g. "0xff · 0b11111111", else "".
 function altFormats(expr, res) {
   const n = Number(res)
@@ -251,14 +317,18 @@ var LEGEND = [
   ["log · root", ["exp ln log2", "log(x, b=10)", "sqrt cbrt", "root(x, n=2)"]],
   ["round", ["round(x, n=0)", "floor ceil", "trunc", "abs sign"]],
   ["comb · units", ["n!", "nCr(n, k)", "nPr(n, k)", "10 km to mi"]],
-  ["more", ["pi e tau phi", "ans", "^ mod", "0x 0b 0o"]]
+  ["more · dates", ["pi e tau phi", "ans  ^  mod", "0x 0b 0o", "until 24 dec"]]
 ]
 
 // Launcher rows for "=" mode: result (if any), then the whole history (expr = result; the one ↑↓ loaded is tinted).
-function rows(expr, ans, history, results, histIndex) {
+function rows(expr, ans, history, results, histIndex, now) {
   const out = []
   const res = calculate(expr, ans)
-  if (res !== null) {
+  const dt = dates(expr, now)
+  if (dt) {
+    out.push({ id: "calc-" + dt.result, name: "= " + dt.name, comment: (dt.comment ? dt.comment + " · " : "") + "Enter to copy", icon: "󰃭",
+      special: "calc", result: dt.result })
+  } else if (res !== null) {
     const alt = altFormats(expr, res)
     out.push({ id: "calc-" + res, name: "= " + res, comment: (alt ? alt + " · " : "") + "Enter to copy", icon: "󰃬", special: "calc", result: res })
   } else {
@@ -291,6 +361,6 @@ function loadState(text) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { MAX: MAX, push: push, step: step, calculate: calculate, convert: convert, altFormats: altFormats, rows: rows, LEGEND: LEGEND,
-    saveState: saveState, loadState: loadState }
+  module.exports = { MAX: MAX, push: push, step: step, calculate: calculate, convert: convert, dates: dates, altFormats: altFormats, rows: rows,
+    LEGEND: LEGEND, saveState: saveState, loadState: loadState }
 }

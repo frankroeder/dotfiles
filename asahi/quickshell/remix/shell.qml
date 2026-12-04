@@ -172,6 +172,10 @@ ShellRoot {
       if (!l) return
       if (l.openQuick) l.openQuick(key || "hub")
     }
+    function backupAt(path: string) {   // Thunar › "Browse backups of this" (asahi/Thunar/uca.xml)
+      const l = launcherLoader.item
+      if (l && l.openBackupAt) l.openBackupAt(path || "")
+    }
     function apps() {   // Launchpad grid (Super+Alt+Space)
       if (!appGrid.shown) {   // like the launcher: a sheet's focus grab would keep the grid's keys
         shell.calendarOpen = false

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Zotero library search for the launcher's `#` mode (standard library only, read-only).
 
-  asahi-zotero search <query> [--limit N]    JSON list of {key, title, creators, year, citekey, pdf, type, select}
+  asahi-zotero search <query> [--limit N]    JSON list of {key, title, creators, year, citekey, pdf, type, select,
+                                             authors, venue, abstract, doi, url, tags} (the last six: the side card)
   asahi-zotero recent [--limit N]            the same, newest added first (the launcher's bare `#`)
 
 Zotero (Flatpak) locks zotero.sqlite while it runs: the DB opens as `immutable=1&mode=ro` (no lock, never a write; a
@@ -19,6 +20,7 @@ import sqlite3
 from urllib.parse import quote
 
 ZDIR = os.environ.get("ASAHI_ZOTERO_DIR") or os.path.expanduser("~/Zotero")
+DETAIL = ("abstractNote", "publicationTitle", "proceedingsTitle", "conferenceName", "bookTitle", "repository")   # [1:] = the venue, first set
 
 
 def load(db):
@@ -30,7 +32,8 @@ def load(db):
       WHERE t.typeName NOT IN ('note', 'attachment', 'annotation') AND l.type != 'feed'
         AND i.itemID NOT IN (SELECT itemID FROM deletedItems)"""):
     lib = f"groups/{group}" if group else "library"
-    rows[iid] = {"key": key, "type": typ, "select": f"zotero://select/{lib}/items/{key}", "added": added or "", "names": [], "last": [], "pdfs": []}
+    rows[iid] = {"key": key, "type": typ, "select": f"zotero://select/{lib}/items/{key}", "added": added or "", "names": [], "last": [], "pdfs": [],
+                 "id": iid, "tags": []}
   for iid, field, value in db.execute("""
       SELECT d.itemID, f.fieldName, v.value FROM itemData d JOIN fields f USING (fieldID) JOIN itemDataValues v USING (valueID)
       WHERE f.fieldName IN ('title', 'date', 'citationKey', 'DOI', 'url')"""):
@@ -49,6 +52,21 @@ def load(db):
     if parent in rows:
       rows[parent]["pdfs"].append(f"{ZDIR}/storage/{akey}/{path[8:]}" if path.startswith("storage:") else path)
   return rows.values()
+
+
+def details(db, rows):
+  """Abstract, venue and own tags (not the importers' automatic ones) of the listed rows only: every abstract of the
+  library on each key press would be megabytes."""
+  by = {r["id"]: r for r in rows}
+  marks = ",".join("?" * len(by))
+  for iid, field, value in db.execute(f"""
+      SELECT d.itemID, f.fieldName, v.value FROM itemData d JOIN fields f USING (fieldID) JOIN itemDataValues v USING (valueID)
+      WHERE d.itemID IN ({marks}) AND f.fieldName IN ({",".join("?" * len(DETAIL))})""", [*by, *DETAIL]):
+    by[iid][field] = str(value)
+  for iid, tag in db.execute(f"""
+      SELECT it.itemID, t.name FROM itemTags it JOIN tags t USING (tagID)
+      WHERE it.type = 0 AND it.itemID IN ({marks}) ORDER BY t.name""", list(by)):
+    by[iid]["tags"].append(tag)
 
 
 def creators(last):
@@ -73,10 +91,14 @@ def search(query, limit):
       hits.append(((phrase in r.get("title", "").lower(), first in words, r["year"]), r))
   hits.sort(key=lambda h: h[0], reverse=True)
   out = []
+  details(db, [r for _, r in hits[:limit]])
   for _, r in hits[:limit]:
     pdf = next((p for p in r["pdfs"] if os.path.isabs(p) and os.path.isfile(p)), "")
     out.append({"key": r["key"], "title": r.get("title", ""), "creators": creators(r["last"]), "year": r["year"],
-                "citekey": r.get("citationKey", ""), "pdf": pdf, "type": r["type"], "select": r["select"]})
+                "citekey": r.get("citationKey", ""), "pdf": pdf, "type": r["type"], "select": r["select"],
+                "authors": ", ".join(" ".join(n.split()) for n in r["names"]), "venue": next((r[f] for f in DETAIL[1:] if r.get(f)), ""),
+                "abstract": " ".join(r.get("abstractNote", "").split())[:1200], "doi": r.get("DOI", ""), "url": r.get("url", ""),
+                "tags": r["tags"][:6]})
   return out
 
 

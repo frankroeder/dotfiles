@@ -30,6 +30,8 @@ Scope {
   // Panes take the launcher as `root`; inside their scope `root` is that
   // property, so hand it over under a different name.
   readonly property var launcherSelf: root
+  // Action pills on the command line (Files, Zotero): small, the line keeps its height.
+  component RowPill: Menu.MenuPill { implicitHeight: 26; fontScale: root.uiFontScale }
   property bool shouldShow: false
   // Open cascade: result rows and rail entries rise in one after another when the launcher opens, 12 / 10 ms apart (never
   // while typing: only rows made within 250 ms of the open). Off under reduced motion.
@@ -137,6 +139,15 @@ Scope {
   // Launcher palette state (category overview + drills + query shapes)
   property string categoryFilter: ""
   readonly property bool fileMode: root.categoryFilter === Data.fileCategory || root.fileTerm(root.query) !== null
+  // Its side preview: Ctrl+P or the Preview pill on the bottom line switches it. Off = the plain list, and no preview
+  // command runs per row. Kept in ~/.local/state/asahi/launcher-file-preview ("on" / "off"; missing = on).
+  property bool filePreviewOn: true
+  readonly property bool fileSide: root.fileMode && root.filePreviewOn
+  function toggleFilePreview() {
+    root.filePreviewOn = !root.filePreviewOn
+    filePreviewFile.setText(root.filePreviewOn ? "on\n" : "off\n")
+    root.updateFilePreview()
+  }
   readonly property bool quickMode: root.categoryFilter === "Quick"
   // The pane is the selected deck tile (Dashboard's mode is "hub"); openQuick picks it via quickStartIndex.
   property int quickStartIndex: 0
@@ -154,7 +165,9 @@ Scope {
   }
   // Windows mode (`,`) opens the side card too: Panes.WindowInspector for the highlighted row.
   readonly property bool windowMode: !root.quickMode && root.categoryFilter === "Windows"
-  readonly property bool sideActive: root.fileMode || root.quickMode || root.windowMode
+  // Zotero mode (`#`) too: the highlighted paper's authors, venue, abstract and tags.
+  readonly property bool zotMode: !root.quickMode && root.zotTerm(root.query) !== null
+  readonly property bool sideActive: root.fileSide || root.quickMode || root.windowMode || root.zotMode
   readonly property int quickGridCols: 1
 
   // Scoring (ported from launcher ref, tuned for small set)
@@ -214,8 +227,11 @@ Scope {
     { key: "clipboard", aliases: ["clip", "cliphist", "paste"], icon: "󰅌", name: "Clipboard", comment: "cliphist history — copy, delete, wipe", mode: "clipboard" },
     { key: "servers", aliases: ["ports", "listening", "services", "systemd"], icon: "󰒍", name: "Servers", comment: "Listening ports and services: start, stop, restart", mode: "servers" },
     { key: "packages", aliases: ["pkg", "dnf", "pkgman"], icon: "󰏖", name: "Packages", comment: "Search and manage dnf packages", ipc: "pkgman" },
-    { key: "screensaver", aliases: ["saver"], icon: "󱄄", name: "Screensaver", comment: "Scenes, rotation and preview", mode: "screensaver" },
-    { key: "saver-start", aliases: ["saver now", "start screensaver"], icon: "󱄄", name: "Start screensaver", comment: "Shader idle display now", command: [root.binDir + "/asahi-screensaver", "toggle"] },
+    // "Screensaver" starts it; the pane (Quick tile "Screensaver") is "Screensaver scenes" in the actions list.
+    { key: "saver-start", aliases: ["saver", "saver now", "start screensaver"], icon: "󱄄", name: "Screensaver",
+      comment: "Start now · any input ends it", command: [root.binDir + "/asahi-screensaver", "toggle"] },
+    { key: "screensaver", aliases: ["saver settings"], icon: "󱄄", name: "Screensaver scenes", tile: "Screensaver", mode: "screensaver",
+      comment: "Scenes, rotation and preview" },
     { key: "recorder", aliases: ["rec-panel", "screen recorder", "recordings"], icon: "󰑋", name: "Recorder", comment: "Screen recorder panel: start, stop, recent recordings", ipc: "recording" },
     { key: "record", aliases: ["rec", "wf-recorder"], icon: "󰑋", name: "Record display", comment: "Toggle focused-display recording (wf-recorder)", command: [root.binDir + "/asahi-cmd-record", "fullscreen"] },
     { key: "record-webcam", aliases: ["recam", "webcam", "facecam"], icon: "󰄀", name: "Record with webcam", comment: "Display recording plus a pinned face-cam overlay", command: [root.binDir + "/asahi-cmd-record", "webcam"] },
@@ -290,7 +306,7 @@ Scope {
     return {
       key: a.key,
       glyph: a.icon,
-      label: a.name,
+      label: a.tile || a.name,
       sub: a.comment,
       mode: a.mode || "",
       command: a.command || [],
@@ -324,6 +340,7 @@ Scope {
     quickMode: root.quickMode,
     hubMode: root.quickPaneKey === "hub",
     compact: root.compactLauncher,
+    tall: !root.quickMode && (root.fileSide || root.zotMode),
     headerVisible: !root.quickMode && root.sectionName !== "",
     cmdVisible: !root.quickMode,
     // "=" budgets 3 extra rows for the legend card (~120 px); a shown `:def` result 5 (a ":" query is
@@ -1168,8 +1185,10 @@ Scope {
     if (root.quickMode)
       return "↑↓ panel · esc leave"
     if (root.argArmed) return "type argument · ↩ go · tab results"
-    if (root.fileMode) return "↑↓ / tab · ↩ open · ⇧↩ show in folder · esc back"
-    if (root.categoryFilter === "Zotero") return "↑↓ / tab · ↩ open · ⇧↩ copy \\cite · esc back"
+    // Preview off = the narrow list card: the short form (the long one ran into the title).
+    if (root.fileMode) return root.filePreviewOn ? "↑↓ / tab · ↩ open · ⇧↩ show in folder · ⌃↩ copy path · ⌃P preview · esc back"
+      : "↩ open · ⇧↩ show in folder · ⌃↩ copy path · ⌃P preview"
+    if (root.categoryFilter === "Zotero") return "↑↓ / tab · ↩ open · ⇧↩ copy \\cite · ⌃↩ in Zotero · esc back"
     if (root.calcMode) return "↑↓ history · ↩ copy · esc close"
     if (root.projectMode) return "↑↓ / tab · ↩ Neovim · ⌃↩ shell · ⇧↩ Thunar · esc close"
     if (root.categoryFilter === "Keys") return "↓ / tab · ↩ run · esc back"
@@ -1472,6 +1491,13 @@ Scope {
     root.selectDeckIndex(idx)
   }
 
+  // Backup pane at a folder (IPC `launcher backupAt <path>`): the pane takes the path once.
+  property string backupStartPath: ""
+  function openBackupAt(path) {
+    root.backupStartPath = path
+    if (!(root.shouldShow && root.quickMode && root.quickPaneKey === "backup")) root.openQuick("backup")
+  }
+
   function closeLauncher() {
     shouldShow = false
   }
@@ -1602,6 +1628,7 @@ Scope {
     }
     if (/^night(\s|$)/.test(term)) return root.nightRows(value.substring(1))
     if (/^dnd(\s|$)/.test(term)) return root.dndRows(value.substring(1))
+    if (/^awake(\s|$)/.test(term)) return root.awakeRows(value.substring(1))
     const actions = root.quickActions.filter(a => root.actionMatches(a, term))
     if (actions.length === 0) {
       return [{ id: "action-empty", name: "No action found", comment: term, glyph: "󰅙", special: "noop" }]
@@ -1636,6 +1663,23 @@ Scope {
     return [toggle, sched.length === 2
       ? row("night-sched-off", "Schedule · " + sched[0] + " → " + sched[1], "↩ turns the schedule off · :night 22:00 6:30 changes it", ["schedule", "off"])
       : { id: "night-sched-hint", name: "No schedule · :night 21:00 7:00", comment: "warm every evening, off in the morning", glyph: "󰖔", special: "noop" }]
+  }
+
+  // ":awake" alone lists presets; ":awake 2h" / ":awake 18:00" / ":awake off" one row (ArgCommands.parseAwake). The bar's
+  // cup counts down and the idle chain is back by itself (asahi-stay-awake until <epoch>).
+  function awakeRows(text) {
+    const now = new Date()
+    const row = (id, name, until, off) => ({ id: id, name: name, glyph: "󰅶", special: "action",
+      comment: off ? "dim, lock and sleep as usual" : "no dim, lock or sleep" + (until ? " · back by itself" : ""),
+      command: [root.binDir + "/asahi-stay-awake"].concat(off ? ["off"] : until ? ["until", String(Math.round(until / 1000))] : ["on"]) })
+    const p = ArgCommands.parseAwake(text, now)
+    if (p) return [p.off ? row("awake-off", "Stay awake · off", 0, true) : row("awake-set", "Stay awake · " + p.label, p.until)]
+    if (/^awake\s+\S/i.test(text.trim()))
+      return [{ id: "awake-bad", name: "Stay awake: 30m · 2h · 18:00 · off", comment: "not understood", glyph: "󰅶", special: "noop" }]
+    const t = now.getTime()
+    return [row("awake-30", "Stay awake · for 30 minutes", t + 1800000), row("awake-60", "Stay awake · for 1 hour", t + 3600000),
+      row("awake-120", "Stay awake · for 2 hours", t + 7200000), row("awake-240", "Stay awake · for 4 hours", t + 14400000),
+      row("awake-on", "Stay awake · until turned off", 0), row("awake-off", "Stay awake · off", 0, true)]
   }
 
   function dndRows(text) {
@@ -2395,6 +2439,13 @@ Scope {
     printErrors: false
     onLoaded: root.appActionsOn = appActionsFile.text().trim() !== "off"
   }
+  FileView {
+    id: filePreviewFile
+    path: Quickshell.env("HOME") + "/.local/state/asahi/launcher-file-preview"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.filePreviewOn = filePreviewFile.text().trim() !== "off"
+  }
 
   // --- Keyboard shortcuts: parse `hyprctl binds` into { combo, desc } rows.
   function scanKeyBinds() {
@@ -3090,9 +3141,11 @@ Scope {
     const e = Data.fileExt(p)
     return e === "pdf"
   }
+  function isVideoFile(p) { return !!p && Data.videoExts.indexOf(Data.fileExt(p)) >= 0 }
 
   property string filePreviewText: ""
   property string filePreviewMeta: ""
+  property var fileFacts: null   // Data.fileFacts of the selected file
   property string pdfPreviewPath: ""
   property int pdfPreviewVersion: 0
 
@@ -3115,9 +3168,18 @@ Scope {
   }
 
   function updateFilePreview() {
-    if (!root.fileMode) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0; return }
+    if (!root.fileSide) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0; return }
     const p = root.currentFilePath()
-    if (!p) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0; return }
+    if (!p) {
+      root.filePreviewText = ""; root.filePreviewMeta = ""; root.fileFacts = null; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0
+      return
+    }
+    // Kind, size, date and one fact of its kind (pixels, pages, length, lines) for the line under the path.
+    const kind = root.isPdfFile(p) ? "pdf" : root.isTextFile(p) ? "text" : root.isImageFile(p) ? "" : "media"
+    root.startPreview(factsProc, p, ["sh", "-c", "stat -c '%s %Y' \"$1\" && file -b \"$1\"; case \"$2\" in "
+      + "pdf) pdfinfo \"$1\" 2>/dev/null | grep '^Pages:';; text) wc -l < \"$1\";; "
+      + "media) ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of default=nw=1:nk=1 \"$1\" 2>/dev/null;; "
+      + "esac", "sh", p, kind])
     if (root.isImageFile(p)) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0; return }
     if (root.isTextFile(p)) {
       // fire head for preview text (reuse style from file logic)
@@ -3127,23 +3189,26 @@ Scope {
       root.startPreview(headProc, p, ["head", "-c", "2048", p])
       return
     }
-    if (root.isPdfFile(p)) {
+    if (root.isPdfFile(p) || root.isVideoFile(p)) {
       root.filePreviewText = ""
-      root.filePreviewMeta = "PDF preview…"
+      root.filePreviewMeta = "Preview…"
       root.pdfPreviewVersion = 0
       root.pdfPreviewPath = ""
       // One file in the private runtime dir (one 0644 PNG per PDF in /tmp stayed readable until reboot).
       const base = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/launcher-pdf"
-      root.startPreview(pdfProc, p, ["pdftoppm", "-png", "-f", "1", "-l", "1", "-r", "100", "-singlefile", p, base])
+      // A video: the frame at 0.5 s, else its first one (a clip shorter than that); none = exit 1.
+      const frame = "ffmpeg -v error -y $3 -i \"$1\" -frames:v 1 -vf scale=720:-2 \"$2.png\" </dev/null 2>/dev/null; [ -s \"$2.png\" ]"
+      root.startPreview(pdfProc, p, root.isPdfFile(p)
+        ? ["pdftoppm", "-png", "-f", "1", "-l", "1", "-r", "100", "-singlefile", p, base]
+        : ["sh", "-c", "rm -f \"$2.png\"; set -- \"$1\" \"$2\" '-ss 0.5'; " + frame + " || { set -- \"$1\" \"$2\" ''; " + frame + "; }",
+           "sh", p, base])
       // on success, pdfProc onExited sets pdfPreviewPath and bumps version
       return
     }
-    // meta
     root.filePreviewText = ""
+    root.filePreviewMeta = ""
     root.pdfPreviewPath = ""
     root.pdfPreviewVersion = 0
-    root.startPreview(metaProc, p,
-      ["sh", "-c", "stat -c 'SIZE %s B  MTIME %y' \"$1\" 2>/dev/null; printf 'MIME '; file -b --mime-type \"$1\" 2>/dev/null", "sh", p])
   }
 
   Process {
@@ -3156,12 +3221,12 @@ Scope {
     }
   }
   Process {
-    id: metaProc
+    id: factsProc
     property string forPath: ""
-    stdout: StdioCollector { id: metaOut }
-    onExited: code => {
-      if (root.previewStale(metaProc)) return
-      if (code === 0) root.filePreviewMeta = (metaOut.text || "").trim()
+    stdout: StdioCollector { id: factsOut }
+    onExited: {
+      if (root.previewStale(factsProc)) return
+      root.fileFacts = Data.fileFacts(factsOut.text, factsProc.forPath)
     }
   }
 
@@ -3171,7 +3236,7 @@ Scope {
     onExited: code => {
       if (root.previewStale(pdfProc)) return
       if (code !== 0) {
-        root.filePreviewMeta = "PDF preview failed (need pdftoppm?)"
+        root.filePreviewMeta = "No preview"
         root.pdfPreviewPath = ""
       } else {
         // file now exists; set path to trigger Image load (no pre-load cannot-open)
@@ -3511,7 +3576,8 @@ Scope {
             }
 
             Keys.onEscapePressed: root.handleEscape()
-            // Shift+Enter: a file row shows it in its folder; a Zotero row copies \cite{citekey}; a project opens in Thunar.
+            // Shift+Enter: a file row shows it in its folder (Ctrl+Enter copies its path); a Zotero row copies \cite{citekey};
+            // a project opens in Thunar.
             Keys.onReturnPressed: event => {
               const e = root.currentResultEntry()
               if (!root.quickMode && e && e.confirm) { if (!event.isAutoRepeat) root.startHold(e); return }
@@ -3520,6 +3586,10 @@ Scope {
                 // A shell in the repo (git pull, uv run, claude) instead of Neovim.
                 Quickshell.execDetached({ command: [root.binDir + "/asahi-launch-tui", Quickshell.env("SHELL") || "zsh"], workingDirectory: e.path })
                 root.closeLauncher()
+              } else if ((event.modifiers & Qt.ControlModifier) && e && e.special === "file" && e.path) {
+                root.copyText(e.path); root.closeLauncher()
+              } else if ((event.modifiers & Qt.ControlModifier) && e && e.special === "zotero") {
+                Quickshell.execDetached([root.binDir + "/asahi-launch", "xdg-open", e.select]); root.closeLauncher()   // the item in Zotero
               } else if (shift && e && e.special === "file" && e.path) root.revealPath(e.path)
               else if (shift && e && e.special === "zotero" && e.citekey) { root.copyText(Papers.cite(e.citekey)); root.closeLauncher() }
               else if (shift && e && e.shift) root.launchApp(e.shift)   // a project in Thunar
@@ -3559,6 +3629,11 @@ Scope {
               }
               if ((event.key === Qt.Key_Down || ctrlDown) && root.walkCalcHistory(-1)) {
                 event.accepted = true
+                return
+              }
+              if (ctrl && event.key === Qt.Key_P && root.fileMode) {
+                event.accepted = true
+                root.toggleFilePreview()
                 return
               }
               if (ctrl && event.key === Qt.Key_H) {
@@ -3615,7 +3690,7 @@ Scope {
             anchors.fill: parent
 
             readonly property real listFrac: root.quickMode ? 0.22
-              : (root.sideActive ? 0.46 : 1.0)
+              : (root.zotMode ? 0.52 : root.sideActive ? 0.46 : 1.0)   // paper titles are long
             // Icon disc + longest deck label, measured in the selected
             // (DemiBold) face MenuHudTile uses.
             TextMetrics {
@@ -4120,6 +4195,76 @@ Scope {
                   ? (resultsList.currentItem.modelData.address || "") : ""
               }
 
+              // The highlighted paper (`#`): what tells it from its neighbours, and what to do with it.
+              ColumnLayout {
+                id: paperCard
+                readonly property var paper: {
+                  const it = resultsList.currentItem ? resultsList.currentItem.modelData : null
+                  return it && it.special === "zotero" ? it : null
+                }
+                visible: root.zotMode
+                anchors.fill: parent
+                spacing: 6
+
+                Text {
+                  Layout.fillWidth: true
+                  visible: !!paperCard.paper
+                  text: paperCard.paper ? paperCard.paper.name : ""
+                  textFormat: Text.PlainText
+                  color: Style.menuInk
+                  font.family: root.uiSans; font.pixelSize: root.fontPx(14); font.weight: Font.DemiBold
+                  wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                }
+                Text {
+                  Layout.fillWidth: true
+                  visible: text !== ""
+                  text: paperCard.paper ? paperCard.paper.authors : ""
+                  textFormat: Text.PlainText
+                  color: Style.menuInk
+                  font.family: root.uiSans; font.pixelSize: root.fontPx(11)
+                  wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                }
+                Text {
+                  Layout.fillWidth: true
+                  visible: text !== ""
+                  text: paperCard.paper ? [paperCard.paper.year, paperCard.paper.venue].filter(Boolean).join("  ·  ") : ""
+                  textFormat: Text.PlainText
+                  color: Style.m3onSurfaceVariant
+                  font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.features: Style.fontTabular
+                  wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                }
+                Menu.MenuDivider { Layout.fillWidth: true; visible: !!paperCard.paper }
+                Text {
+                  Layout.fillWidth: true
+                  Layout.fillHeight: true
+                  text: !paperCard.paper ? "" : (paperCard.paper.abstract || "No abstract in Zotero.")
+                  textFormat: Text.PlainText
+                  color: Style.menuInkDeep
+                  opacity: paperCard.paper && paperCard.paper.abstract ? 1 : 0.6
+                  font.family: root.uiSans; font.pixelSize: root.fontPx(11)
+                  lineHeight: 1.25
+                  wrapMode: Text.Wrap; elide: Text.ElideRight
+                  clip: true
+                  // No paper highlighted (the hint row, no match): the library glyph, large and quiet.
+                  Text {
+                    anchors.centerIn: parent
+                    visible: !paperCard.paper
+                    text: "󱉟"
+                    color: Style.m3outlineVariant
+                    font.family: Style.menuMono; font.pixelSize: root.fontPx(72)
+                  }
+                }
+                Flow {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  visible: !!paperCard.paper && paperCard.paper.tags.length > 0
+                  Repeater {
+                    model: paperCard.paper ? paperCard.paper.tags : []
+                    Menu.MenuChip { required property string modelData; fontScale: root.uiFontScale; icon: "󰓹"; label: modelData }
+                  }
+                }
+              }
+
               // file preview (only when not quick detail)
               ColumnLayout {
                 visible: root.fileMode && !root.quickMode
@@ -4151,6 +4296,20 @@ Scope {
                   opacity: 0.7
                   elide: Text.ElideLeft
                 }
+                // "MP4 video · 579 KiB · today 15:27 · 1280 × 720 · 0:12"
+                Text {
+                  Layout.fillWidth: true
+                  visible: text !== ""
+                  text: {
+                    const f = root.fileFacts
+                    return f ? [f.kind, root.prettyBytes(f.bytes), Data.fileWhen(f.mtime, Date.now() / 1000)].concat(f.extra).join("  ·  ") : ""
+                  }
+                  textFormat: Text.PlainText
+                  color: Style.m3onSurfaceVariant
+                  font.family: root.uiSans; font.features: Style.fontTabular
+                  font.pixelSize: root.fontPx(11)
+                  elide: Text.ElideRight
+                }
                 Menu.MenuDivider { Layout.fillWidth: true }
 
                 Item {
@@ -4162,7 +4321,9 @@ Scope {
                     anchors.fill: parent
                     anchors.margins: 4
                     visible: root.fileMode && resultsList.currentItem && resultsList.currentItem.modelData && root.isImageFile(resultsList.currentItem.modelData.path || "")
-                    source: root.fileMode && resultsList.currentItem && resultsList.currentItem.modelData && root.isImageFile(resultsList.currentItem.modelData.path || "") && resultsList.currentItem.modelData.path ? "file://" + resultsList.currentItem.modelData.path : ""
+                    source: root.fileSide && resultsList.currentItem && resultsList.currentItem.modelData
+                      && root.isImageFile(resultsList.currentItem.modelData.path || "") && resultsList.currentItem.modelData.path
+                      ? "file://" + resultsList.currentItem.modelData.path : ""
                     fillMode: Image.PreserveAspectFit
                     // Decode at preview size, not full resolution.
                     sourceSize.width: 1024
@@ -4173,8 +4334,9 @@ Scope {
                   Image {
                     anchors.fill: parent
                     anchors.margins: 4
-                    visible: root.fileMode && resultsList.currentItem && resultsList.currentItem.modelData && root.isPdfFile(resultsList.currentItem.modelData.path || "")
-                    source: root.fileMode && resultsList.currentItem && resultsList.currentItem.modelData && root.isPdfFile(resultsList.currentItem.modelData.path || "") && root.pdfPreviewPath ? root.pdfPreviewPath : ""
+                    // First page of a PDF, a frame of a video.
+                    visible: root.fileMode && root.pdfPreviewPath !== ""
+                    source: visible ? root.pdfPreviewPath : ""
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
@@ -4190,19 +4352,28 @@ Scope {
                     font.family: root.uiFont
                     font.pixelSize: root.fontPx(10)
                     wrapMode: Text.Wrap
-                    elide: Text.ElideRight
-                    maximumLineCount: 18
+                    elide: Text.ElideRight   // by height
                   }
 
                   Text {
                     anchors.fill: parent
                     anchors.margins: 4
-                    visible: root.fileMode && resultsList.currentItem && resultsList.currentItem.modelData && !root.isImageFile(resultsList.currentItem.modelData.path || "") && !root.isTextFile(resultsList.currentItem.modelData.path || "") && !(root.isPdfFile(resultsList.currentItem.modelData.path || "") && !root.filePreviewMeta)
+                    visible: root.fileMode && root.filePreviewMeta !== ""
                     text: root.filePreviewMeta
                     color: Style.menuInkDeep
                     font.family: Style.fontData
                     font.pixelSize: root.fontPx(10)
                     wrapMode: Text.Wrap
+                  }
+                  // No picture of this kind (archive, audio, binary): its glyph, large and quiet.
+                  Text {
+                    anchors.centerIn: parent
+                    visible: root.fileMode && root.currentFilePath() !== "" && root.filePreviewMeta === "" && root.pdfPreviewPath === ""
+                      && !root.isImageFile(root.currentFilePath()) && !root.isTextFile(root.currentFilePath())
+                    text: root.fileGlyph(Data.basename(root.currentFilePath()), false)
+                    color: Style.m3outlineVariant
+                    font.family: Style.menuMono
+                    font.pixelSize: root.fontPx(72)
                   }
                 }
               }
@@ -4234,6 +4405,39 @@ Scope {
           // A command line reads as one: mono (fontData); a plain comment stays sans.
           font.family: text.startsWith("$ ") ? Style.fontData : root.uiSans
           font.pixelSize: root.fontPx(11)
+          rightPadding: rowActions.width > 0 ? rowActions.width + 10 : 0
+          // The highlighted file's / paper's actions sit on this line: the side card's height is all the preview's.
+          Row {
+            id: rowActions
+            readonly property string file: root.fileMode && !root.quickMode ? root.currentFilePath() : ""
+            readonly property var paper: root.zotMode ? paperCard.paper : null
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            RowPill {
+              visible: root.fileMode && !root.quickMode; icon: root.filePreviewOn ? "󰈈" : "󰈉"; label: "Preview"
+              selected: root.filePreviewOn; onClicked: root.toggleFilePreview()
+            }
+            RowPill { visible: rowActions.file !== ""; icon: "󰏌"; label: "Open"; onClicked: root.launchCurrent() }
+            RowPill { visible: rowActions.file !== ""; icon: "󰉋"; label: "Show in folder"; onClicked: root.revealPath(rowActions.file) }
+            RowPill {
+              visible: rowActions.file !== ""; icon: "󰆏"; label: "Copy path"
+              onClicked: { root.copyText(rowActions.file); root.closeLauncher() }
+            }
+            RowPill { visible: !!rowActions.paper && rowActions.paper.pdf !== ""; icon: "󰈦"; label: "Open PDF"; onClicked: root.launchCurrent() }
+            RowPill {
+              visible: !!rowActions.paper; icon: "󱉟"; label: "In Zotero"
+              onClicked: { Quickshell.execDetached([root.binDir + "/asahi-launch", "xdg-open", rowActions.paper.select]); root.closeLauncher() }
+            }
+            RowPill {
+              visible: !!rowActions.paper && rowActions.paper.link !== ""; icon: "󰌹"; label: "Web page"
+              onClicked: { Quickshell.execDetached([root.binDir + "/asahi-launch", "xdg-open", rowActions.paper.link]); root.closeLauncher() }
+            }
+            RowPill {
+              visible: !!rowActions.paper && rowActions.paper.citekey !== ""; icon: "󰆏"; label: "\\cite"
+              onClicked: { root.copyText(Papers.cite(rowActions.paper.citekey)); root.closeLauncher() }
+            }
+          }
         }
 
       }

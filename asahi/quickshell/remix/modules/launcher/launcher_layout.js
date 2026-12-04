@@ -262,7 +262,8 @@ function launcherLayout(opts) {
   })
   const chrome = chromeInfo.chrome
 
-  let cardHeight = Math.min(roundPx(screenH * CARD_MAX_FRAC), maxCard)
+  // opts.tall (Files / Zotero): the side card shows a page or an abstract, so the card takes all the margins leave.
+  let cardHeight = opts.tall ? maxCard : Math.min(roundPx(screenH * CARD_MAX_FRAC), maxCard)
   if (compact) {
     const rows = Math.max(COMPACT_ROWS_MIN, opts.rowCount == null ? 8 : Number(opts.rowCount) || 0)
     // Rows with a subtitle render at rowHTall; budgeting them at rowH hid the last one.

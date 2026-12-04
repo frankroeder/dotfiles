@@ -9,7 +9,7 @@ import "../../../"
 // Screensaver pane (idea: omarchy quattro's screensaver picker, #20822): the saver's scenes as live tiles — its own
 // .qsb shaders at ~15 fps, only while the pane shows. A click takes a scene in or out of the rotation (one always
 // stays), a right-click runs the saver on that scene alone, the row below sets how long each runs. Kept in ~/.local/state/asahi/screensaver.json ({"off": [names],
-// "cycle": s}), which the saver watches. `root` is the LauncherWindow.
+// "cycle": s, "clock": bool}), which the saver watches. `root` is the LauncherWindow.
 Item {
   id: saverPane
   property var root
@@ -161,6 +161,11 @@ Item {
         model: saverPane.cycles.map(s => ({ label: s < 60 ? s + " s" : s / 60 + " min" }))
         current: saverPane.cycles.indexOf(Number(saverPane.cfg.cycle) || 22)
         onActivated: index => saverPane.save(Object.assign({}, saverPane.cfg, { cycle: saverPane.cycles[index] }))
+      }
+      Menu.MenuPill {
+        implicitHeight: 26; fontScale: saverPane.root.uiFontScale
+        icon: "󰥔"; label: "Clock"; selected: !!saverPane.cfg.clock
+        onClicked: saverPane.save(Object.assign({}, saverPane.cfg, { clock: !saverPane.cfg.clock }))
       }
       Item { Layout.fillWidth: true }
       Text {

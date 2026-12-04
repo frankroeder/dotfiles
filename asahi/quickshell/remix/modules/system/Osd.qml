@@ -149,11 +149,15 @@ Scope {
     }
   }
   FileView {
+    id: awakeFlag
     path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-stay-awake"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: root.mode("awake", true, "󰅶", "Stay awake", "On")
+    onLoaded: {
+      const end = parseInt(awakeFlag.text()) || 0   // a timed one (":awake 2h") holds the second it ends at
+      root.mode("awake", true, "󰅶", "Stay awake", end > 0 ? "Until " + Qt.formatTime(new Date(end * 1000), "HH:mm") : "On")
+    }
     onLoadFailed: root.mode("awake", false, "󰅶", "Stay awake", "Off")
   }
 

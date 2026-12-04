@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke tests for asahi-timemachine. Fake restic / sftp / notify-send, no drive, no network.
+# Smoke tests for asahi-timemachine. Fake restic / sftp / notify-send / nmcli, no drive, no network.
 
 set -euo pipefail
 
@@ -50,6 +50,11 @@ EOF
 cat >"$tmp/bin/timeout" <<'EOF'
 #!/bin/sh
 case "$*" in */dev/tcp/*) [ -z "$FAKE_OFFLINE" ] ;; *) shift; exec "$@" ;; esac
+EOF
+# NetworkManager's metered answer for the default route (FAKE_METERED, default "no").
+cat >"$tmp/bin/nmcli" <<'EOF'
+#!/bin/sh
+echo "${FAKE_METERED:-no}"
 EOF
 chmod +x "$tmp/bin"/*
 echo pw >"$tmp/cfg/asahi-timemachine/password"
@@ -193,6 +198,20 @@ fi
 
 # Timer runs below: make a backup due.
 jq --arg t "$(date -u -d '-4 days' +%FT%TZ)" '.last_success = $t' "$state" >"$state.x" && mv "$state.x" "$state"
+: >"$tmp/restic.log"
+FAKE_METERED="yes (guessed)" tm run >/dev/null
+if [ "$(jq -r .state "$state")" = metered ] && ! grep -q "^restic\|^notify" "$tmp/restic.log"; then
+  pass "timer run on a metered network (hotspot) → waits: metered state, no restic, silent"
+else
+  fail_at "metered: $(cat "$state") / $(cat "$tmp/restic.log")"
+fi
+FAKE_METERED=yes tm run --force >/dev/null
+if [ "$(jq -r .state "$state")" = metered ] && ! grep -q '^restic' "$tmp/restic.log" \
+  && [ "$(grep -c '^notify.*Backup not started' "$tmp/restic.log")" = 1 ]; then
+  pass "Back up now on a metered network does not run either: one toast says why"
+else
+  fail_at "metered --force: $(cat "$state") / $(cat "$tmp/restic.log")"
+fi
 : >"$tmp/restic.log"
 rc=0
 FAKE_FAIL=backup FAKE_ERR='Fatal: failed to refresh lock in time' tm run >/dev/null 2>&1 || rc=$?

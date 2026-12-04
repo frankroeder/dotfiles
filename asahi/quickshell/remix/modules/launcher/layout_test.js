@@ -129,6 +129,12 @@ assert(
   systemRows.bodyHeight >= 5 * systemRows.rowHTall,
   "5 subtitled System rows fit without scrolling (" + systemRows.bodyHeight + " >= " + 5 * systemRows.rowHTall + ")"
 );
+const sidePlain = launcherLayout({ screenW: 1512, screenH: 982, sideActive: true, quickMode: false, headerVisible: true });
+const sideTall = launcherLayout({ screenW: 1512, screenH: 982, sideActive: true, quickMode: false, headerVisible: true, tall: true });
+assert(
+  sideTall.cardHeight > sidePlain.cardHeight && sideTall.cardY === sidePlain.cardY && sideTall.cardY + sideTall.cardHeight < 982,
+  "tall (Files / Zotero) card takes the room down to the bottom gap (" + sidePlain.cardHeight + " → " + sideTall.cardHeight + ")"
+);
 const twoHit = launcherLayout({
   screenW: 1920, screenH: 1080, sideActive: false, quickMode: false,
   compact: true, rowCount: 2, headerVisible: true, tileCount: 2

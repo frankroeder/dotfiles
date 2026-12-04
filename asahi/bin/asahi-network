@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Output JSON { "text": bar glyph, "tooltip": multi-line details, "name": connection, "vpn", "vpnName", "vpnSince", "connectivity" }
+# Output JSON { "text": bar glyph, "tooltip": multi-line details, "name": connection, "vpn", "vpnName", "vpnUuid", "vpnSince",
+#               "connectivity", "metered": the default route is metered (phone hotspot),
+#               "meteredBytes": what that link carried since it came up }
 # --bar: no Wi-Fi tooltip (the bar chip shows only the icon).
 
 fmt_age() {
@@ -54,8 +56,33 @@ fi
 dev_status="$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true)"
 
 # Cached NM state (no re-check: instant, no probe traffic). Strict set: anything else is unknown.
-connectivity=$(nmcli -t -f CONNECTIVITY general 2>/dev/null || echo unknown)
+# METERED is the default route's: "yes" from the profile (Details sheet), "yes (guessed)" for a phone hotspot.
+general=$(nmcli -t -f CONNECTIVITY,METERED general 2>/dev/null || echo unknown)
+connectivity=${general%%:*}
 case "$connectivity" in full|limited|portal|none|unknown) ;; *) connectivity=unknown ;; esac
+metered=false
+case "$general" in *:yes*) metered=true ;; esac
+
+# Bytes (rx + tx) the metered device carried since its link came up: its counters now minus their value when this
+# script first saw the activation (NM's ActiveConnection path, a new one per connect; the bar runs us within a second
+# of every NetworkManager change). The baseline lives in XDG_RUNTIME_DIR: gone with the session, like the counters.
+metered_bytes=0
+if $metered; then
+  read -r mdev mpath < <(nmcli -t -f GENERAL.DEVICE,GENERAL.METERED,GENERAL.CON-PATH dev show 2>/dev/null | awk -F: '
+    $1 == "GENERAL.DEVICE" { d = $2 } $1 == "GENERAL.METERED" { m = $2 }
+    $1 == "GENERAL.CON-PATH" && m ~ /^yes/ && $2 != "" { print d, $2; exit }') || true
+  if [ -n "${mdev:-}" ] && [ -r "/sys/class/net/$mdev/statistics/rx_bytes" ]; then
+    used=$(( $(cat "/sys/class/net/$mdev/statistics/rx_bytes") + $(cat "/sys/class/net/$mdev/statistics/tx_bytes") ))
+    basef="${XDG_RUNTIME_DIR:-/tmp}/asahi-metered"
+    bpath="" base=0
+    if [ -r "$basef" ]; then read -r bpath base <"$basef" || true; fi
+    if [ "$bpath" != "$mpath" ] || (( used < base )); then
+      base=$used
+      echo "$mpath $base" >"$basef.$$" && mv "$basef.$$" "$basef"
+    fi
+    metered_bytes=$(( used - base ))
+  fi
+fi
 
 # The bar prefers ethernet over wifi; the pane (no --bar) wants the Wi-Fi card's details whenever Wi-Fi is
 # up. Ignore tun/vpn/wireguard — those are overlay, not the underlay the bar icon should represent.
@@ -120,22 +147,26 @@ build_ethernet_tooltip() {
 }
 
 vpn_name=""
+vpn_uuid=""   # the NetworkManager profile ("" for an external tunnel): BarData's "VPN dropped" toast reconnects by it
 vpn_kind=""
 while IFS= read -r line; do
   [ -z "$line" ] && continue
-  # NAME:TYPE:ACTIVE — TYPE/ACTIVE never contain ':', so peel them off the end.
+  # NAME:UUID:TYPE:ACTIVE — the last three never contain ':', so peel them off the end.
   active=${line##*:}
   name=${line%:*}
   type=${name##*:}
   name=${name%:*}
+  uuid=${name##*:}
+  name=${name%:*}
   name=${name//\\:/:}
   if [ "$active" = "yes" ] && { [ "$type" = "vpn" ] || [ "$type" = "wireguard" ]; }; then
     vpn_name=$name
+    vpn_uuid=$uuid
     vpn_kind=$type
     break
   fi
 done <<EOF
-$(nmcli -t -f NAME,TYPE,ACTIVE connection show 2>/dev/null || true)
+$(nmcli -t -f NAME,UUID,TYPE,ACTIVE connection show 2>/dev/null || true)
 EOF
 
 if [ -z "$vpn_name" ]; then
@@ -183,10 +214,12 @@ if [ -z "$line" ]; then
     --arg text "󰤮" \
     --arg tooltip "$( [ -n "$vpn_tooltip" ] && printf '%s' "$vpn_tooltip" || printf 'Disconnected' )" \
     --arg vpn "$vpn_name" \
+    --arg vpnUuid "$vpn_uuid" \
     --argjson vpnUp "$([ -n "$vpn_name" ] && echo true || echo false)" \
     --argjson vpnSince "${vpn_since:-0}" \
     --arg connectivity "none" \
-    '{text:$text, tooltip:$tooltip, name:"", vpn:$vpnUp, vpnName:$vpn, vpnSince:$vpnSince, connectivity:$connectivity}'
+    '{text:$text, tooltip:$tooltip, name:"", vpn:$vpnUp, vpnName:$vpn, vpnUuid:$vpnUuid, vpnSince:$vpnSince, connectivity:$connectivity,
+      metered:false, meteredBytes:0}'
   exit 0
 fi
 
@@ -220,7 +253,9 @@ jq -cn \
   --arg tooltip "$tooltip" \
   --arg name "$conn" \
   --arg vpn "$vpn_name" \
+  --arg vpnUuid "$vpn_uuid" \
   --argjson vpnUp "$([ -n "$vpn_name" ] && echo true || echo false)" \
   --argjson vpnSince "${vpn_since:-0}" \
-  --arg connectivity "$connectivity" \
-  '{text:$text, tooltip:$tooltip, name:$name, vpn:$vpnUp, vpnName:$vpn, vpnSince:$vpnSince, connectivity:$connectivity}'
+  --arg connectivity "$connectivity" --argjson metered "$metered" --argjson meteredBytes "$metered_bytes" \
+  '{text:$text, tooltip:$tooltip, name:$name, vpn:$vpnUp, vpnName:$vpn, vpnUuid:$vpnUuid, vpnSince:$vpnSince, connectivity:$connectivity,
+    metered:$metered, meteredBytes:$meteredBytes}'

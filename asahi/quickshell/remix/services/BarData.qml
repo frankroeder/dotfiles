@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "../modules/bar/BarModel.js" as BarModel
 
 // What every bar shows, fetched once: with two bars each one polled, forked and parsed the same data
 // (two dnf checks, two nmcli monitors, two `hyprctl clients` per window event). Bars bind to this.
@@ -96,7 +97,7 @@ Singleton {
     path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-idle-wake"
     watchChanges: true
     printErrors: false
-    onFileChanged: root.clockEpoch++
+    onFileChanged: { root.clockEpoch++; root.wokeAt = Date.now() }
   }
 
   Timer { interval: 3000; running: !root.locked; repeat: true; triggeredOnStart: true; onTriggered: root.sampleStats() }
@@ -174,10 +175,12 @@ Singleton {
     id: updatesProc
     // No --cacheonly: as a user it reads ~/.cache/libdnf5 even when days old (asahi-pkg updates).
     // Offline (exit 1) falls back to the cache, so known updates do not vanish from the bar. Then the Flatpaks
-    // (remote-ls, offline its cache): Firefox and the other apps update there.
-    command: ["sh", "-c", "dnf check-update -q >/dev/null 2>&1; c=$?; "
+    // (remote-ls, offline its cache): Firefox and the other apps update there. On a metered default route (a phone
+    // hotspot, NetworkManager's "yes" / "yes (guessed)") both read their caches only, like offline.
+    command: ["sh", "-c", "case $(nmcli -t -f METERED general 2>/dev/null) in yes*) m=1;; *) m=;; esac; "
+      + "if [ -n \"$m\" ]; then c=1; else dnf check-update -q >/dev/null 2>&1; c=$?; fi; "
       + "[ $c = 1 ] && { dnf check-update --cacheonly -q >/dev/null 2>&1; c=$?; }; [ $c = 100 ] && { echo 1; exit; }; "
-      + "f=$(flatpak remote-ls --updates --columns=application 2>/dev/null) "
+      + "f=$([ -z \"$m\" ] && flatpak remote-ls --updates --columns=application 2>/dev/null) "
       + "|| f=$(flatpak remote-ls --updates --cached --columns=application 2>/dev/null); [ -n \"$f\" ] && echo 1 || echo 0"]
     stdout: StdioCollector { onStreamFinished: root.updatesAvailable = text.trim() === "1" }
   }
@@ -254,7 +257,20 @@ Singleton {
   property string netConnectivity: "unknown"
   property bool vpnUp: false
   property string vpnName: ""
+  property string vpnUuid: ""   // the NetworkManager profile; "" for an external tunnel
   property int vpnSince: 0
+  // "VPN dropped" toast (BarModel.vpnDropped): the VPN went by itself while its link stayed up. Expected, so silent:
+  // the Network pane switched it off (it stamps vpnOffAt), or the machine just woke (wokeAt: a suspend takes all down).
+  property real vpnOffAt: 0
+  property real wokeAt: 0
+  function vpnDropToast(name, uuid) {
+    // notify-send waits, detached, for the click or the card closing; a failed reconnect says why.
+    Quickshell.execDetached(["sh", "-c",
+      "a=$(notify-send -a Network -A reconnect=Reconnect 'VPN dropped' \"$1 went down, the network is still up\"); " +
+      "[ \"$a\" = reconnect ] || exit 0; " +
+      "e=$(nmcli -w 30 connection up uuid \"$2\" 2>&1) || notify-send -a Network 'VPN reconnect failed' \"$e\"",
+      "sh", name, uuid])
+  }
   function refreshNet() { if (!netProc.running) netProc.running = true }
   Process {
     id: netProc
@@ -263,11 +279,15 @@ Singleton {
       onStreamFinished: {
         try {
           const data = JSON.parse(text.trim())
+          const now = Date.now()
+          if (BarModel.vpnDropped({ vpn: root.vpnUp, uuid: root.vpnUuid, link: root.netName }, { vpn: !!data.vpn, link: data.name || "" },
+            now - root.vpnOffAt < 15000 || now - root.wokeAt < 30000)) root.vpnDropToast(root.vpnName, root.vpnUuid)
           root.netText = data.text || "󰤮"
           root.netName = data.name || ""
           root.netConnectivity = data.connectivity || "unknown"
           root.vpnUp = !!data.vpn
           root.vpnName = data.vpnName || ""
+          root.vpnUuid = data.vpnUuid || ""
           root.vpnSince = Number(data.vpnSince) || 0
         } catch (e) {}
       }

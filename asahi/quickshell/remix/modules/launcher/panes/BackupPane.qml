@@ -83,11 +83,21 @@ Item {
     snapsState = "loading"
     snapProc.running = true
   }
+  // Thunar › "Browse backups of this" (launcher backupAt): start in that folder, once.
+  function startPath() {
+    const p = root.backupStartPath
+    root.backupStartPath = ""
+    return p || home
+  }
+  Connections {
+    target: root
+    function onBackupStartPathChanged() { if (root.backupStartPath && tmRoot.selected) tmRoot.browse(tmRoot.startPath()) }
+  }
   function useSnapshots(list) {
     snapshots = list
     if (!selected && list.length > 0) {
       selected = list[0]
-      browse(home)
+      browse(startPath())
     }
   }
   function browse(path) {
@@ -211,7 +221,7 @@ Item {
 
   readonly property string tmState: status.running ? "running" : (status.state || (status.ready ? "idle" : "setup"))
   readonly property color stateColor: tmState === "failed" ? Style.red
-    : tmState === "offline" || tmState === "interrupted" || status.overdue ? Style.orange : Style.m3secondary
+    : tmState === "offline" || tmState === "interrupted" || tmState === "metered" || status.overdue ? Style.orange : Style.m3secondary
 
   // ---- M3 building blocks (same look as StoragePane) ----
   component Pill: Menu.MenuPill { fontScale: tmRoot.root.uiFontScale }
@@ -276,6 +286,7 @@ Item {
               : tmRoot.status.cleaning ? "Snapshot saved · thinning out old ones…"
               : tmRoot.tmState === "interrupted" ? "Interrupted (stopped, lid closed or network lost) — retries within the hour"
               : tmRoot.tmState === "offline" ? "Backup drive not connected, host not reachable — retries hourly"
+              : tmRoot.tmState === "metered" ? "Waiting: metered network (phone hotspot) — no backup over it"
               : tmRoot.status.last_run && tmRoot.status.last_run.data_added !== undefined
                 ? "Last run added " + root.prettyBytes(tmRoot.status.last_run.data_added)
                   + " in " + tmRoot.dur(tmRoot.status.last_run.total_duration)

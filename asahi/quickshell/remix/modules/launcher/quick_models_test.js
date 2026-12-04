@@ -266,6 +266,14 @@ assert.strictEqual(M.formatHeaderFreq("5180"), "5 GHz")
 assert.strictEqual(M.formatHeaderFreq("6115"), "6 GHz")
 assert.strictEqual(M.formatHeaderFreq(""), "")
 
+// --- metered data used: a data plan's decimal units ---
+assert.strictEqual(M.formatData(0), "0 MB")
+assert.strictEqual(M.formatData(-5), "0 MB")
+assert.strictEqual(M.formatData(849.6e6), "850 MB")
+assert.strictEqual(M.formatData(999.6e6), "1.0 GB")   // never "1000 MB"
+assert.strictEqual(M.formatData(1.24e9), "1.2 GB")
+assert.strictEqual(M.formatData(23.45e9), "23.4 GB")
+
 // --- public IP ---
 assert.strictEqual(M.parsePublicIp("1.2.3.4\n"), "1.2.3.4")
 assert.strictEqual(M.parsePublicIp("256.0.0.1"), "")

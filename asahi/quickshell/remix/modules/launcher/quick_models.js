@@ -984,6 +984,13 @@ function formatRate(bps) {
   return (n / 1048576).toFixed(1) + " MB/s"
 }
 
+// Data used on a metered link, in a data plan's decimal units: "0 MB", "850 MB", "1.2 GB".
+function formatData(bytes) {
+  var n = Number(bytes)
+  if (n !== n || n < 0) n = 0
+  return n < 999.5e6 ? Math.round(n / 1e6) + " MB" : (n / 1e9).toFixed(1) + " GB"
+}
+
 // Chip pixel width for Tx/Rx: sized to the longest rate label so the stats
 // row does not reflow as throughput changes. Independent of the current bps.
 var RATE_CHIP_CHARS = 12
@@ -1191,6 +1198,7 @@ if (typeof module !== "undefined") {
     GLYPH_SHIELD: GLYPH_SHIELD,
     GLYPH_SHIELD_LOCK: GLYPH_SHIELD_LOCK,
     formatRate: formatRate,
+    formatData: formatData,
     RATE_CHIP_CHARS: RATE_CHIP_CHARS,
     rateChipWidth: rateChipWidth,
     wifiRadioStatus: wifiRadioStatus,

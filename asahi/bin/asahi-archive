@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Thunar's right-click "Extract here" / "Compress to .zip" (asahi/Thunar/uca.xml). Nothing is overwritten: a taken name
+# gets " 2", " 3", …; a failure is one notification with the tool's last line. A job longer than a second shows one
+# notification with a progress bar and a Cancel button, then its result.
+#
+#   asahi-archive extract <archive>…   each beside itself, into a folder named after it; an archive that holds just
+#                                      one folder (a zipped folder): that folder itself, not a folder in a folder
+#   asahi-archive compress <path>…     the selection into "<first name>.zip" beside the first one
+
+set -u
+shopt -s nullglob dotglob
+
+# "$1$2", or "$1 2$2", "$1 3$2", … while taken
+free() {
+  local p="$1$2" i=2
+  while [ -e "$p" ]; do p="$1 $i$2"; i=$((i + 1)); done
+  printf '%s\n' "$p"
+}
+
+log="$(mktemp)"
+id="" fd="" up=0 shown=0 canceled=0
+trap 'rm -f "$log"; [ -n "${BAR_PID:-}" ] && kill "$BAR_PID"' EXIT
+bus() {
+  gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+    --method "org.freedesktop.Notifications.$1" "${@:2}"
+}
+
+# run <title> <input bytes> <command…>: the command, its output in $log. Still running after a second: one notification
+# with a bar and a Cancel button, replaced in place once a second. The percent is how much of its input the tool has
+# read so far (/proc/<pid>/io). The notification is born from `notify-send -w` (coproc BAR), which prints the button's
+# name when it is clicked and ends when the notification closes ($up): Cancel kills the command ($canceled), a
+# dismissed bar gets no more updates. The updates go through gdbus: notify-send waits on every call that carries a button.
+# Bar and result are transient (never in the notification history: a cancelled job left "Extracting …" there).
+run() {
+  local title="$1" total="$2" pid act rc read_bytes pct new last="${EPOCHREALTIME/[.,]/}"
+  shift 2
+  shown=0
+  "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( up )); then
+      act=""
+      read -r -t 0.1 act <&"$fd" 2>/dev/null
+      rc=$?
+      (( rc == 0 || rc > 128 )) || up=0   # end of file: the notification is closed
+      if [ "$act" = cancel ]; then kill "$pid" 2>/dev/null && canceled=1; break; fi
+    else
+      sleep 0.1
+    fi
+    (( ${EPOCHREALTIME/[.,]/} - last >= 1000000 )) || continue
+    last="${EPOCHREALTIME/[.,]/}"
+    { read -r _ read_bytes <"/proc/$pid/io"; } 2>/dev/null || continue
+    pct=$((read_bytes * 100 / (total + 1)))
+    (( pct > 99 )) && pct=99
+    if (( up )); then
+      new="$(bus Notify Thunar "$id" "" "$title" "" "['cancel', 'Cancel']" "{'value': <$pct>, 'transient': <true>}" "int32 -1")"
+      new="${new#*uint32 }"
+      new="${new%%,*}"
+      # Closed in that very moment (Cancel, dismissed): the call made a new notification. Take it back.
+      [ "$new" = "$id" ] || [ -z "$new" ] || bus CloseNotification "$new" >/dev/null
+      shown=1
+    elif (( ! shown )); then
+      coproc BAR { exec notify-send -a Thunar -e -p -w -A cancel=Cancel -h "int:value:$pct" "$title"; }
+      fd="${BAR[0]:-}"
+      { read -r id <&"$fd"; } 2>/dev/null && up=1 shown=1
+    fi
+  done
+  wait "$pid"
+}
+# The result takes the bar's place (dismissed meanwhile: a new notification); a job that showed no bar says nothing.
+note() { (( ! shown )) || notify-send -a Thunar -e -r "$id" "$1" "$2"; }
+# The error is its own notification (that one stays in the history); a bar still up leaves. Its text: the tool's last
+# line, bsdtar's closing "Error exit delayed from previous errors" aside.
+failed() {
+  local why
+  why="$(grep -av 'Error exit delayed' "$log" | tail -n 1)"
+  [[ "$why" != *"ncorrect passphrase"* ]] || why="Password-protected archives are not supported"
+  (( ! up )) || bus CloseNotification "$id" >/dev/null 2>&1
+  notify-send -a Thunar -i dialog-error "$1" "$why"
+}
+
+cmd="${1:-}"
+[ $# -ge 2 ] || { echo "usage: asahi-archive {extract <archive>… | compress <path>…}" >&2; exit 2; }
+shift
+case "$cmd" in
+  extract)
+    for f in "$@"; do
+      d="${f%.*}"
+      d="$(free "${d%.tar}" "")"
+      mkdir "$d" 2>"$log" || { failed "Could not extract ${f##*/}"; continue; }
+      # --passphrase: an encrypted zip fails at once. Without it bsdtar asks on Thunar's terminal (nobody sees it, the
+      # job hangs), or with no terminal 10 000 times in a row.
+      if ! run "Extracting ${f##*/}" "$(stat -c %s "$f" 2>/dev/null)" bsdtar --passphrase "no prompt" -xf "$f" -C "$d"; then
+        rm -rf "$d"
+        (( canceled )) && break   # Cancel: nothing of this archive stays, the rest of the selection is left alone
+        failed "Could not extract ${f##*/}"
+        continue
+      fi
+      inside=("$d"/*)
+      if [ ${#inside[@]} = 1 ] && [ -d "${inside[0]}" ] && [ ! -L "${inside[0]}" ]; then
+        # The name is looked for once "$d" is out of the way: the folder inside is usually called the same.
+        mv "${inside[0]}" "$d.$$" && rmdir "$d" && to="$(free "${d%/*}/${inside[0]##*/}" "")" && mv "$d.$$" "$to" && d="$to"
+      fi
+      note "Extracted ${f##*/}" "→ ${d##*/}"
+    done
+    ;;
+  compress)
+    # Names relative to the first one's folder (Thunar's folder background starts inside the folder itself).
+    cd "${1%/*}" || exit 1
+    out="$(free "$1" .zip)"
+    total="$(du -sbc -- "${@##*/}" 2>/dev/null | tail -n 1 | cut -f 1)"
+    # -y: a symlink stays a link.
+    if run "Compressing ${1##*/}" "$total" zip -qry "$out" -- "${@##*/}"; then
+      note "Compressed ${1##*/}" "→ ${out##*/}"
+    elif (( ! canceled )); then   # zip removes its unfinished file itself
+      failed "Could not compress ${1##*/}"
+    fi
+    ;;
+  *)
+    echo "usage: asahi-archive {extract <archive>… | compress <path>…}" >&2
+    exit 2
+    ;;
+esac

@@ -597,7 +597,9 @@ relabel filter.
 - **Calculator** (`=` in launcher): `calc_history.js`, own parser, no `eval` (a pasted expression reached launcher
   ids); radians, `30°`; `,` args, `.` decimals; ASCII constants only (`pi`, not `π`); `ans` = last copied result,
   leading `*`/`/`/`^` continues it. Units (`=10 km to mi`, `in` / `to` / `->`; length, mass, time, data, speed,
-  volume, energy, °C/°F/K): `convert()`, 6 significant digits, copies the number; no qalc (not installed), no
+  volume, energy, °C/°F/K): `convert()`, 6 significant digits, copies the number; dates (`=until 24 dec`,
+  `=today + 90 days`, `=15.1.2027 - today`, `=in 6 weeks`: `CalcHist.dates`, own parser, its row leads the list); no
+  qalc (not installed), no
   currency (needs a fetch). History in `~/.local/state/asahi/calc-history.json`. Legend = `CalcHist.LEGEND`.
 - **Launcher search**: empty field = "Search" + quiet keycaps for the prefixes no home row shows (`=` calc, `!` web,
   `~` projects, `dict`, `tab` argument; round 6 — the rows carry `, > : ? ; @ #`). Name tiers exact > prefix > word start > anywhere (`primaryScore`, omarchy AppSearch), then
@@ -650,6 +652,28 @@ relabel filter.
   (`upd_desktop`: "config ok · runs from the next login" or the file:line to fix), a replaced Quickshell a restart hint.
   `--verify-config` fires `config.reloaded` (asahi-hdmi sync ×7, clamshell apply, …): the check runs with
   `ASAHI_VERIFY=1` (monitors.lua's hook returns) and without `HYPRLAND_INSTANCE_SIGNATURE` — never run it bare.
+- **Thunar right-click actions** = `asahi/Thunar/uca.xml` (symlinked; Thunar reads it at start: `thunar -q`, the next
+  window loads it; its own editor rewrites the repo file). A command runs through `/bin/sh -c`; `%%` is a literal
+  percent (`${f%%.*}`); field codes arrive shell-quoted, so never inside quotes (`"%n.zip"` named the file
+  `'name'.zip`);
+  the working directory is the first item's folder, on the folder background the folder itself. Keep the `unique-id`s
+  (shortcuts in `accels.scm` hang on them). Extract here / Compress to .zip = `asahi-archive` (never overwrites: a taken
+  name gets " 2"; a zipped folder comes out as that folder, not a folder in a folder; failure = one card with the
+  tool's last line; `bsdtar --passphrase <dummy>` makes an encrypted zip fail at once ("Password-protected archives
+  are not supported") — bare, bsdtar asks on Thunar's terminal and hangs, or 10 000 times in a row with none; test
+  `asahi_archive_test.sh`, which also lints the XML for quoted field codes). Progress + Cancel (his asks 2026-12-04): a
+  job longer than 1 s = one toast with the bar (`value` hint) and a Cancel button, updated in place once a second, then
+  its result; percent = bytes the tool has read (`/proc/<pid>/io` rchar) of the input size — works for `zip` and every
+  `bsdtar` format without parsing output. The toast is born from `notify-send -w -A cancel=Cancel` (coproc): it prints
+  "cancel" on the click (the tool is killed; Extract removes its folder and leaves the rest of the selection alone,
+  `zip` removes its own temp file) and ends when the toast closes — a dismissed bar gets no more updates (a replace of
+  a gone id makes a new toast each second), its result still comes. Updates go through `gdbus … Notify` and carry the
+  action again: a replace without it drops the button, and `notify-send -A` waits on every call. Bar and result are
+  `transient` (a cancelled bar stayed in the history as "Extracting …"); an error closes the bar and is its own card
+  (kept in the history). Super+comma on the bar = Cancel (its one button).
+  "Browse backups of this" → IPC `launcher backupAt <path>` → `openBackupAt` (BackupPane takes `backupStartPath` once).
+  Testing the real menu in a nested session: give Thunar its own `XDG_RUNTIME_DIR` (+ absolute `WAYLAND_DISPLAY`), else
+  that entry's `qs ipc --any-display` opens the live launcher (it did, 2026-12-04).
 - **Encrypted USB drives** (round 6, omarchy #20099): Storage pane rows of a `crypto_LUKS` partition read "Encrypted" +
   Unlock → passphrase field in the row → `asahi-usb-storage unlock <part>` (passphrase on stdin, `udisksctl unlock
   --key-file /dev/stdin`, never argv), then the cleartext device mounts; Lock / Eject lock it again; a wrong passphrase
@@ -697,8 +721,9 @@ relabel filter.
   `~/Pictures/wallpaper-backup`. Picker centre window loops its clip muted only while the picker is shown
   (`WallpaperCarousel` `Video`, `playing`: hidden, it kept decoding at ~50 % of a core; `WallpaperService.introClip`).
   Decode: QtMultimedia → ffmpeg-free (H.264 via OpenH264 in software; VP9 in hardware, see Intro codecs);
-  ffmpeg-free cannot *encode* H.264 (`libopenh264` can). No clip = nothing happens. qs hot reload missed a replaced
-  file once (2026-11-09): restart qs (Super+Ctrl+Alt+W) when a change does not show.
+  ffmpeg-free cannot *encode* H.264 (`libopenh264` can). No clip = nothing happens. qs hot reload can miss a file
+  replaced by rename (2026-11-09, 2026-12-04; no "Reloading configuration" in its log): the reload then waits for the
+  next create / delete in that file's folder (`touch x; rm x` there), else restart qs (Super+Ctrl+Alt+W).
   **Rejected 2026-11-18** (built and taken out the same day, his words: "do not play video over my windows", "no
   blurred background"): an unlock mode with the clip on the Overlay layer above windows and bar (windows dissolving
   into it at lock, click to skip, the desktop opening out of its end in a soft circle from the Touch ID orb, or out
@@ -870,7 +895,9 @@ relabel filter.
   re-armed). Check `cat /sys/module/hid_magicmouse/parameters/haptic_press`, `journalctl -k | grep magicmouse`; re-arm
   `echo Y | sudo tee /sys/module/hid_magicmouse/parameters/haptic_press` (or reboot). No guard of ours yet (would be a
   root system-sleep hook writing `Y` after every resume).
-- **Trackpad**: `tap_to_click = true`. No touchpad toggle. Pointer feel = `hl.device` curve on `apple-mtp-multi-touch`
+- **Trackpad**: `tap_to_click = true`. No touchpad toggle. 3 fingers sideways = workspace, 4 = the focused window
+  goes along (`general.lua`); floating windows snap to edges / each other (`general.snap`).
+  Pointer feel = `hl.device` curve on `apple-mtp-multi-touch`
   in `input.lua` (libinput ignores `sensitivity` under a custom profile). `hyprctl reload` does **not** reset a device —
   keep the explicit rule, else a bad `hyprctl eval 'hl.device({…})'` survives till reboot; `hl.device` checks names, not
   values. Ghostty `scroll_touchpad = 0.2` rule in `rules.lua` is also the global factor — keep it. DWT: Hyprland default
@@ -1065,7 +1092,9 @@ relabel filter.
   `ID_SECURITY_TOKEN`; a CTAPHID INIT from inside the sandbox answers); **Proton Pass intercepts WebAuthn** (passkeys
   go to Proton, aurora-fido sees nothing): he keeps it so. `fido2-tools` (asahi-touchid) lists / deletes passkeys.
 - **Stay awake**: one flag `$XDG_RUNTIME_DIR/asahi-stay-awake`, owned by `asahi-stay-awake`; hypridle listeners skip
-  under it (`asahi-idle` checks `status`). **Claude Code at work** holds only idle sleep (his ask 2026-11-24: saver,
+  under it (`asahi-idle` checks `status`). Timed: `until <epoch>` writes the end into the flag (empty = open-ended),
+  `status` drops a flag that ran out; launcher `:awake 30m | 2h | 18:00 | off` (`ArgCommands.parseAwake`), the cup
+  counts down (test `asahi_stay_awake_test.sh`). **Claude Code at work** holds only idle sleep (his ask 2026-11-24: saver,
   lock, display off as usual, the agent runs on behind the lock, the lid still sleeps): Claude Code hooks in
   `~/.claude/settings.json` (shared with macOS: each guarded `[ -x …/asahi-claude-activity ] && … || true`) run
   `asahi-claude-activity` — UserPromptSubmit / Pre- / PostToolUse touch `$XDG_RUNTIME_DIR/claude-activity/<session_id>`,
@@ -1112,9 +1141,13 @@ relabel filter.
   hypridle owns `org.freedesktop.ScreenSaver` here). `asahi-lock` stops the saver at start (background; a launcher-started
   saver rendered under the lock and outlived the unlock); `asahi-screensaver stop` kills the instance when its IPC
   (`--any-display`) gets no answer in 2 s. Screensaver pane (round 6, idea: omarchy #20822 picker): Quick tile
-  `screensaver` (`panes/ScreensaverPane.qml`; "Start screensaver" = the old one-Enter toggle): the scenes as live tiles
+  `screensaver` (`panes/ScreensaverPane.qml`; in the actions list the pane is "Screensaver scenes" and "Screensaver"
+  (`saver-start`, Toggle section) starts the saver: his call 2026-12-04, as before the pane; `tile:` = the rail label):
+  the scenes as live tiles
   (the saver's `.qsb` at ~15 fps, only while shown; Life / ascii stills), click = in / out of the rotation (one stays),
-  pace 10 s / 22 s / 1 min → `~/.local/state/asahi/screensaver.json` `{off, cycle}`; the saver watches it, `skipsOff`
+  pace 10 s / 22 s / 1 min → `~/.local/state/asahi/screensaver.json` `{off, cycle, clock}` (clock = the pane's Clock
+  pill: HH:mm + date on a plate, bottom centre, over every scene; `SystemClock` only while up); the saver watches it,
+  `skipsOff`
   (showcase runs all; a start re-checks the current scene). One
   shared tick, no per-scene timers; Life's recursive source not `live`. Saver keys need `focus: true` on its Loader
   and no `focusable:` (overrides `WlrLayershell.keyboardFocus`).
@@ -1135,7 +1168,11 @@ relabel filter.
   never unmounted) or SFTP (drive on the backup host). Host/path/port live **only** in
   `~/.config/asahi-timemachine/config` — never commit them. Own key `id_ed25519` there
   (`restrict,command="internal-sftp"` on host); ssh `-F /dev/null`, no agent (else the main key is offered). Password
-  file beside it (copy in password manager). Hourly timer, runs if last ok > `TM_MIN_AGE_H`; offline (incl. restic rc
+  file beside it (copy in password manager). Hourly timer, runs if last ok > `TM_MIN_AGE_H`; a metered default route
+  (`nmcli -t -f METERED general` = `yes` / `yes (guessed)`: NetworkManager's own guess for phone hotspots —
+  ANDROID_METERED in the DHCP answer, a "Network Cost" beacon element — or the Details sheet's Metered switch) = state
+  `metered`: no SFTP run at all, also not `--force` (one card); the timer's wait writes no log line; the USB drive
+  still runs; update checks read their caches (`asahi-pkg updates`, the bar's 30-min check); offline (incl. restic rc
   10) = skip. `refresh lock` death (lid close) / unreachable repo = `interrupted` (silent); only a reachable repo
   failing = `failed` (critical, **once per error text**). Start/skip notify only on manual `start` (`--force`).
   `last_success` set at snapshot save, then `housekeeping` → `status.cleaning` (check damage = critical every run).
@@ -1327,7 +1364,9 @@ relabel filter.
 - **VPN facts** (idea: serpantinum vpn-info.sh): `asahi-vpn-info` reads locally (nmcli, `ip route get`, resolvectl,
   `ip link`) the kill switch (Proton's `pvpn-(routed-)killswitch`; `-ipv6` = leak guard, not the switch; no profile =
   not shown), full or split tunnel, DNS, MTU → one plain-text line in the VPN card. Read on open and on tunnel change,
-  never polled. Test `asahi/bin/asahi_vpn_info_test.sh`.
+  never polled. Test `asahi/bin/asahi_vpn_info_test.sh`. A VPN that drops by itself toasts once with Reconnect
+  (`BarModel.vpnDropped` on BarData's net samples: NM profile gone, same link still up; silent within 15 s of the pane's
+  own off (`vpnOffAt`) or 30 s of a wake; external tunnels never).
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).
@@ -1351,7 +1390,13 @@ relabel filter.
   `\cite{key}`; Browse row "Zotero"). `~` = projects (`asahi-projects [--json]`: git repos ≤ 3 below ~ + ~/.dotfiles,
   newest commit first, branch / ahead / changed; 60 s cache in $XDG_RUNTIME_DIR, never writes repo indexes): Enter
   `asahi-launch-tui nvim .` there, Shift+Enter Thunar. arXiv / DOI rows and the `\` LaTeX symbol mode were built and
-  removed the same day (his call). Tests: papers / projects
+  removed the same day (his call). Files (`>`) and Zotero (`#`) side cards (2026-12-04): facts line / paper card
+  (authors, venue, abstract, own tags); the card takes all the height the margins leave (`launcherLayout({ tall })`)
+  and the row's action pills sit on the command line (`RowPill` inside that `Text`: no layout height) — his ask: the
+  preview keeps its room. Files preview switch (his ask): Ctrl+P / the Preview pill (`filePreviewOn`,
+  `~/.local/state/asahi/launcher-file-preview`, missing = on); off = `fileSide` false: the list-only card, no
+  `pdftoppm` / `ffmpeg` / `head` per row, and the short header hint (the long one ran into the title).
+  Tests: papers / projects
   `*_test.js`, `asahi_zotero_test.py`, `asahi_projects_test.sh`.
 - **Speed test**: `asahi-speedtest [--json|--live]` — Cloudflare 50 MB down / 25 MB up (100 MB is 403). Network pane
   button (`--live`: a line per phase). Round 6: Down / Up `MenuHudDial`s on one shared scale + ping beside them

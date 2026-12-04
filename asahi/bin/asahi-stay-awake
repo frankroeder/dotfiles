@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Session-scoped idle inhibit flag (cleared by reboot, lives in XDG_RUNTIME_DIR).
+# Session-scoped idle inhibit flag (cleared by reboot, lives in XDG_RUNTIME_DIR). The flag holds the epoch second it
+# ends at (empty = until turned off); an ended one is removed by whoever asks next (asahi-idle at each idle step, the
+# bar chip at that second).
 #
-#   asahi-stay-awake toggle
+#   asahi-stay-awake toggle | on
+#   asahi-stay-awake until <epoch>     on until then (launcher: ":awake 2h", ":awake 18:00")
+#   asahi-stay-awake off
 #   asahi-stay-awake status            exit 0 when awake mode is on
 set -u
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
@@ -10,9 +14,16 @@ flag="$(runtime_dir)/asahi-stay-awake"
 
 case "${1:-status}" in
   toggle) if [ -e "$flag" ]; then rm -f "$flag"; else : >"$flag"; fi ;;
-  status) [ -e "$flag" ] ;;
+  on) : >"$flag" ;;
+  until) [[ ${2:-} =~ ^[0-9]+$ ]] && printf '%s\n' "$2" >"$flag" ;;
+  off) rm -f "$flag" ;;
+  status)
+    end=$(cat "$flag" 2>/dev/null)
+    if [ -n "$end" ] && [ "$end" -le "$(date +%s)" ]; then rm -f "$flag"; fi
+    [ -e "$flag" ]
+    ;;
   *)
-    echo "usage: asahi-stay-awake {toggle|status}" >&2
+    echo "usage: asahi-stay-awake {toggle|on|until <epoch>|off|status}" >&2
     exit 2
     ;;
 esac

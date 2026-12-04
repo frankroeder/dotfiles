@@ -20,6 +20,7 @@ Scope {
   property var selected: ({})
   property bool loading: false
   property string status: ""
+  property bool metered: false   // `asahi-pkg updates` answered from the caches: the default route is metered
   readonly property string binDir: Quickshell.env("HOME") + "/.dotfiles/asahi/bin"
   // Launcher geometry and type scale for the screen, so this card matches the launcher.
   readonly property var geom: LauncherGeom.launcherLayout({ screenW: pkgPanel.width || 1920, screenH: pkgPanel.height || 1080,
@@ -119,6 +120,7 @@ Scope {
         try {
           const data = JSON.parse(text || "{}")
           root.packages = data.packages || []
+          root.metered = !!data.metered
           if (data.error === "empty-query") root.status = "Type a package name"
           else if (data.error) root.status = "Query failed: " + data.error
           else if (root.packages.length === 0) root.status = "No packages"
@@ -199,7 +201,8 @@ Scope {
             Text { text: "Packages"; color: Style.m3onSurface; font.family: Style.menuSans; font.pixelSize: root.px(16); font.weight: Font.DemiBold }
             Text {
               Layout.fillWidth: true
-              text: root.loading ? (root.tab === 2 ? "Checking for updates…" : "Searching…") : root.status
+              text: root.loading ? (root.tab === 2 ? "Checking for updates…" : "Searching…")
+                : root.status + (root.metered && root.tab === 2 ? " · cached list (metered network)" : "")
               color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: root.px(10); elide: Text.ElideRight
             }
           }

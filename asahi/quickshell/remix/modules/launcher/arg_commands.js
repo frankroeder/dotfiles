@@ -163,8 +163,11 @@ function parseTimer(term, now) {
 
 // ":dnd 45m" / ":dnd 2h" / ":dnd 8:00" (until that clock time, next occurrence) / ":dnd off" ->
 // { until: epoch ms, label } / { off: true }; null when not understood. `now` is a Date (tests).
-function parseDnd(term, now) {
-  const m = String(term || "").trim().match(/^dnd(?:\s+(\S+))?\s*$/i)
+function parseDnd(term, now) { return parseUntil("dnd", term, now) }
+// ":awake 2h" / ":awake 18:00" / ":awake off": the same grammar for stay awake.
+function parseAwake(term, now) { return parseUntil("awake", term, now) }
+function parseUntil(word, term, now) {
+  const m = String(term || "").trim().match(new RegExp("^" + word + "(?:\\s+(\\S+))?\\s*$", "i"))
   if (!m || !m[1]) return null
   const arg = m[1].toLowerCase()
   if (arg === "off") return { off: true }
@@ -228,6 +231,7 @@ if (typeof module !== "undefined" && module.exports) {
     entryCommand: entryCommand,
     tabArm: tabArm,
     parseTimer: parseTimer,
+    parseAwake: parseAwake,
     parseNight: parseNight,
     parseLookup: parseLookup,
     parseDnd: parseDnd,

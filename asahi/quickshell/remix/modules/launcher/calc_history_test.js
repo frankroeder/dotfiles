@@ -133,6 +133,28 @@ assert(cv("10 km to kg") === null && cv("km to mi") === null && cv("10 parsec to
 const ur = H.rows("100 km/h to mph", "", [], {}, -1)[0];
 assert(ur && ur.special === "calc" && ur.result === "62.1371" && /^1 km\/h = /.test(ur.comment), "rows: conversion row copies the number");
 
+// Dates (now = Thu 3 Dec 2026, local)
+const NOW = new Date(2026, 11, 3, 20, 40);
+const dt = (e) => { const r = H.dates(e, NOW); return r ? r.name + " | " + r.comment + " | " + r.result : null };
+assert(dt("in 6 weeks") === "Thu 14 Jan 2027 | week 2 · in 42 days | 2027-01-14", "in 6 weeks");
+assert(dt("today + 90 days") === "Wed 3 Mar 2027 | week 9 · in 90 days | 2027-03-03", "date + span");
+assert(dt("2 weeks ago") === "Thu 19 Nov 2026 | week 47 · 14 days ago | 2026-11-19", "span ago");
+assert(dt("until 24 dec") === "21 days | 3 weeks | 21" && dt("days until 24.12.") === "21 days | 3 weeks | 21",
+  "until: day count is what Enter copies");
+assert(dt("15.1.2027 - today") === "43 days | 6 weeks 1 day | 43" && dt("today - 15 jan 2027") === "-43 days | 6 weeks 1 day | -43", "date - date");
+assert(dt("2027-01-15 - 3 mar 2026") === "318 days | 45 weeks 3 days | 318", "ISO beside a named date");
+assert(dt("1 dec") === "Wed 1 Dec 2027 | week 48 · in 363 days | 2027-12-01" && dt("3 dec").indexOf("today") > 0,
+  "no year: the next such day, today counts");
+assert(dt("31 jan 2027 + 1 month") === "Sun 28 Feb 2027 | week 8 · in 87 days | 2027-02-28", "month end clamps");
+assert(dt("24 dez") === dt("dec 24") && dt("3. märz 2027") === dt("2027-03-03 + 0 d"), "German month names, both orders");
+assert(dt("1 jan 2027").indexOf("week 53") > 0 && dt("4 jan 2027").indexOf("week 1 ") > 0, "ISO week across the year end");
+assert(dt("2026-12-24") === null && dt("2027-01-15 - 2026-12-03") === null && dt("3.5") === null, "digits only stays arithmetic");
+assert(dt("31 feb") === null && dt("15.13.") === null && dt("10 min") === null && dt("sin(3) - 2") === null && dt("today + 3 parsecs") === null,
+  "impossible dates / units / plain maths refused");
+const dr = H.rows("until 24 dec", "", [], {}, -1, NOW)[0];
+assert(dr && dr.special === "calc" && dr.name === "= 21 days" && dr.result === "21", "rows: a date row copies like a result");
+assert(H.rows("2026-12-24", "", [], {}, -1, NOW)[0].name === "= 1990", "rows: ISO alone is still a subtraction");
+
 if (failed > 0) {
   console.log("\n" + failed + " assertion(s) failed");
   process.exit(1);

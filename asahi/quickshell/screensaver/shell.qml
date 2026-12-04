@@ -90,12 +90,16 @@ ShellRoot {
     // Rotation from the launcher's Screensaver pane: scenes switched off there are skipped (showcase still runs all).
     property var off: []
     property real cycle: 22
+    property bool clock: false   // time + date over the scenes (the pane's Clock pill)
+    SystemClock { id: wallClock; precision: SystemClock.Minutes; enabled: root.active && root.clock }
     FileView {
         path: root.stateHome + "/asahi/screensaver.json"
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoaded: { try { const c = JSON.parse(text()); root.off = c.off || []; root.cycle = Number(c.cycle) || 22 } catch (e) {} }
+        onLoaded: {
+          try { const c = JSON.parse(text()); root.off = c.off || []; root.cycle = Number(c.cycle) || 22; root.clock = c.clock === true } catch (e) {}
+        }
     }
     function skipsOff(i) {
         for (let k = 0; k < root.shaderCount && !root.showcasing && root.off.indexOf(root.shaderName(i)) >= 0; k++)
@@ -591,6 +595,28 @@ ShellRoot {
                 Rectangle { width: 36; height: 3; color: root.ink;    radius: 1 }
                 Rectangle { width: 36; height: 3; color: root.accent; radius: 1 }
                 Rectangle { width: 36; height: 3; color: root.seal;   radius: 1 }
+            }
+        }
+
+        // Time + date on a paper plate (readable over any scene); not during the labelled showcase walk.
+        Rectangle {
+            visible: root.clock && !root.showcasing
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.09 }
+            width: clockCol.implicitWidth + 44; height: clockCol.implicitHeight + 22; radius: 18
+            color: Qt.alpha(root.paper, 0.62)
+            Column {
+                id: clockCol
+                anchors.centerIn: parent
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: Qt.formatTime(wallClock.date, "HH:mm")
+                    color: root.ink; font.pixelSize: 46; font.weight: Font.Light; font.features: ({ "tnum": 1 })
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: Qt.formatDate(wallClock.date, "dddd, d MMMM")
+                    color: root.ink; opacity: 0.72; font.pixelSize: 15
+                }
             }
         }
 

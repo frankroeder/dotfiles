@@ -30,6 +30,15 @@ function formatAge(sinceUnix, nowUnix) {
   return m + "m"
 }
 
+// "VPN dropped" toast (BarData): a NetworkManager VPN that was up is gone while the same link is still up. Not when
+// it was expected (switched off in the Network pane, or the machine just woke: a suspend takes everything down), not
+// when the link went too or changed (laptop left the network), not for an external tunnel (no profile: uuid "").
+// prev: { vpn, uuid, link }, next: { vpn, link } from two asahi-network samples.
+function vpnDropped(prev, next, expected) {
+  if (expected || !prev.vpn || !prev.uuid || next.vpn) return false
+  return !!next.link && next.link === prev.link
+}
+
 function notchRegionInset(contentWidth, spacerWidth) {
   // sketchybar's `bar notch_width` in QML terms: the cutout is a hole the layout may
   // not use, not a spacer. Returns the distance from either bar edge to the near edge

@@ -83,6 +83,35 @@ else
   fail_at "flatpak --cached fallback"
 fi
 
+# Metered default route (phone hotspot): only the caches are asked, and the JSON says so.
+cat >"$fake/dnf" <<'EOF'
+#!/usr/bin/env bash
+echo "dnf $*" >>"$FAKE_LOG"
+printf 'kernel-16k.aarch64  6.17.1-400.fc44  copr:kernel\n'
+exit 100
+EOF
+cat >"$fake/flatpak" <<'FP'
+#!/usr/bin/env bash
+echo "flatpak $*" >>"$FAKE_LOG"
+printf 'org.gimp.GIMP\t3.0.6\tstable\tflathub\n'
+FP
+printf '#!/bin/sh\necho "$FAKE_METERED"\n' >"$fake/nmcli"
+chmod +x "$fake/nmcli"
+met="$(PATH="$fake:$PATH" FAKE_LOG="$fake/log" FAKE_METERED="yes (guessed)" "$PKG" updates)"
+if [ "$(jq -c '[.metered, (.packages | length)]' <<<"$met")" = '[true,2]' ] && [ "$(grep -c . "$fake/log")" = 2 ] \
+  && [ "$(grep -c -e '--cacheonly' -e '--cached' "$fake/log")" = 2 ]; then
+  pass "metered: dnf --cacheonly and flatpak --cached only, metered flag set"
+else
+  fail_at "metered updates: $met / $(cat "$fake/log")"
+fi
+: >"$fake/log"
+met="$(PATH="$fake:$PATH" FAKE_LOG="$fake/log" FAKE_METERED="no (guessed)" "$PKG" updates)"
+if [ "$(jq -c '.metered' <<<"$met")" = false ] && ! grep -q -e '--cacheonly' -e '--cached' "$fake/log"; then
+  pass "not metered: the usual refreshing check"
+else
+  fail_at "unmetered updates: $met / $(cat "$fake/log")"
+fi
+
 # A query that crashes (here python3) still prints JSON, so the panel's spinner stops.
 printf '#!/bin/sh\nexit 1\n' >"$fake/python3"
 chmod +x "$fake/python3"

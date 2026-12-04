@@ -12,6 +12,8 @@ const fdExcludes = [
 ]
 
 const imageExts = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "avif", "svg"]
+const videoExts = ["mp4", "mkv", "webm", "mov", "avi", "m4v"]
+const audioExts = ["mp3", "flac", "ogg", "wav", "m4a", "opus"]
 const textExts = [
   "md", "txt", "qml", "lua", "toml", "sh", "bash", "zsh", "fish",
   "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "json", "jsonc",
@@ -67,6 +69,7 @@ const deckTints = {
   servers: "mauve",
   packages: "green",
   screensaver: "mauve",
+  "saver-start": "mauve",
   record: "maroon",
   "record-webcam": "maroon",
   "record-camera": "maroon",
@@ -122,7 +125,7 @@ function itemTint(item) {
 const actionGroupOrder = ["Capture", "Toggle", "Focus", "Window", "Session", "Panes"]
 const actionGroups = {
   record: "Capture", "record-webcam": "Capture", "record-camera": "Capture", recorder: "Capture", ocr: "Capture", qr: "Capture",
-  nightlight: "Toggle", screensaver: "Toggle", "now-playing": "Toggle", "app-actions": "Toggle",
+  nightlight: "Toggle", "saver-start": "Toggle", "now-playing": "Toggle", "app-actions": "Toggle",
   timer: "Focus", dnd: "Focus", pop: "Window", scale: "Window", lock: "Session", reload: "Session", hypr: "Session"
 }
 
@@ -172,6 +175,46 @@ function fileExt(path) {
   const dot = name.lastIndexOf(".")
   if (dot <= 0) return name.toLowerCase()
   return name.substring(dot + 1).toLowerCase()
+}
+// "today 15:27" · "yesterday 09:05" · "12 Oct" · "12 Oct 2024" (epoch seconds).
+function fileWhen(sec, now) {
+  const d = new Date(sec * 1000), n = new Date(now * 1000)
+  const two = function (v) { return (v < 10 ? "0" : "") + v }
+  const days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
+  if (days === 0 || days === 1) return (days ? "yesterday " : "today ") + two(d.getHours()) + ":" + two(d.getMinutes())
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  return d.getDate() + " " + months[d.getMonth()] + (d.getFullYear() === n.getFullYear() ? "" : " " + d.getFullYear())
+}
+// The file side card's facts. `text`: `stat -c '%s %Y'`, `file -b`, then the kind's own lines (PDF: pdfinfo's
+// "Pages:", video / audio: ffprobe width, height, seconds, text: `wc -l`).
+// → { kind: "MP4 video", bytes, mtime, extra: ["1280 × 720", "0:12"] }, or null while there is no answer.
+function fileFacts(text, path) {
+  const lines = String(text || "").trim().split("\n")
+  const st = /^(\d+) (\d+)$/.exec(lines[0] || "")
+  if (!st) return null
+  const ext = fileExt(path), desc = lines[1] || "", rest = lines.slice(2)
+  const media = videoExts.indexOf(ext) >= 0 ? "video" : audioExts.indexOf(ext) >= 0 ? "audio" : ""
+  const image = imageExts.indexOf(ext) >= 0
+  const extra = []
+  const size = function (w, h) { extra.push(w + " × " + h) }
+  if (image) {
+    // The last "W x H" of `file -b`: a JPEG names its density ("72x72") first.
+    const dims = desc.match(/\d+ ?x ?\d+/g)
+    if (dims) size.apply(null, dims[dims.length - 1].split(/ ?x ?/))
+  } else if (ext === "pdf") {
+    const pages = /^Pages:\s+(\d+)/.exec(rest[0] || "")
+    if (pages) extra.push(pages[1] + (pages[1] === "1" ? " page" : " pages"))
+  } else if (media) {
+    const nums = rest.map(Number).filter(function (v) { return isFinite(v) && v > 0 })
+    if (media === "video" && nums.length >= 2) size(nums[0], nums[1])   // audio: that stream is the cover art
+    const secs = nums.length === 2 ? 0 : Math.round(nums[nums.length - 1] || 0)   // two numbers = a size, no duration
+    if (secs) extra.push((secs >= 3600 ? Math.floor(secs / 3600) + ":" + ("0" + Math.floor(secs / 60) % 60).slice(-2) : Math.floor(secs / 60))
+      + ":" + ("0" + secs % 60).slice(-2))
+  } else if (/^\d+$/.test(rest[0] || "")) extra.push(rest[0] + (rest[0] === "1" ? " line" : " lines"))
+  return {
+    kind: ext === "pdf" ? "PDF" : image || media ? ext.toUpperCase() + " " + (media || "image") : desc.split(",")[0].substring(0, 34),
+    bytes: Number(st[1]), mtime: Number(st[2]), extra: extra
+  }
 }
 // Acronym of a text: first letters of camelCase/word-split tokens.
 // "Visual Studio Code" / "code-oss" -> "vsc" / "co", so "ff" hits Firefox.

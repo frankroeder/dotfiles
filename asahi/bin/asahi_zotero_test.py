@@ -33,19 +33,25 @@ CREATE TABLE itemData (itemID INT, fieldID INT, valueID INT);
 CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT);
 CREATE TABLE itemCreators (itemID INT, creatorID INT, creatorTypeID INT, orderIndex INT);
 CREATE TABLE itemAttachments (itemID INTEGER PRIMARY KEY, parentItemID INT, linkMode INT, contentType TEXT, path TEXT);
+CREATE TABLE tags (tagID INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE itemTags (itemID INT, tagID INT, type INT);
+INSERT INTO tags VALUES (1, 'rl'), (2, 'atari'), (3, 'Computer Science - Machine Learning');
+INSERT INTO itemTags VALUES (1, 1, 0), (1, 2, 0), (1, 3, 1);
 INSERT INTO libraries VALUES (1, 'user'), (2, 'group'), (3, 'feed');
 INSERT INTO groups VALUES (777, 2, 'Lab');
 INSERT INTO itemTypes VALUES (1, 'journalArticle'), (2, 'preprint'), (3, 'attachment'), (4, 'note'), (5, 'book');
-INSERT INTO fields VALUES (1, 'title'), (6, 'date'), (9, 'citationKey'), (8, 'DOI'), (10, 'url');
+INSERT INTO fields VALUES (1, 'title'), (6, 'date'), (9, 'citationKey'), (8, 'DOI'), (10, 'url'), (2, 'abstractNote'), (12, 'publicationTitle'),
+  (13, 'repository'), (14, 'bookTitle');
 INSERT INTO creators VALUES (1, 'Volodymyr', 'Mnih'), (2, 'Koray', 'Kavukcuoglu'), (3, 'David', 'Silver'), (4, 'John', 'Schulman'),
   (5, 'Filip', 'Wolski');
 """
 # itemID: type, library, key, {field: value}, creators
 ITEMS = [
   (1, 1, 1, "DQNKEY01", {"title": "Human-level control through deep reinforcement learning", "date": "2015-02-00 2015-02",
-                         "citationKey": "mnih2015human", "DOI": "10.1038/nature14236"}, [1, 2, 3]),
+                         "citationKey": "mnih2015human", "DOI": "10.1038/nature14236", "publicationTitle": "Nature",
+                         "abstractNote": "An agent that learns\n  from pixels.", "bookTitle": "not the venue"}, [1, 2, 3]),
   (2, 2, 1, "PPOKEY01", {"title": "Proximal Policy Optimization Algorithms", "date": "2017-07-20 2017-07-20",
-                         "citationKey": "schulman2017proximal", "url": "http://arxiv.org/abs/1707.06347"}, [4, 5]),
+                         "citationKey": "schulman2017proximal", "url": "http://arxiv.org/abs/1707.06347", "repository": "arXiv"}, [4, 5]),
   (3, 1, 2, "GRPKEY01", {"title": "Asynchronous methods for deep reinforcement learning", "date": "2016"}, [1]),
   (4, 1, 1, "TRASHED1", {"title": "Mnih in the trash", "date": "2014"}, [1]),
   (5, 1, 3, "FEEDITEM", {"title": "Mnih in a feed", "date": "2014"}, [1]),
@@ -96,10 +102,16 @@ with tempfile.TemporaryDirectory(prefix="asahi-zotero-test-") as tmp:
   eq(dqn["select"], "zotero://select/library/items/DQNKEY01", "user library select URI")
   eq(rows[0]["select"], "zotero://select/groups/777/items/GRPKEY01", "group library select URI")
   eq(rows[0]["creators"], "Mnih", "single author")
+  eq((dqn["authors"], dqn["venue"], dqn["abstract"], dqn["doi"]),
+     ("Volodymyr Mnih, Koray Kavukcuoglu, David Silver", "Nature", "An agent that learns from pixels.", "10.1038/nature14236"),
+     "side card: full names, venue (journal before book title), abstract on one line, DOI")
+  eq(dqn["tags"], ["atari", "rl"], "own tags only, sorted (the importer's automatic tag stays out)")
+  eq((rows[0]["venue"], rows[0]["abstract"], rows[0]["tags"]), ("", "", []), "no details set → empty")
 
   ppo = search(root, "PROXIMAL", "schulman")
   eq(len(ppo), 1, "all words, case-insensitive")
   eq(ppo[0]["creators"], "Schulman & Wolski", "two authors")
+  eq((ppo[0]["venue"], ppo[0]["url"]), ("arXiv", "http://arxiv.org/abs/1707.06347"), "preprint: the repository is the venue")
   eq(ppo[0]["pdf"], str(root / "storage/ATTPDF01/Schulman - PPO.pdf"), "first PDF that exists (storage: → storage/<key>/)")
 
   eq([r["key"] for r in search(root, "2015")], ["DQNKEY01"], "year")

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import "../../menu" as Menu
 import "../../../"
+import "../../../services" as Services
 import "../quick_models.js" as QuickModels
 import "../net_detail.js" as NetDetail
 // Qualified on purpose: shell.qml loads the launcher by Loader source, so qs never scans this directory and a bare
@@ -38,6 +39,9 @@ Item {
   property bool wifiChecked: false
   // Cached NM state from asahi-network (full/limited/portal/none/unknown); refreshed with every scan.
   property string netConnectivity: "unknown"
+  // The default route is metered (a phone hotspot; asahi-network) and what that link carried since it came up.
+  property bool netMetered: false
+  property real meteredBytes: 0
   // Same URL the NM probe hits (asahi-connectivity.conf): the portal intercepts it. Test-enforced equal.
   readonly property string portalUrl: "http://nmcheck.gnome.org/check_network_status.txt"
   property bool wifiScanning: false
@@ -405,6 +409,7 @@ Item {
       quickNetworkRoot.vpnStatus = "Disconnecting…"
       quickNetworkRoot.vpnError = ""
       quickNetworkRoot.vpnBusy = true
+      Services.BarData.vpnOffAt = Date.now()   // your own off: no "VPN dropped" toast
       vpnConnectProc.command = ["nmcli", "connection", "down", "uuid", target.uuid]
       vpnConnectProc.running = true
       return
@@ -421,6 +426,7 @@ Item {
       quickNetworkRoot.vpnStatus = "Switching…"
       quickNetworkRoot.vpnError = ""
       quickNetworkRoot.vpnBusy = true
+      Services.BarData.vpnOffAt = Date.now()
       vpnConnectProc.command = ["nmcli", "connection", "down", "uuid", active.uuid]
       vpnConnectProc.running = true
       return
@@ -521,6 +527,8 @@ Item {
           quickNetworkRoot.wifiTooltip = d.tooltip || ""
           quickNetworkRoot.wifiChecked = true
           quickNetworkRoot.netConnectivity = d.connectivity || "unknown"
+          quickNetworkRoot.netMetered = !!d.metered
+          quickNetworkRoot.meteredBytes = Number(d.meteredBytes) || 0
           // Fast first answer while the first scan runs; after that the scan's in-use row owns the SSID.
           const m = (d.tooltip || "").match(/^Connected to (.+)$/m)
           if (m && !quickNetworkRoot.wifiScanned) quickNetworkRoot.currentWifiSsid = m[1].trim()
@@ -1305,6 +1313,12 @@ Item {
         readonly property string loss: quickNetworkRoot.pingLoss(quickNetworkRoot.netPings)
         icon: "󰀦"; numeric: true; label: "Loss " + loss
         bg: loss !== "--" && loss !== "0%" ? Qt.alpha(Style.red, 0.22) : Style.m3secondaryContainer
+      }
+      // Only on a metered link: backups (asahi-timemachine) and the update check wait there.
+      Chip {
+        visible: quickNetworkRoot.netMetered
+        icon: "󰄜"; numeric: true; label: "Metered · " + QuickModels.formatData(quickNetworkRoot.meteredBytes)
+        bg: Qt.alpha(Style.orange, 0.22)
       }
       Chip {
         visible: !!quickNetworkRoot.vpnPublicIp && !quickNetworkRoot.publicIpInCard && !quickNetworkRoot.publicIpInLan

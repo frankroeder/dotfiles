@@ -35,6 +35,18 @@ const icon = ctx.trayIcon;
 eq(icon("/usr/share/icons/x.png"), "/usr/share/icons/x.png", "plain icon path passes through");
 eq(icon("foo/bar.png?path=/usr/share/icons"), "file:///usr/share/icons/bar.png", "?path= resolves to a file url");
 
+// "VPN dropped": only an NM VPN that went while the same link stayed up, and nobody asked for it.
+const vd = ctx.vpnDropped;
+const vpnOn = { vpn: true, uuid: "u1", link: "Office" };
+eq(vd(vpnOn, { vpn: false, link: "Office" }, false), true, "VPN gone, link still up: dropped");
+eq(vd(vpnOn, { vpn: false, link: "Office" }, true), false, "switched off in the pane / just woke: expected");
+eq(vd(vpnOn, { vpn: false, link: "" }, false), false, "the whole link went");
+eq(vd(vpnOn, { vpn: false, link: "Cafe" }, false), false, "another network: the link went in between");
+eq(vd(vpnOn, { vpn: true, link: "Office" }, false), false, "still up (or another VPN took over)");
+eq(vd({ vpn: true, uuid: "", link: "Office" }, { vpn: false, link: "Office" }, false), false, "external tunnel: its own app's business");
+eq(vd({ vpn: false, uuid: "", link: "Office" }, { vpn: false, link: "Office" }, false), false, "was not up");
+eq(vd({ vpn: false, uuid: "", link: "" }, { vpn: true, link: "Office" }, false), false, "coming up is no drop");
+
 const detail = ctx.trayDetail;
 eq(detail("Nextcloud", "Nextcloud: Last sync was successful."), "Last sync was successful.", "own name trimmed off the tooltip");
 eq(detail("Chromium", "Chromium"), "", "a tooltip that only repeats the title is dropped");

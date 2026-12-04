@@ -70,17 +70,20 @@ cmd_installed() {
 }
 
 cmd_updates() {
-  python3 - <<'PY'
-import json, subprocess
+  # A metered default route (phone hotspot: NetworkManager's "yes" / "yes (guessed)"): nothing is downloaded, the
+  # caches answer like offline; "metered" in the JSON says so.
+  METERED="$(nmcli -t -f METERED general 2>/dev/null || true)" python3 - <<'PY'
+import json, os, subprocess
 
+metered = os.environ["METERED"].startswith("yes")
 # No --cacheonly: as a user that reads ~/.cache/libdnf5 even when expired (days old); without it dnf
 # refreshes after metadata_expire (from the root cache dnf-makecache keeps fresh, else the network).
-proc = subprocess.run(
+proc = None if metered else subprocess.run(
     ["dnf", "check-update", "-q"],
     capture_output=True, text=True
 )
 # Offline with expired metadata dnf fails (1): fall back to the cache instead of "no updates".
-if proc.returncode not in (0, 100):
+if proc is None or proc.returncode not in (0, 100):
     proc = subprocess.run(["dnf", "check-update", "--cacheonly", "-q"], capture_output=True, text=True)
 # dnf5: 100 = updates available, 0 = none
 rows = []
@@ -109,8 +112,8 @@ for line in (proc.stdout or "").splitlines():
 # offline the cache. Not a tty: tab-separated, no header.
 cols = ["flatpak", "remote-ls", "--updates", "--columns=application,version,branch,origin"]
 try:
-    fp = subprocess.run(cols, capture_output=True, text=True, timeout=60)
-    if fp.returncode != 0:
+    fp = None if metered else subprocess.run(cols, capture_output=True, text=True, timeout=60)
+    if fp is None or fp.returncode != 0:
         fp = subprocess.run(cols + ["--cached"], capture_output=True, text=True, timeout=20)
     fp_out = fp.stdout or ""
 except (OSError, subprocess.TimeoutExpired):
@@ -131,6 +134,7 @@ print(json.dumps({
     "error": "",
     "packages": rows,
     "available": len(rows) > 0,
+    "metered": metered,
 }, ensure_ascii=False))
 PY
 }
