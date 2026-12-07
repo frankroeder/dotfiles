@@ -63,8 +63,9 @@ snap_misc() {
 snap_apt_update() { dpkg-query -W -f='${Package}\t${Version}\n' }
 snap_dnf_update() { rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\n' }
 snap_flatpak_update() {
-  flatpak list --columns=application,branch,version,active |
-    awk -F'\t' '{ print ($2 == "stable" ? $1 : $1 "/" $2) "\t" ($3 != "" ? $3 : substr($4, 1, 7)) }'
+  # --all: also runtimes' Locale extensions (hidden from a plain list; their updates went uncounted).
+  flatpak list --all --columns=application,branch,version,active |
+    awk -F'\t' '{ print ($2 == "stable" ? $1 : $1 "/" $2) "\t" ($3 != "" ? $3 " " : "") substr($4, 1, 7) }'
 }
 snap_grok_bot_update() { print -r -- "grok-bot"$'\t'"$(<"${XDG_DATA_HOME:-$HOME/.local/share}/grok-bot/version")" }
 
@@ -271,12 +272,18 @@ neovim_plug_update() {
     (cd $HOME/.fzf && git pull --quiet && ./install --bin)
   fi
   nvim --headless "+lua vim.pack.update(nil, { force = true })" "+qa"
-  # MasonUpdate only refreshes the registry: reinstall every package behind it (headless MasonInstall waits, exits 1 on a failure).
-  local mason="local o = {} for _, p in ipairs(require('mason-registry').get_installed_packages()) do"
-  mason+=" if p:get_installed_version() ~= p:get_latest_version() then o[#o + 1] = p.name end end"
-  mason+=" io.write(#o > 0 and ('Mason: updating ' .. table.concat(o, ', ') .. '\\n') or 'Mason: all packages current\\n')"
-  mason+=" if #o > 0 then vim.cmd('MasonInstall ' .. table.concat(o, ' ')) end"
-  nvim --headless foo "+MasonUpdate" "+lua $mason" "+qa";
+  print  # vim.pack's progress line has no newline
+  # MasonUpdate only refreshes the registry: reinstall every package behind it. MasonInstall runs as a `+` command:
+  # from Lua (vim.cmd = nvim_exec2) npm's stderr warnings became a Vim exception (E5108) and `1cq` lost the failure.
+  local mason="for _, p in ipairs(require('mason-registry').get_installed_packages()) do"
+  mason+=" if p:get_installed_version() ~= p:get_latest_version() then io.write(p.name, ' ') end end"
+  local -a outdated=(${=$(nvim --headless "+MasonUpdate" "+lua $mason" "+qa")})
+  if (( ${#outdated} )); then
+    print -r -- "Mason: updating ${(j:, :)outdated}"
+    nvim --headless "+MasonInstall $outdated" "+qa"
+  else
+    print -r -- "Mason: all packages current"
+  fi
   print  # headless nvim ends without a newline: keeps the routine footer off its last line
 }
 

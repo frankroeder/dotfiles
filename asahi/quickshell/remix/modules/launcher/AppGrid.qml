@@ -20,7 +20,25 @@ Scope {
   // Hover selects only after a real pointer move (the launcher's rule): Qt also sends enter / position events to a
   // cell rebuilt under a resting cursor, and Enter then launched that cell instead of the top match.
   property point lastPointer: Qt.point(NaN, NaN)
+  // Arrow keys own the selection. Scrolling the grid under a resting cursor emits position
+  // events a pixel or two off, which used to steal currentIndex onto the cell under the pointer.
+  property bool keysOwn: false
+  property point keysPointer: Qt.point(NaN, NaN)
+  function armKeys() {
+    root.keysOwn = true
+    root.keysPointer = root.lastPointer
+  }
   function pointerMoved(g) {
+    if (root.keysOwn) {
+      const ax = isNaN(root.keysPointer.x) ? g.x : root.keysPointer.x
+      const ay = isNaN(root.keysPointer.y) ? g.y : root.keysPointer.y
+      if (isNaN(root.keysPointer.x)) root.keysPointer = g
+      if (Math.abs(g.x - ax) < 8 && Math.abs(g.y - ay) < 8) {
+        root.lastPointer = g
+        return false
+      }
+      root.keysOwn = false
+    }
     const seen = !isNaN(root.lastPointer.x)
     const moved = seen && (Math.abs(g.x - root.lastPointer.x) > 1 || Math.abs(g.y - root.lastPointer.y) > 1)
     if (!seen || moved) root.lastPointer = g
@@ -80,7 +98,7 @@ Scope {
     WlrLayershell.namespace: "quickshell-appgrid"
     WlrLayershell.keyboardFocus: root.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     anchors { left: true; right: true; top: true; bottom: true }
-    onVisibleChanged: if (visible) { search.text = ""; grid.currentIndex = 0; root.hoverCell = null; search.forceActiveFocus(); popIn.restart() }
+    onVisibleChanged: if (visible) { search.text = ""; grid.currentIndex = 0; grid.positionViewAtBeginning(); root.hoverCell = null; search.forceActiveFocus(); popIn.restart() }
     // The launcher's entry: scrim fades, card grows from the centre (no exit: the layer unmaps at once).
     ParallelAnimation {
       id: popIn
@@ -123,17 +141,17 @@ Scope {
         color: Style.m3onSurface
         selectionColor: Style.m3primaryContainer
         clip: true
-        onTextChanged: { root.query = text; grid.currentIndex = 0 }
+        onTextChanged: { root.query = text; grid.currentIndex = 0; grid.positionViewAtBeginning() }
         Keys.onPressed: (event) => {
           if (event.key === Qt.Key_Escape) {
             if (search.text) search.text = ""
             else root.shown = false
           } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             root.launch(root.apps[grid.currentIndex])
-          } else if (event.key === Qt.Key_Left) grid.moveCurrentIndexLeft()
-          else if (event.key === Qt.Key_Right) grid.moveCurrentIndexRight()
-          else if (event.key === Qt.Key_Up) grid.moveCurrentIndexUp()
-          else if (event.key === Qt.Key_Down) grid.moveCurrentIndexDown()
+          } else if (event.key === Qt.Key_Left) { root.armKeys(); grid.moveCurrentIndexLeft() }
+          else if (event.key === Qt.Key_Right) { root.armKeys(); grid.moveCurrentIndexRight() }
+          else if (event.key === Qt.Key_Up) { root.armKeys(); grid.moveCurrentIndexUp() }
+          else if (event.key === Qt.Key_Down) { root.armKeys(); grid.moveCurrentIndexDown() }
           else return
           event.accepted = true
         }
@@ -162,6 +180,12 @@ Scope {
         clip: true
         model: root.apps
         boundsBehavior: Flickable.StopAtBounds
+        // Arrows move currentIndex and pin the row to the bottom edge, so the focused
+        // app sits clipped. Center keeps that app in the middle of the card.
+        onCurrentIndexChanged: if (currentIndex >= 0) {
+          const i = currentIndex
+          Qt.callLater(() => positionViewAtIndex(i, GridView.Center))
+        }
         Menu.MenuEdgeFade { parent: grid; surface: Style.m3surface; atTop: true }
         Menu.MenuEdgeFade { parent: grid; surface: Style.m3surface }
         // The launcher's selection: accent tint + hairline, moved on the shared spring.

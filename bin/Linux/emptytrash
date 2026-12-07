@@ -2,17 +2,18 @@
 # Empty trash and clean caches (Linux version)
 
 # Empty the main trash (compat for del())
-if [ -d "$HOME/.Trash" ] && [ "$(ls -A $HOME/.Trash 2>/dev/null)" ]; then
-  for t in $HOME/.Trash/*; do
-    sudo rm -rf "$t"
-  done
+# User-owned: no sudo. `.Trash/*` skipped dotfiles (a trashed `.git` stayed). Symlinks are removed, never followed;
+# a symlinked trash dir itself is skipped (nothing outside it gets deleted).
+if [ -d "$HOME/.Trash" ] && [ ! -L "$HOME/.Trash" ] && [ "$(ls -A "$HOME/.Trash" 2>/dev/null)" ]; then
+  find "$HOME/.Trash" -mindepth 1 -delete
 fi
 
 # Empty XDG trash (primary on Asahi/Fedora desktops + portals)
-if [ -d "$HOME/.local/share/Trash/files" ] && [ "$(ls -A "$HOME/.local/share/Trash/files" 2>/dev/null)" ]; then
+if [ -d "$HOME/.local/share/Trash/files" ] && [ ! -L "$HOME/.local/share/Trash" ] && [ "$(ls -A "$HOME/.local/share/Trash/files" 2>/dev/null)" ]; then
   echo "Emptying trash ($(du -sh "$HOME/.local/share/Trash" 2>/dev/null | cut -f1))"
-  sudo rm -rf "$HOME/.local/share/Trash/files"/*
-  sudo rm -rf "$HOME/.local/share/Trash/info"/*
+  # User-owned: no sudo (it only asked for a fingerprint). Whole dirs: `files/*` left dotfiles behind.
+  rm -rf "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info" "$HOME/.local/share/Trash/expunged"
+  mkdir -p "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
 fi
 
 # Clean package manager caches
@@ -30,17 +31,20 @@ fi
 if command -v apt >/dev/null 2>&1; then
   sudo apt autoclean -y
   sudo apt clean -y
-  sudo apt autoremove -y
+  sudo apt autoremove  # no -y: list, then ask
 fi
 if command -v dnf >/dev/null 2>&1; then
-  sudo dnf autoremove -y -q
+  # No -y: lists what it would remove and asks (`-y` took pactl and linux-firmware unasked).
+  sudo dnf autoremove
   sudo dnf clean all -q
 fi
 
 # Flatpak (used on Asahi/Fedora for apps like zotero/anki)
 if command -v flatpak >/dev/null 2>&1; then
   flatpak uninstall --unused -y || true
-  flatpak repair || true
+  # Both installations: user = flathub apps, system = Aurora GL runtimes (a bare repair did system only).
+  flatpak repair --system || true
+  flatpak repair --user || true
 fi
 
 # Vacuum journald (common source of large logs on Fedora/Asahi)
