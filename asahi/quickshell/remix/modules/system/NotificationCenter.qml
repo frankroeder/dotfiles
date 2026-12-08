@@ -973,7 +973,7 @@ Scope {
     border.color: card.critical ? Qt.alpha(Style.red, 0.55) : card.compact ? Style.menuHairline : Style.popupBorder
     border.width: card.compact ? Style.rim(Screen.devicePixelRatio) : Style.popupBorderWidth
     implicitHeight: cardBody.implicitHeight + 22
-    clip: true
+    clip: !cardMa.dragging   // clipped, a card swiped from under the pointer would lose the rest of the swipe
 
     // Upstream timeout rules (omarchy 4.5): critical stays until dismissed; the app's expire time
     // wins over an urgency minimum (low 5 s, else 8 s), capped at 30 s. Counted down in steps, so a
@@ -1019,6 +1019,43 @@ Scope {
       NumberAnimation { target: card; property: "dragX"; to: dragOut.to; duration: 200; easing.type: Easing.OutQuad }
       ScriptAction { script: card.dismiss() }
     }
+    function release(x) {
+      if (Math.abs(x) > card.width * 0.18) { dragOut.to = (x > 0 ? 1.2 : -1.2) * card.width; dragOut.start() }
+      else dragBack.start()
+    }
+
+    // Two-finger swipe (trackpad, like macOS) drives the same drag; lifting the fingers (ScrollEnd) releases it, with a
+    // 200 ms fling. Fingers are told by pixelDelta (a wheel notch has none): Wayland tags every wheel event with the
+    // seat's one pointer device. Until it engages (mostly sideways) scrolls pass on: the history list keeps vertical ones.
+    WheelHandler {
+      id: swipe
+      property real sx: 0   // travel this gesture, ×2 like the wallpaper grid (touchpad scroll_factor 0.2)
+      property real sy: 0
+      property real v: 0    // px / ms, smoothed
+      property real t: 0
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      orientation: Qt.Horizontal
+      blocking: cardMa.dragging
+      margin: cardMa.dragging ? card.width * 2 : 0   // keeps the swipe once the card slid from under the pointer
+      onWheel: (ev) => {
+        if (ev.phase === Qt.ScrollEnd) { swipe.end(); return }
+        swipeSettle.restart()
+        const dx = (ev.inverted ? 2 : -2) * ev.pixelDelta.x   // the fingers' direction: `inverted` = natural scrolling
+        const now = Date.now()
+        swipe.v = now - swipe.t > 80 ? 0 : 0.6 * swipe.v + 0.4 * dx / Math.max(4, now - swipe.t)
+        swipe.t = now
+        swipe.sx += dx
+        swipe.sy += 2 * Math.abs(ev.pixelDelta.y)
+        if (!cardMa.dragging && Math.abs(swipe.sx) > 6 && Math.abs(swipe.sx) > swipe.sy) cardMa.dragging = true
+        if (cardMa.dragging) card.dragX = swipe.sx
+      }
+      function end() {
+        swipeSettle.stop()
+        if (cardMa.dragging) { cardMa.dragging = false; card.release(card.dragX + (Date.now() - swipe.t < 80 ? swipe.v * 200 : 0)) }
+        swipe.sx = 0; swipe.sy = 0
+      }
+    }
+    Timer { id: swipeSettle; interval: 500; onTriggered: swipe.end() }   // fallback: no ScrollEnd came
 
     // Critical: a static red tint (a pulse repainted every frame for as long as a battery or timer
     // alert stayed up; same rule as the bar's attention dot).
@@ -1042,13 +1079,9 @@ Scope {
       onPositionChanged: (mouse) => {
         if (!pressed || mouse.buttons !== Qt.LeftButton) return
         if (!dragging && Math.abs(mouse.x - startX) > 6) { dragging = true; preventStealing = true }
-        if (dragging) card.dragX = mouse.x - startX
+        if (dragging) card.dragX += mouse.x - startX   // += : mouse.x is in the card's shifted coordinates (= lagged at half speed)
       }
-      onReleased: {
-        if (!dragging) return
-        if (Math.abs(card.dragX) > card.width * 0.18) { dragOut.to = (card.dragX > 0 ? 1.2 : -1.2) * card.width; dragOut.start() }
-        else dragBack.start()
-      }
+      onReleased: if (dragging) card.release(card.dragX)
       onClicked: (mouse) => {
         if (dragging) { dragging = false; return }
         mouse.button === Qt.LeftButton ? card.activated() : card.dismiss()

@@ -27,9 +27,19 @@ Item {
     // "Scanning…" until the first list lands: instant when NetworkManager scanned in the last 30 s (`--rescan auto` takes
     // its list then), else its scan (~4 s) — no own cache of older, soon-replaced rows.
     values: !quickNetworkRoot.wifiScanned ? []
-      : QuickModels.wifiListRows(quickNetworkRoot.wifiNetworks || [], quickNetworkRoot.wifiEnabled ? quickNetworkRoot.savedRows : [],
-        quickNetworkRoot.knownOpen)
+      : QuickModels.wifiListRows(quickNetworkRoot.wifiShown, quickNetworkRoot.wifiEnabled && !quickNetworkRoot.wifiMissing
+        ? quickNetworkRoot.savedRows : [],
+        quickNetworkRoot.knownOpen || quickNetworkRoot.wifiQuery !== "")
   }
+  // `/` (or a list longer than 12) shows a filter: it searches every network the scan saw, not only the 20 listed.
+  property string wifiQuery: ""
+  property bool wifiSearch: false
+  property var wifiAll: []
+  function wifiMatch(n) { return n.ssid.toLowerCase().indexOf(quickNetworkRoot.wifiQuery.toLowerCase()) !== -1 }
+  readonly property var wifiShown: quickNetworkRoot.wifiQuery === "" || !quickNetworkRoot.wifiEnabled ? quickNetworkRoot.wifiNetworks || []
+    : QuickModels.wifiSections(quickNetworkRoot.wifiAll.filter(quickNetworkRoot.wifiMatch).slice(0, 20))
+  // NetworkManager lists no Wi-Fi device (brcmfmac or its firmware did not load): say so instead of "No network".
+  property bool wifiMissing: false
   property bool knownOpen: false   // the "Known networks" fold, closed on every open of the pane
   property bool wifiEnabled: true
   property string currentWifiSsid: ""
@@ -91,7 +101,7 @@ Item {
   property var savedWifi: ({})
   // The same profiles with uuid / last use (NetDetail.savedProfiles), and the ones no scan row shows.
   property var savedProfiles: []
-  readonly property var savedRows: NetDetail.savedRows(quickNetworkRoot.savedProfiles,
+  readonly property var savedRows: NetDetail.savedRows(quickNetworkRoot.savedProfiles.filter(p => quickNetworkRoot.wifiMatch({ ssid: p.name })),
     (quickNetworkRoot.wifiNetworks || []).map(n => n.ssid))
 
   // Detail sheet of one network over the pane (NetDetailSheet); uuid "" = a network without a profile.
@@ -150,6 +160,9 @@ Item {
   // Launcher Esc: the detail sheet, then the Devices layers (rename, open row, search).
   function handleEscape() {
     if (quickNetworkRoot.detailOpen) { quickNetworkRoot.closeDetail(); return true }
+    if (quickNetworkRoot.shownTab === "networks" && (quickNetworkRoot.wifiQuery || quickNetworkRoot.wifiSearch)) {
+      wifiFilter.text = ""; quickNetworkRoot.wifiSearch = false; return true
+    }
     return quickNetworkRoot.shownTab === "devices" && lanDevices.handleEscape()
   }
   Process {
@@ -552,9 +565,9 @@ Item {
       quickNetworkRoot.wifiScanned = true
       const out = []; const seen = {}
       // Several access points share a name (eduroam): the one in use comes first, so the row (and the hero's signal
-      // and band) is the connected AP's, not the strongest namesake's (it read "2.4 GHz" on a ch 64 link).
-      rows.sort((a, b) => (b[0] === "*") - (a[0] === "*"))
-      for (const p of rows) {
+      // and band) is the connected AP's, not the strongest namesake's (it read "2.4 GHz" on a ch 64 link). A split, not
+      // a sort: V4's sort is not stable, it shuffled the other rows and their APs' signal / band twitched between scans.
+      for (const p of rows.filter(r => r[0] === "*").concat(rows.filter(r => r[0] !== "*"))) {
         if (p.length < 3) continue
         const ssid = p[1] || ""
         if (!ssid || seen[ssid]) continue
@@ -570,13 +583,11 @@ Item {
       if (out.length === 1 && out[0].active && (quickNetworkRoot.wifiNetworks || []).length > 1) {
         next = [out[0]].concat((quickNetworkRoot.wifiNetworks || []).filter(n => n.ssid !== out[0].ssid))
       }
-      // Connected, known, then held order: rows on screen keep their place between scans.
-      next = QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks).slice(0, 20)
-      for (let i = 0; i < next.length; i++) {
-        const curKnown = next[i].active || next[i].known
-        const prevKnown = i > 0 ? (next[i - 1].active || next[i - 1].known) : null
-        next[i].section = !curKnown && (i === 0 || prevKnown) ? "Other networks" : ""
-      }
+      // The 20 best (connected, known, signal), in held order: rows on screen keep their place between scans. The filter
+      // searches every network the scan saw (wifiAll).
+      const all = QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks)
+      if (JSON.stringify(all) !== JSON.stringify(quickNetworkRoot.wifiAll)) quickNetworkRoot.wifiAll = all
+      next = QuickModels.wifiSections(QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks, 20))
       // Only reassign when contents actually changed — a fresh array per
       // 6s poll rebuilt every Repeater row and made the list twitch.
       if (JSON.stringify(next) !== JSON.stringify(quickNetworkRoot.wifiNetworks))
@@ -607,6 +618,7 @@ Item {
       onStreamFinished: {
         const devices = []
         const lines = (text || "").trim().split("\n").filter(l => l)
+        quickNetworkRoot.wifiMissing = lines.length > 0 && !lines.some(l => QuickModels.nmcliFields(l)[1] === "wifi")
         for (const line of lines) {
           const p = QuickModels.nmcliFields(line)
           if (p[1] === "wifi" && !quickNetworkRoot.wifiDevice) quickNetworkRoot.wifiDevice = p[0] || ""
@@ -1025,7 +1037,8 @@ Item {
                   Layout.fillWidth: true
                   textFormat: Text.PlainText
                   text: quickNetworkRoot.currentWifiSsid
-                    || (!quickNetworkRoot.wifiChecked ? "Checking…" : (quickNetworkRoot.wifiEnabled ? "No network" : "—"))
+                    || (!quickNetworkRoot.wifiChecked ? "Checking…" : quickNetworkRoot.wifiMissing ? "No Wi-Fi adapter"
+                      : (quickNetworkRoot.wifiEnabled ? "No network" : "—"))
                   color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(15)
                   font.weight: Font.DemiBold; elide: Text.ElideRight
                 }
@@ -1428,8 +1441,43 @@ Item {
             }
           }
           Item { Layout.fillWidth: true }
+          // The filter field (the LAN list's search look), in the tab row so the list keeps its height: `/` focuses it, Esc clears it.
+          Rectangle {
+            visible: quickNetworkRoot.shownTab === "networks" && quickNetworkRoot.wifiEnabled
+              && (quickNetworkRoot.wifiSearch || quickNetworkRoot.wifiAll.length > 12 || quickNetworkRoot.wifiQuery !== "")
+            Layout.preferredWidth: Math.round(root.fontPx(10) * 17)
+            implicitHeight: root.fieldHSm; radius: Style.menuRadiusFull
+            color: wifiFilter.activeFocus ? Style.m3containerHigh : Style.m3container
+            border.width: wifiFilter.activeFocus ? Style.focusRingWidth : 0; border.color: Style.focusRing
+            Text {
+              id: wifiFilterGlyph
+              anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
+              text: "󰍉"; color: wifiFilter.activeFocus ? Style.m3primary : Style.m3onSurfaceVariant
+              font.family: root.uiFont; font.pixelSize: root.fontPx(11)
+            }
+            TextInput {
+              id: wifiFilter
+              anchors.left: wifiFilterGlyph.right; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+              anchors.leftMargin: 8; anchors.rightMargin: 12
+              color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
+              clip: true; verticalAlignment: TextInput.AlignVCenter
+              onTextChanged: quickNetworkRoot.wifiQuery = text.trim()
+              // Keys the field leaves unhandled would reach the launcher's tiles.
+              Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape) { quickNetworkRoot.handleEscape(); root.focusLauncherInput(); event.accepted = true }
+                else if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Tab, Qt.Key_Backtab].indexOf(event.key) !== -1)
+                  event.accepted = true
+              }
+              Text {
+                anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                text: "Filter " + quickNetworkRoot.wifiAll.length + " networks by name"
+                color: Style.m3onSurfaceVariant; font: parent.font
+                visible: parent.text === "" && !parent.activeFocus
+              }
+            }
+          }
           Pill {
-            visible: quickNetworkRoot.shownTab === "networks"
+            visible: quickNetworkRoot.shownTab === "networks" && !quickNetworkRoot.wifiMissing
             icon: quickNetworkRoot.wifiScanning ? "󰔟" : "󰤨"; label: "Rescan networks"
             bg: Style.m3primaryContainer
             onClicked: quickNetworkRoot.rescanWifi()
@@ -1481,6 +1529,13 @@ Item {
           root: quickNetworkRoot.root
           lan: quickNetworkRoot.lan
           onCommand: cmd => quickNetworkRoot.lanCmd(cmd)
+        }
+        Shortcut {
+          enabled: quickNetworkRoot.visible && quickNetworkRoot.shownTab === "networks" && !wifiFilter.activeFocus
+            && quickNetworkRoot.wifiEnabled && !quickNetworkRoot.showPasswordPrompt
+          sequences: ["/"]
+          context: Qt.WindowShortcut
+          onActivated: { quickNetworkRoot.wifiSearch = true; Qt.callLater(() => wifiFilter.forceActiveFocus()) }
         }
         ListView {
           id: netList
@@ -1605,13 +1660,16 @@ Item {
             iconFamily: root.uiFont
             fontFamily: root.uiSans
             readonly property bool scanning: quickNetworkRoot.wifiScanning || !quickNetworkRoot.wifiScanned
-            glyph: !quickNetworkRoot.wifiEnabled ? "󰤮" : (scanning ? "󰐷" : "󰤯")
-            tint: quickNetworkRoot.wifiEnabled ? Style.m3primary : Style.m3onSurfaceVariant
-            title: !quickNetworkRoot.wifiEnabled ? "Networks hidden"
+            readonly property bool missing: quickNetworkRoot.wifiMissing
+            glyph: missing || !quickNetworkRoot.wifiEnabled ? "󰤮" : (scanning ? "󰐷" : "󰤯")
+            tint: quickNetworkRoot.wifiEnabled && !missing ? Style.m3primary : Style.m3onSurfaceVariant
+            title: missing ? "No Wi-Fi adapter" : !quickNetworkRoot.wifiEnabled ? "Networks hidden"
+              : quickNetworkRoot.wifiQuery !== "" ? "No network named “" + quickNetworkRoot.wifiQuery + "”"
               : (scanning ? "Scanning…" : "No networks found")
-            detail: !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi to see networks nearby." : ""
+            detail: missing ? "NetworkManager sees no Wi-Fi device: the driver or its firmware did not load (journalctl -k -g brcmfmac)."
+              : !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi to see networks nearby." : ""
             actionIcon: !quickNetworkRoot.wifiEnabled ? "󰤨" : "󰑐"
-            actionLabel: !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi" : (scanning ? "" : "Rescan")
+            actionLabel: missing ? "" : !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi" : (scanning ? "" : "Rescan")
             onAction: quickNetworkRoot.wifiEnabled ? quickNetworkRoot.rescanWifi() : quickNetworkRoot.toggleWifi()
           }
         }

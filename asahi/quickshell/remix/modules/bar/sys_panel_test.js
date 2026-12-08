@@ -23,6 +23,9 @@ if (z.zramRatio !== "4.2") throw new Error("zram " + JSON.stringify(z));
 
 const ps = S.parsePs("%CPU COMMAND\n 12.0 firefox\n  8.1 RDD Process\n  0.1 ps\n");
 if (ps.length !== 2 || ps[0].comm !== "firefox" || ps[1].comm !== "RDD Process") throw new Error("ps " + JSON.stringify(ps));
+const psx = S.parsePs("%CPU COMMAND EXE\n  6.1 2.1.339 /home/u/.local/share/claude/versions/2.1.339\n  3.1 RDD Process /app/lib/firefox/firefox-bin\n"
+  + "  2.2 Hyprland /usr/bin/Hyprland (deleted)\n  0.5 kworker/u24:3-events -\n");
+if (psx.map(p => p.comm).join("|") !== "claude|RDD Process|Hyprland|kworker/u24:3-events") throw new Error("ps exe " + JSON.stringify(psx));
 
 const hot = S.hottest([{ value: 40, label: "a" }, { value: 71, label: "b" }, { value: 55, label: "c" }], 2);
 if (hot[0].label !== "b" || hot[1].label !== "c") throw new Error("hottest");

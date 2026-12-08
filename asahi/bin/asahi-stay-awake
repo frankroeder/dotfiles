@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Session-scoped idle inhibit flag (cleared by reboot, lives in XDG_RUNTIME_DIR). The flag holds the epoch second it
 # ends at (empty = until turned off); an ended one is removed by whoever asks next (asahi-idle at each idle step, the
-# bar chip at that second).
+# bar chip at that second: `expire`).
 #
 #   asahi-stay-awake toggle | on
 #   asahi-stay-awake until <epoch>     on until then (launcher: ":awake 2h", ":awake 18:00")
 #   asahi-stay-awake off
 #   asahi-stay-awake status            exit 0 when awake mode is on
+#   asahi-stay-awake expire            the bar at the end: drop an ended flag, restart hypridle
 set -u
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
+bin="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+. "$bin/lib/common.sh"
 
 flag="$(runtime_dir)/asahi-stay-awake"
 
@@ -22,8 +24,17 @@ case "${1:-status}" in
     if [ -n "$end" ] && [ "$end" -le "$(date +%s)" ]; then rm -f "$flag"; fi
     [ -e "$flag" ]
     ;;
+  # hypridle fires each listener once per idle period: the ones that fired under the flag were skipped and stay spent
+  # until input (away at the end: no lock, display off or sleep). A restart counts them from now. rm without -f: of
+  # the bars asking at that second, only one restarts.
+  expire)
+    end=$(cat "$flag" 2>/dev/null)
+    if [ -n "$end" ] && [ "$end" -le "$(date +%s)" ] && rm "$flag" 2>/dev/null; then
+      ASAHI_RESTART_QUIET=1 "$bin/asahi-restart-app" hypridle
+    fi
+    ;;
   *)
-    echo "usage: asahi-stay-awake {toggle|on|until <epoch>|off|status}" >&2
+    echo "usage: asahi-stay-awake {toggle|on|until <epoch>|off|status|expire}" >&2
     exit 2
     ;;
 esac

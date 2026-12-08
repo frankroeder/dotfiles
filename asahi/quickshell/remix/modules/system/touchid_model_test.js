@@ -117,6 +117,10 @@ eq([/TouchIdOrb \{/.test(card), /TouchIdLine \{/.test(card), /Model\.view\(root\
 eq([/TouchIdOrb \{/.test(polkitQml), /TouchIdLine \{/.test(polkitQml), /root\.touchId\.st\.info\.kind === "polkit"/.test(polkitQml),
   /System\.PolkitAgent \{ touchId: touchIdCard \}/.test(shellQml)], [true, true, true, true], "polkit card: the same orb, fed by the notch card's state");
 eq(/opacity: field\.enabled \? 1 : 0\.5/.test(polkitQml), true, "polkit: the password pill is dim until PAM asks for it");
+// The eye (the Network pane's) / Ctrl+R show the password; masked again on submit, a wrong password and each request.
+eq([/echoMode: root\.reveal \|\| /.test(polkitQml), /Qt\.Key_R && \(event\.modifiers & Qt\.ControlModifier\)/.test(polkitQml),
+  /icon: root\.reveal \? "󰈉" : "󰈈"/.test(polkitQml), (polkitQml.match(/root\.reveal = false/g) || []).length],
+  [true, true, true, 3], "polkit: eye / Ctrl+R reveal, masked again on submit, wrong and each request");
 eq(/now !== was && \(now === "nomatch" \|\| \(now === "failed" && was !== "nomatch"\)\)/.test(card), true, "the card shakes once per miss");
 eq(["ready", "reading", "match", "nomatch", "retry", "failed", "off"].every((ph) => orb.includes('"' + ph + '"')), true, "the orb knows every phase view() names");
 eq([/Style\.vivid\b/.test(orb), /Style\.vivid2/.test(orb)], [true, true], "orb: the lock's accent pair");

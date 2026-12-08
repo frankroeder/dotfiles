@@ -84,6 +84,37 @@ def build(root):
   (root / "storage/ATTPDF01/Schulman - PPO.pdf").write_bytes(b"%PDF-1.4\n")
 
 
+# The full-text index comes second (everything before it runs without one): attachment itemID, parent, key, text, cached.
+TEXTS = [
+  (6, 2, "ATTPDF01", "Proximal policy optimization, the paper itself.", False),   # PPO: already a title match
+  (11, 1, "ATTTXT01", "Atari Pong.\nUnlike trust region methods, a proximal policy-\noptimization step keeps the update small.", True),
+  (12, 1, "ATTTXT02", "Appendix. " + "Filler words about networks. " * 20 + "No policy optimization here.", False),   # DQN again
+  (13, 10, "ATTTXT03", "Related work. " + "Filler words about value functions. " * 10 + "See policy optimization.", False),
+  (14, None, "ORPHAN01", "policy optimization policy optimization", False),   # a standalone PDF
+  (15, 9, "ATTTRSH1", "policy optimization policy optimization", False),   # the attachment is in the trash
+  (16, 4, "ATTTRSH2", "policy optimization policy optimization", False),   # its item is
+  (17, 5, "ATTFEED1", "policy optimization policy optimization", False),   # a feed item's
+]
+
+
+def build_fulltext(root):
+  db = sqlite3.connect(root / "zotero.sqlite")
+  ft = sqlite3.connect(root / "fulltext.sqlite")
+  ft.execute("CREATE VIRTUAL TABLE fulltextContent USING fts5(text, tokenize='unicode61', content='', contentless_delete=1)")
+  for iid, parent, key, text, cached in TEXTS:
+    ft.execute("INSERT INTO fulltextContent (rowid, text) VALUES (?, ?)", (iid, text))
+    if iid != 6:
+      db.execute("INSERT INTO items VALUES (?, 3, 1, ?, '2026-11-30 10:00:00')", (iid, key))
+      db.execute("INSERT INTO itemAttachments VALUES (?, ?, 1, 'application/pdf', ?)", (iid, parent, f"storage:{key}.pdf"))
+    if cached:
+      (root / f"storage/{key}").mkdir(parents=True)
+      (root / f"storage/{key}/.zotero-ft-cache").write_text(text)
+  db.execute("INSERT INTO deletedItems VALUES (15)")
+  for con in (db, ft):
+    con.commit()
+    con.close()
+
+
 def search(root, *args, cmd="search"):
   out = subprocess.run([sys.executable, "-I", str(SCRIPT), cmd, *args], env=dict(os.environ, ASAHI_ZOTERO_DIR=str(root)),
                        capture_output=True, text=True, check=True).stdout
@@ -122,9 +153,23 @@ with tempfile.TemporaryDirectory(prefix="asahi-zotero-test-") as tmp:
   eq(search(root, "introduction")[0]["year"], "", "n.d. date → no year")
   eq(search(root, "nothing-like-this"), [], "no hit → []")
   eq(len(search(root, "deep", "--limit", "1")), 1, "--limit")
+  eq([r["key"] for r in search(root, "--", "-mnih")], [], "after --: a term starting with - is a term (the launcher passes --)")
+  eq([r["key"] for r in search(root, "--", "schulman2017")], ["PPOKEY01"], "after --: found as before")
   eq(len(search(root, "learning")), 4, "trashed / feed items stay out")
   eq([r["key"] for r in search(root, cmd="recent")], ["NEWKEY01", "BOOK0001", "GRPKEY01", "PPOKEY01", "DQNKEY01"],
      "recent: newest added first, trash / feed / notes / attachments out")
   eq(len(search(root, "--limit", "2", cmd="recent")), 2, "recent --limit")
+  eq({r["via"] for r in search(root, "--text", "deep", "reinforcement", "learning")}, {"meta"}, "no fulltext.sqlite → own matches only")
+
+  build_fulltext(root)
+  eq([r["key"] for r in search(root, "policy", "optimization")], ["PPOKEY01"], "no --text → no PDF text hits (the launcher's switch off)")
+  rows = search(root, "--text", "--", "policy", "optimization")
+  eq([(r["key"], r["via"]) for r in rows], [("PPOKEY01", "meta"), ("DQNKEY01", "text"), ("NEWKEY01", "text")],
+     "PDF text hits after the own matches, best rank first, once per item; standalone / trashed / feed attachments out")
+  eq(rows[1]["snippet"], "…region methods, a proximal policy- optimization step keeps the update small.",
+     "snippet: from a word start, across a hyphenated line break, on one line")
+  eq((rows[0]["snippet"], rows[2]["snippet"]), ("", ""), "no snippet on an own match or without a text cache")
+  eq([r["key"] for r in search(root, "--text", "atari")], ["DQNKEY01"], "a 5-letter word: text search")
+  eq(search(root, "--text", "pong"), [], "a shorter word: no text search (in half the PDFs)")
 
 sys.exit(1 if FAILED else 0)

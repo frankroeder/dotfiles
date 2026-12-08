@@ -74,7 +74,9 @@ assert(parsed.sensors.every(function (s) { return s.name !== "macsmc_hwmon" || s
   "trailing Hottest: summary line is not parsed as a sensor");
 assert(parsed.sensors.length === 12, "12 sensors (no duplicate from the Hottest: summary)");
 
-const withPath = rows.filter(function (r) { return r.path || (r.sensors || []).some(function (s) { return s.path; }); });
+const withPath = rows.filter(function (r) {
+  return r.path || (r.sensors || []).concat(r.members || []).some(function (s) { return s.path; });
+});
 assert(withPath.length === rows.length, "every display row keeps a sensor path for live updates");
 const again = shipped.tempDisplayRows(parsed.groups);
 assert(shipped.structureKey(rows) === shipped.structureKey(again), "structure key is stable across identical polls");
@@ -84,6 +86,32 @@ if ((bumped[0].sensors || []).length) bumped[0].sensors[0].value += 1;
 assert(shipped.structureKey(rows) === shipped.structureKey(bumped), "value-only changes do not retarget rows");
 const vals = shipped.valuesMap(rows);
 assert(Object.keys(vals).length >= rows.length, "values map covers each current reading");
+
+// Sensor families fold into one row: SMC "P0-cluster Tp00" … → "P0 cluster", six tas2764 amps → one "Speaker Amps".
+const famOut = [
+  ">>> macsmc_hwmon (/sys/class/hwmon/hwmon3)",
+  "  macsmc_hwmon       P0-cluster Tp00                41.61°C   /sys/class/hwmon/hwmon3/temp13_input",
+  "  macsmc_hwmon       P0-cluster Tp01                48.31°C   /sys/class/hwmon/hwmon3/temp14_input",
+  "  macsmc_hwmon       NAND Flash Temperature         30.28°C   /sys/class/hwmon/hwmon3/temp1_input",
+  "  macsmc_hwmon       P1-cluster Tp0W                42.12°C   /sys/class/hwmon/hwmon3/temp37_input",
+  ">>> tas2764 (/sys/class/hwmon/hwmon8)",
+  "  tas2764            temp1                          35.00°C   /sys/class/hwmon/hwmon8/temp1_input",
+  ">>> tas2764 (/sys/class/hwmon/hwmon9)",
+  "  tas2764            temp1                          33.00°C   /sys/class/hwmon/hwmon9/temp1_input"
+].join("\n");
+const famRows = shipped.tempDisplayRows(shipped.parseTemperatures(famOut).groups);
+const smc = famRows[0];
+assert(smc.sensors.map(r => r.title).join(",") === "NAND Flash Temperature,P0 cluster,P1 cluster",
+  "SMC rows follow the input number (temp1 before temp13); cluster rows fold");
+assert(smc.sensors[1].value === 48.31 && smc.sensors[1].members.map(r => r.title).join(",") === "Tp00,Tp01",
+  "a cluster row shows its hottest member and lists the Tp keys");
+const amps = famRows.filter(r => r.title === "Speaker Amps");
+assert(amps.length === 1 && amps[0].members.length === 2 && amps[0].value === 35, "one Speaker Amps row folds both amps");
+assert(shipped.valuesMap(famRows)["/sys/class/hwmon/hwmon9/temp1_input"] === 33, "folded members keep live values");
+const swapped = shipped.tempDisplayRows(shipped.parseTemperatures(famOut.replace("35.00°C", "32.00°C")).groups);
+const amps2 = swapped.filter(r => r.title === "Speaker Amps")[0];
+assert(amps2.members[0].title === "#1" && amps2.members[0].path === amps[0].members[0].path
+  && shipped.structureKey(swapped) === shipped.structureKey(famRows), "amps that swap heat keep #N and the fold's key");
 
 const qmlPath = path.join(__dirname, "panes/TempPane.qml");
 const qml = fs.readFileSync(qmlPath, "utf8");

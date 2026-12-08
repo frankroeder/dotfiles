@@ -96,9 +96,24 @@ Scope {
   property int zotVersion: 0
   property var zotRows: []
   property string zotRowsTerm: ""
+  property bool zotRowsText: false   // … and whether that run searched the PDF text
   property string zotError: ""
+  // PDF text in `#` (asahi-zotero search --text): Ctrl+T or the "PDF text" switch at the search bar's right end; off by
+  // default (his ask: not always on). Kept in ~/.local/state/asahi/launcher-zotero-text ("on" / "off"; missing = off).
+  property bool zotTextOn: false
+  function toggleZotText() {
+    root.zotTextOn = !root.zotTextOn
+    zotTextFile.setText(root.zotTextOn ? "on\n" : "off\n")
+    root.zotVersion++   // the shown rows turn `stale` until the re-run lands
+    if (root.zotTerm(root.query)) root.startZotLookup()
+  }
+  // The rows come from the run this term and the switch ask for (else they are `stale`).
+  function zotCurrent(term) { return root.zotRowsTerm === term && root.zotRowsText === (root.zotTextOn && term !== "") }
+  // Launches per app, kept across shell restarts: {key: {s, t}}, a score that halves every 7 days (+1 per launch), so the
+  // Apps list and ties follow what he opens now, not what he opened once a month ago.
   property var appUsage: ({})
   property int appUsageVersion: 0
+  readonly property string usagePath: Quickshell.env("HOME") + "/.local/state/asahi/launcher-usage.json"
 
   // Fallback icon lookup for names Qt's themed cache misses (apps installed
   // after QS started, device icons like "printer"). name -> absolute path.
@@ -139,7 +154,7 @@ Scope {
   // Launcher palette state (category overview + drills + query shapes)
   property string categoryFilter: ""
   readonly property bool fileMode: root.categoryFilter === Data.fileCategory || root.fileTerm(root.query) !== null
-  // Its side preview: Ctrl+P or the Preview pill on the bottom line switches it. Off = the plain list, and no preview
+  // Its side preview: Ctrl+P or the Preview switch at the search bar's right end. Off = the plain list, and no preview
   // command runs per row. Kept in ~/.local/state/asahi/launcher-file-preview ("on" / "off"; missing = on).
   property bool filePreviewOn: true
   readonly property bool fileSide: root.fileMode && root.filePreviewOn
@@ -239,6 +254,8 @@ Scope {
     { key: "ocr", aliases: ["text", "tesseract"], icon: "󰴑", name: "OCR region", comment: "Copy text from a screen region", command: [root.binDir + "/asahi-cmd-ocr"] },
     { key: "qr", aliases: ["qrcode", "zbar"], icon: "󰐲", name: "Scan QR", comment: "Copy a QR code from a screen region", command: [root.binDir + "/asahi-cmd-qr"] },
     { key: "nightlight", aliases: ["night", "warm", "hyprsunset", "schedule"], icon: "󰖔", name: "Night light toggle", comment: "hyprsunset.conf (identity / temperature) · :night 21:00 7:00 schedules it", command: [root.binDir + "/asahi-nightlight", "toggle"] },
+    { key: "airplane", aliases: ["flight", "plane", "radios off", "rfkill"], icon: "󰀝", name: "Airplane mode",
+      comment: "Wi-Fi and Bluetooth off in one step · again brings back what was on", command: [root.binDir + "/asahi-airplane", "toggle"] },
     { key: "app-actions", aliases: ["desktop actions", "private window", "new window"], icon: "󰀻", name: "App actions in search", comment: "Rows like New Private Window · Firefox when you type (on / off, kept)", toggle: "appActions" },
     { key: "now-playing", aliases: ["track card", "song card", "media card"], icon: "󰝚", name: "Now-playing card", comment: "A short card on a track change and on the media keys (on / off, kept)", toggle: "nowPlaying" },
     { key: "pop", aliases: ["float", "pin"], icon: "󰖲", name: "Pop window", comment: "Super+O · float, center and pin the focused window (again to retile)", command: [root.binDir + "/asahi-window-pop"] },
@@ -290,6 +307,7 @@ Scope {
     ocr: true,
     qr: true,
     nightlight: true,
+    airplane: true,
     "app-actions": true,
     "now-playing": true,
     dnd: true,
@@ -1168,6 +1186,7 @@ Scope {
     const q = root.query.trim()
     if (root.calcMode) return "Calculator"
     if (root.projectMode) return "Projects"
+    if (root.openWithPath) return "Open with"
     if (root.categoryFilter !== "") return root.navFor(root.categoryFilter)?.title || root.categoryFilter
     if (q.startsWith("!")) return "Web Search"
     if (q.startsWith("@")) return "Documentation"
@@ -1185,9 +1204,10 @@ Scope {
     if (root.quickMode)
       return "↑↓ panel · esc leave"
     if (root.argArmed) return "type argument · ↩ go · tab results"
+    if (root.openWithPath) return "↑↓ / tab · ↩ open in it · esc back"
     // Preview off = the narrow list card: the short form (the long one ran into the title).
-    if (root.fileMode) return root.filePreviewOn ? "↑↓ / tab · ↩ open · ⇧↩ show in folder · ⌃↩ copy path · ⌃P preview · esc back"
-      : "↩ open · ⇧↩ show in folder · ⌃↩ copy path · ⌃P preview"
+    if (root.fileMode) return root.filePreviewOn ? "↑↓ / tab · ↩ open · ⌥↩ open with · ⇧↩ show in folder · ⌃↩ copy path · esc back"
+      : "↩ open · ⇧↩ show in folder · ⌃↩ copy path"
     if (root.categoryFilter === "Zotero") return "↑↓ / tab · ↩ open · ⇧↩ copy \\cite · ⌃↩ in Zotero · esc back"
     if (root.calcMode) return "↑↓ history · ↩ copy · esc close"
     if (root.projectMode) return "↑↓ / tab · ↩ Neovim · ⌃↩ shell · ⇧↩ Thunar · esc close"
@@ -1202,13 +1222,16 @@ Scope {
     const qq = root.query.trim()
     const zt = root.zotTerm(qq)
     if (zt !== null) {
-      if (!zt) return "Title, author, year or citekey"
-      if (root.zotRowsTerm !== zt) return "Searching Zotero…"
+      if (!zt) return root.zotTextOn ? "Title, author, year, citekey or a phrase in the PDFs" : "Title, author, year or citekey"
+      if (!root.zotCurrent(zt)) return "Searching Zotero…"
       if (root.zotError) return "Zotero search failed"
-      const n = root.zotRows.length
-      return n === 0 ? "Nothing in your library" : n + (n === 50 ? "+" : "") + " item" + (n !== 1 ? "s" : "") + " in your library"
+      return Papers.zoteroCount(root.zotRows)
     }
     if ((filteredApps.values || [])[0]?.id === "fb-web") return "Nothing matches · ↩ searches the web"
+    if (root.openWithPath) {
+      const n = root.openWithRows.filter(r => r.special === "open-with").length
+      return root.openWithType + " · " + n + " app" + (n !== 1 ? "s" : "")
+    }
     if (root.fileTerm(qq) !== null) {
       if (root.fileStatus === "loading") return "Searching files…"
       if (root.fileStatus === "error") return "fd search failed"
@@ -1335,7 +1358,7 @@ Scope {
     r[String(expr || "").trim()] = res
     root.calcResults = r
     root.calcHistory = CalcHist.push(root.calcHistory, expr)
-    root.calcAns = res
+    if (isFinite(Number(res))) root.calcAns = res   // not a copied date: "2027-03-03" read back as 2027 (=ans+1 gave 2028)
     root.calcHistIndex = -1
     root.calcDraft = ""
     calcStateFile.setText(CalcHist.saveState(root.calcHistory, root.calcResults, root.calcAns))
@@ -1530,18 +1553,23 @@ Scope {
     return String(entry?.id || entry?.name || entry?.execString || "")
   }
 
+  function usageNow(u, now) { return u ? u.s * Math.pow(2, -(now - u.t) / 604800000) : 0 }
   function appScore(entry) {
     root.appUsageVersion
-    return root.appUsage[root.appKey(entry)] || 0
+    return root.usageNow(root.appUsage[root.appKey(entry)], Date.now())
   }
 
   function bumpAppUsage(entry) {
     const key = root.appKey(entry)
     if (!key) return
-    const next = Object.assign({}, root.appUsage)
-    next[key] = (next[key] || 0) + 1
+    const now = Date.now()
+    const next = {}
+    // Apps not opened for ~5 weeks (one launch) drop out.
+    for (const k in root.appUsage) if (root.usageNow(root.appUsage[k], now) >= 0.05) next[k] = root.appUsage[k]
+    next[key] = { s: root.usageNow(root.appUsage[key], now) + 1, t: now }
     root.appUsage = next
     root.appUsageVersion++
+    usageFile.setText(JSON.stringify(next) + "\n")
   }
 
   // Rail highlight and the right-hand pane stay in lockstep (↑↓ already switches).
@@ -1596,6 +1624,7 @@ Scope {
   function actionLabel(a) {
     root.nightVersion
     if (a.key === "nightlight" && root.nightLightOn) return a.name + " ✓"
+    if (a.key === "airplane" && Services.BarData.airplane) return a.name + " ✓"
     if (a.key === "app-actions" && root.appActionsOn) return a.name + " ✓"
     if (a.key === "now-playing" && root.nowPlayingOn) return a.name + " ✓"
     return a.name
@@ -1666,7 +1695,7 @@ Scope {
   }
 
   // ":awake" alone lists presets; ":awake 2h" / ":awake 18:00" / ":awake off" one row (ArgCommands.parseAwake). The bar's
-  // cup counts down and the idle chain is back by itself (asahi-stay-awake until <epoch>).
+  // cup counts down; at the end it restarts hypridle, the idle chain is back (asahi-stay-awake until <epoch>, expire).
   function awakeRows(text) {
     const now = new Date()
     const row = (id, name, until, off) => ({ id: id, name: name, glyph: "󰅶", special: "action",
@@ -1737,7 +1766,7 @@ Scope {
       root.armArgument("dict")
       return
     }
-    if (entry.special === "noop") {
+    if (entry.special === "noop" || entry.stale) {
       return
     } else if (entry.special === "dnd") {
       if (root.notificationCenter) root.notificationCenter.setDnd(!entry.off, entry.until)
@@ -1769,6 +1798,12 @@ Scope {
       return
     } else if (entry.special === "file" && entry.path) {
       Quickshell.execDetached([binDir + "/asahi-launch", "xdg-open", entry.path])
+    } else if (entry.special === "open-with") {
+      Quickshell.execDetached([binDir + "/asahi-launch", "gtk-launch", entry.app, entry.path])
+    } else if (entry.special === "reveal") {
+      root.revealPath(entry.path)
+    } else if (entry.special === "copy-path") {
+      root.copyText(entry.path)
     } else if (entry.special === "zotero") {
       Quickshell.execDetached([binDir + "/asahi-launch", "xdg-open", entry.pdf || entry.select])
     } else if (entry.special === "url") {
@@ -2008,9 +2043,62 @@ Scope {
     }
   }
 
+  // "Open with…" on a file row (Alt+Enter or the pill; idea: DMS OpenWithModal): the rows become the apps `gio mime` lists
+  // for its type, the default first, then "Show in folder" and "Copy path" (his ask); Enter opens the file in the picked
+  // one, Esc goes back to the files. No "always use": mimeapps.list is a repo file, edited by hand.
+  property string openWithPath: ""   // "" = the file rows
+  property string openWithType: ""
+  property var openWithRows: []
+  property int openWithFrom: 0   // the file row Esc goes back to
+  function openWith(path) {
+    if (!path || openWithProc.running) return
+    openWithProc.forPath = path
+    openWithProc.command = ["sh", "-c", "t=$(gio info -a standard::content-type \"$1\" | sed -n 's/^ *standard::content-type: //p'); "
+      + "echo \"$t\"; [ -z \"$t\" ] || gio mime \"$t\"", "sh", path]
+    openWithProc.running = true
+  }
+  function closeOpenWith() {
+    const i = root.openWithFrom
+    root.openWithPath = ""
+    root.fileVersion++
+    Qt.callLater(() => { resultsList.currentIndex = i; resultsList.positionViewAtIndex(i, ListView.Contain) })
+  }
+  Process {
+    id: openWithProc
+    property string forPath: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (!root.shouldShow || root.currentFilePath() !== openWithProc.forPath) return   // moved on while gio ran
+        const p = Data.parseOpenWith(text)
+        const rows = [], names = {}
+        for (const id of p.ids) {
+          const e = DesktopEntries.byId(id)
+          // Terminal apps left out: gtk-launch finds no terminal here (GIO does not know Ghostty; asahi-nvim is Neovim in
+          // Ghostty). One row per name: Okular registers one id per format.
+          if (!e || e.runInTerminal || root.isHiddenApp(e) || names[e.name]) continue
+          names[e.name] = true
+          rows.push({ id: "ow-" + id, name: e.name, accessory: id === p.def ? "DEFAULT" : "", icon: "󰀻", rawIcon: e.icon || "",
+            special: "open-with", app: id, path: openWithProc.forPath, footer: "$ gtk-launch " + id + " " + openWithProc.forPath })
+        }
+        root.openWithFrom = resultsList.currentIndex
+        root.openWithType = p.type
+        // Then the file's own actions, as on the bottom line (his ask). Every row has a footer: that line holds the pills.
+        const f = openWithProc.forPath
+        if (!rows.length)
+          rows.push({ id: "ow-none", name: "No app for " + (p.type || "this file"), glyph: "󰀻", special: "noop", path: f, footer: "$ gio mime " + p.type })
+        rows.push({ id: "ow-reveal", name: "Show in folder", glyph: "󰉋", special: "reveal", path: f, head: "This file", footer: "$ asahi-reveal " + f },
+          { id: "ow-copy", name: "Copy path", glyph: "󰆏", special: "copy-path", path: f, footer: "$ wl-copy " + f })
+        root.openWithRows = rows
+        root.openWithPath = openWithProc.forPath
+        root.fileVersion++
+      }
+    }
+  }
+
   function getFileResults(q) {
     const term = fileTerm(q)
     if (term === null) return null
+    if (root.openWithPath) return root.openWithRows
     if (!term) {
       if (root.recentFiles.length > 0) return root.recentFiles
       return [{ id: "file-prompt", name: "Search files in ~", comment: "Globs: docs/*.txt  Regex: word1 word2", icon: "", glyph: "󰍉", special: "noop" }]
@@ -2083,7 +2171,8 @@ Scope {
   }
 
   // `#` Zotero search (asahi-zotero: zotero.sqlite read-only), 250 ms debounce like the file search. The last rows stay up
-  // while a newer term runs (~70 ms); Enter opens the PDF (else the item in Zotero), Shift+Enter copies \cite{citekey}.
+  // while a newer term runs (`stale`: Enter waits for this term's); Enter opens the PDF (else the item in Zotero),
+  // Shift+Enter copies \cite{citekey}.
   function zotTerm(q) {
     const value = (q || "").trim()
     return value.startsWith("#") ? value.substring(1).trim() : null
@@ -2099,7 +2188,10 @@ Scope {
     const term = root.zotTerm(root.query)
     if (term === null || zotProc.running) return   // a run in flight starts the next one when it exits
     zotProc.term = term
-    zotProc.command = term ? [root.binDir + "/asahi-zotero", "search", term] : [root.binDir + "/asahi-zotero", "recent"]
+    zotProc.withText = root.zotTextOn && term !== ""
+    // "--": a term starting with "-" (#-x) is no option (argparse failed the run)
+    zotProc.command = term ? [root.binDir + "/asahi-zotero", "search"].concat(zotProc.withText ? ["--text"] : [], ["--", term])
+      : [root.binDir + "/asahi-zotero", "recent"]
     zotProc.running = true
   }
 
@@ -2108,15 +2200,17 @@ Scope {
   Process {
     id: zotProc
     property string term: ""
+    property bool withText: false
     stdout: StdioCollector { id: zotOut }
     stderr: StdioCollector { id: zotErr }
     onExited: code => {
       root.zotError = code === 0 ? "" : (zotErr.text.trim() || "asahi-zotero exited " + code)
       root.zotRows = code === 0 ? Papers.zoteroRows(zotOut.text) : []
       root.zotRowsTerm = zotProc.term
+      root.zotRowsText = zotProc.withText
       root.zotVersion++
       const now = root.zotTerm(root.query)
-      if (now !== null && now !== zotProc.term) zotDebounce.restart()
+      if (now !== null && !root.zotCurrent(now)) zotDebounce.restart()
     }
   }
 
@@ -2130,10 +2224,11 @@ Scope {
       const recent = root.zotRowsTerm === "" && !root.zotError ? root.zotRows : []
       return prompt.concat(recent.map((r, i) => i === 0 ? Object.assign({}, r, { head: "Recently added" }) : r))
     }
-    if (root.zotRowsTerm !== term && root.zotRows.length === 0) return row("zot-loading", "Searching " + term, "Zotero library", "󱉟")
+    if (!root.zotCurrent(term) && root.zotRows.length === 0) return row("zot-loading", "Searching " + term, "Zotero library", "󱉟")
     if (root.zotError) return row("zot-error", "Zotero search failed", root.zotError, "󰅙")
     if (root.zotRows.length === 0) return row("zot-empty", "Nothing in your library", term, "󱉟")
-    return root.zotRows
+    // An older term's rows (also the last open's) act on nothing: a quick ↩ opened the wrong paper.
+    return root.zotCurrent(term) ? root.zotRows : root.zotRows.map(r => Object.assign({}, r, { stale: true }))
   }
 
   function copyText(t) {
@@ -2417,6 +2512,17 @@ Scope {
   }
 
   FileView {
+    id: usageFile
+    path: root.usagePath
+    blockLoading: true
+    printErrors: false
+    onLoaded: {
+      try { root.appUsage = JSON.parse(usageFile.text()) } catch (e) { root.appUsage = {} }
+      root.appUsageVersion++
+    }
+  }
+
+  FileView {
     id: pinsFile
     path: root.pinsPath
     blockLoading: true
@@ -2446,8 +2552,15 @@ Scope {
     printErrors: false
     onLoaded: root.filePreviewOn = filePreviewFile.text().trim() !== "off"
   }
+  FileView {
+    id: zotTextFile
+    path: Quickshell.env("HOME") + "/.local/state/asahi/launcher-zotero-text"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.zotTextOn = zotTextFile.text().trim() === "on"
+  }
 
-  // --- Keyboard shortcuts: parse `hyprctl binds` into { combo, desc } rows.
+  // --- Keyboard shortcuts: parse `hyprctl binds` into { combo, desc } rows, families folded (Data.foldBinds).
   function scanKeyBinds() {
     if (!keyBindsProc.running) keyBindsProc.running = true
   }
@@ -2456,7 +2569,7 @@ Scope {
     id: keyBindsProc
     command: ["hyprctl", "binds"]
     stdout: StdioCollector {
-      onStreamFinished: { root.keyBinds = Data.parseHyprBinds(text); root.keysVersion++ }
+      onStreamFinished: { root.keyBinds = Data.foldBinds(Data.parseHyprBinds(text)); root.keysVersion++ }
     }
   }
 
@@ -2682,6 +2795,7 @@ Scope {
     }
     // A pane with its own layer (Backup: subfolder → snapshot home) takes the press first.
     if (root.quickMode && qdl.item && qdl.item.handleEscape && qdl.item.handleEscape()) return
+    if (root.openWithPath) { root.closeOpenWith(); return }   // the apps → the files
     // One layer per press: Quick pane / category → home → close. Opened
     // straight into a pane by a shortcut → close (back where you came from).
     if (root.openedByShortcut) { root.shouldShow = false; return }
@@ -2990,12 +3104,10 @@ Scope {
       const binds = root.keyBinds || []
       const out = []
       // Enter runs the shortcut (idea: omarchy's keybindings menu dispatches the picked bind) by its desc through
-      // bindings.lua's asahi_run_bind; a desc several binds share (workspace loops, Play pause) and mouse binds only show.
-      const descs = {}
-      for (const b of binds) descs[b.desc] = (descs[b.desc] || 0) + 1
+      // bindings.lua's asahi_run_bind; folded families ("Workspace 1–10") and mouse binds only show (`info`).
       for (let i = 0; i < binds.length; i++) {
         const b = binds[i]
-        const hay = (b.desc + " " + b.combo).toLowerCase()
+        const hay = (b.desc + " " + b.combo + " " + (b.keywords || "")).toLowerCase()
         let ok = true
         for (let j = 0; j < terms.length; j++) {
           if (hay.indexOf(terms[j]) < 0) { ok = false; break }
@@ -3003,7 +3115,7 @@ Scope {
         if (!ok) continue
         out.push({
           id: "key-" + i, title: b.desc, accessory: b.combo, desc: b.desc,
-          glyph: "󰌌", category: "Keys", special: descs[b.desc] === 1 && !/Click|Scroll/.test(b.combo) ? "bind" : "noop"
+          glyph: "󰌌", category: "Keys", special: b.info ? "noop" : "bind"
         })
       }
       return out.length <= root.maxResults ? out : out.slice(0, root.maxResults)
@@ -3308,6 +3420,8 @@ Scope {
     Menu.MenuCard {
       id: launcherBox
       anchors.horizontalCenter: parent.horizontalCenter
+      // The mouse's back (thumb) button walks back like Esc: pane / category → home → closed (idea: DMS settings).
+      TapHandler { acceptedButtons: Qt.BackButton; onTapped: root.handleEscape() }
       // Raycast placement: card near the top, dropping in from the top edge
       // with the caelestia drawer spring.
       readonly property int restY: root.launcherGeom.cardY
@@ -3467,8 +3581,8 @@ Scope {
           Item {
             anchors.left: root.argArmed ? argChip.right : searchPrompt.right
             anchors.leftMargin: 10
-            anchors.right: parent.right
-            anchors.rightMargin: 16
+            anchors.right: modeSwitches.visible ? modeSwitches.left : parent.right
+            anchors.rightMargin: modeSwitches.visible ? 10 : 16
             anchors.top: parent.top
             anchors.bottom: parent.bottom
 
@@ -3539,6 +3653,7 @@ Scope {
             }
 
             onTextChanged: {
+              root.openWithPath = ""   // typing goes back to the files
               if (!root.calcHistLock) root.calcHistIndex = -1
               root.query = root.argArmed ? ArgCommands.join(root.argCommand, text) : text
               if (root.quickMode) {
@@ -3580,11 +3695,12 @@ Scope {
             }
 
             Keys.onEscapePressed: root.handleEscape()
-            // Shift+Enter: a file row shows it in its folder (Ctrl+Enter copies its path); a Zotero row copies \cite{citekey};
-            // a project opens in Thunar.
+            // Shift+Enter: a file row shows it in its folder (Ctrl+Enter copies its path, Alt+Enter lists the apps to open it
+            // with); a Zotero row copies \cite{citekey}; a project opens in Thunar.
             Keys.onReturnPressed: event => {
               const e = root.currentResultEntry()
               if (!root.quickMode && e && e.confirm) { if (!event.isAutoRepeat) root.startHold(e); return }
+              if (e && e.stale) return   // an older term's Zotero row
               const shift = !!(event.modifiers & Qt.ShiftModifier)
               if ((event.modifiers & Qt.ControlModifier) && e && e.special === "project") {
                 // A shell in the repo (git pull, uv run, claude) instead of Neovim.
@@ -3594,8 +3710,12 @@ Scope {
                 root.copyText(e.path); root.closeLauncher()
               } else if ((event.modifiers & Qt.ControlModifier) && e && e.special === "zotero") {
                 Quickshell.execDetached([root.binDir + "/asahi-launch", "xdg-open", e.select]); root.closeLauncher()   // the item in Zotero
-              } else if (shift && e && e.special === "file" && e.path) root.revealPath(e.path)
-              else if (shift && e && e.special === "zotero" && e.citekey) { root.copyText(Papers.cite(e.citekey)); root.closeLauncher() }
+              } else if ((event.modifiers & Qt.AltModifier) && e && e.special === "file" && e.path) root.openWith(e.path)
+              else if (shift && e && e.special === "file" && e.path) root.revealPath(e.path)
+              else if (shift && e && e.special === "zotero") {
+                if (e.citekey) { root.copyText(Papers.cite(e.citekey)); root.closeLauncher() }
+                else if (root.osd && root.osd.toast) root.osd.toast("󱉟", "No citekey", "Nothing copied", 2000)   // never the PDF instead
+              }
               else if (shift && e && e.shift) root.launchApp(e.shift)   // a project in Thunar
               else root.launchCurrent()
             }
@@ -3640,6 +3760,11 @@ Scope {
                 root.toggleFilePreview()
                 return
               }
+              if (ctrl && event.key === Qt.Key_T && root.zotMode) {
+                event.accepted = true
+                root.toggleZotText()
+                return
+              }
               if (ctrl && event.key === Qt.Key_H) {
                 event.accepted = true
                 root.goUp()
@@ -3664,6 +3789,24 @@ Scope {
           }
           }
 
+          // Mode switches at the bar's right end, with their key (his ask): they change the whole list; the highlighted
+          // row's actions stay on the bottom line.
+          Row {
+            id: modeSwitches
+            visible: root.fileMode || root.zotMode
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            RowPill {
+              visible: root.fileMode; icon: root.filePreviewOn ? "󰈈" : "󰈉"; label: "Preview"; shortcut: "⌃P"
+              selected: root.filePreviewOn; onClicked: root.toggleFilePreview()
+            }
+            RowPill {
+              visible: root.zotMode; icon: "󰍉"; label: "PDF text"; shortcut: "⌃T"
+              selected: root.zotTextOn; onClicked: root.toggleZotText()
+            }
+          }
         }
 
 
@@ -3922,27 +4065,46 @@ Scope {
                   }
                   Text {
                     textFormat: Text.PlainText
-                    text: root.fileMode && modelData.path
+                    text: root.fileMode && modelData.special === "file"
                       ? Data.tildify(Data.dirname(modelData.path), root.homeDir)
                       : delegateRoot.dAcc
                     visible: text !== "" && !delegateRoot.dCat && modelData.category !== "Keys"
                     color: Style.m3outline
                     font.pixelSize: root.fontPx(11)
-                    font.family: root.fileMode ? Style.fontData : root.uiSans
+                    font.family: modelData.special === "file" ? Style.fontData : root.uiSans
                     elide: Text.ElideLeft
                     maximumLineCount: 1
                     // Key combos ("SUPER+SHIFT+ESCAPE") need more room than
                     // the short APP/category accessories.
                     Layout.maximumWidth: modelData.category === "Keys" ? root.launcherGeom.accMaxKeys : root.launcherGeom.accMax
                   }
-                  // Keys overview: the combo as keycaps ("Super+Shift+E"; "Super++" keeps its "+").
+                  // Keys overview: the combo as keycaps ("Super+Shift+E"; "Super++" keeps its "+"); a folded row's
+                  // alternatives ("Super+Shift+TAB · Super+I/PgUp", Data.foldBinds) with a dot between.
                   Row {
                     visible: modelData.category === "Keys"
                     Layout.alignment: Qt.AlignVCenter
                     spacing: 3
                     Repeater {
-                      model: modelData.category === "Keys" ? String(modelData.accessory || "").split(/\+(?=.)/) : []
-                      Menu.MenuKeycap { required property string modelData; key: modelData; fontScale: root.uiFontScale }
+                      model: modelData.category === "Keys" ? String(modelData.accessory || "").split(" · ") : []
+                      Row {
+                        id: alt
+                        required property string modelData
+                        required property int index
+                        spacing: 3
+                        Text {
+                          visible: alt.index > 0
+                          anchors.verticalCenter: parent.verticalCenter
+                          leftPadding: 2
+                          rightPadding: 2
+                          text: "·"
+                          color: Style.m3outline
+                          font.pixelSize: root.fontPx(12)
+                        }
+                        Repeater {
+                          model: alt.modelData.split(/\+(?=.)/)
+                          Menu.MenuKeycap { required property string modelData; key: modelData; fontScale: root.uiFontScale }
+                        }
+                      }
                     }
                   }
                 }
@@ -4413,16 +4575,16 @@ Scope {
           // The highlighted file's / paper's actions sit on this line: the side card's height is all the preview's.
           Row {
             id: rowActions
-            readonly property string file: root.fileMode && !root.quickMode ? root.currentFilePath() : ""
+            readonly property string file: root.fileMode && !root.quickMode && !root.openWithPath ? root.currentFilePath() : ""
             readonly property var paper: root.zotMode ? paperCard.paper : null
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            RowPill {
-              visible: root.fileMode && !root.quickMode; icon: root.filePreviewOn ? "󰈈" : "󰈉"; label: "Preview"
-              selected: root.filePreviewOn; onClicked: root.toggleFilePreview()
-            }
             RowPill { visible: rowActions.file !== ""; icon: "󰏌"; label: "Open"; onClicked: root.launchCurrent() }
+            RowPill {
+              visible: rowActions.file !== "" || root.openWithPath !== ""; icon: "󰀻"; label: "Open with"; selected: root.openWithPath !== ""
+              onClicked: root.openWithPath ? root.closeOpenWith() : root.openWith(rowActions.file)
+            }
             RowPill { visible: rowActions.file !== ""; icon: "󰉋"; label: "Show in folder"; onClicked: root.revealPath(rowActions.file) }
             RowPill {
               visible: rowActions.file !== ""; icon: "󰆏"; label: "Copy path"

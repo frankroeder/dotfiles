@@ -3,7 +3,9 @@
 # Port of omarchy-network-captive-portal minus tailscale (none here): a NEW window of the default browser (its desktop
 # entry's Exec + --new-window, which Firefox and the Chromium family take), floated 900×700 and centred by its Hyprland
 # address, closed by that address once online — a window, never the browser process (your other windows live there).
-# No new window of the browser within 10 s (it opened a tab instead), or no desktop entry (xdg-open): nothing closes.
+# No new window of the browser within 10 s (it opened a tab instead), no desktop entry (xdg-open), or no browser running
+# (a cold Firefox restores the session first: its first new window is his): nothing is floated or closed.
+# Launches get 9>&-: a browser started here held the lock (fd 9) for its whole life, later portals only got xdg-open.
 # Usage: asahi-captive-portal <url>
 
 set -euo pipefail
@@ -35,17 +37,19 @@ open_portal_window() {
   local cmd before
   read -ra cmd <<<"$(browser_exec)"
   if ((${#cmd[@]} == 0)); then
-    xdg-open "$url" >/dev/null 2>&1 &
+    xdg-open "$url" >/dev/null 2>&1 9>&- &
     launcher=$!
     return
   fi
   before=$(browser_windows)
-  # Background: the wait must start even if no browser is running to take it.
-  "${cmd[@]}" --new-window "$url" >/dev/null 2>&1 &
+  # Background: with no browser running, this call is the browser (it would block). No window before = a cold start:
+  # the new window is his restored session, not ours to float.
+  "${cmd[@]}" --new-window "$url" >/dev/null 2>&1 9>&- &
   launcher=$!
+  [ -n "$before" ] || return 0
   for _ in $(seq 1 50); do
     sleep 0.2
-    win=$(browser_windows | grep -vxF -e "${before:-none}" | sed -n 1p || true)
+    win=$(browser_windows | grep -vxF -e "$before" | sed -n 1p || true)
     [ -n "$win" ] && break
   done
   [ -n "$win" ] || return 0
@@ -100,5 +104,5 @@ if flock -n 9; then
   close_portal_window
 else
   # A first click already watches for the sign-in; just resurface the page.
-  xdg-open "$url" >/dev/null 2>&1 &
+  xdg-open "$url" >/dev/null 2>&1 9>&- &
 fi

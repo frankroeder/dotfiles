@@ -228,7 +228,7 @@ assert.strictEqual(M.isMirroring({ mirrorOf: "none" }), false)
 assert.strictEqual(M.isMirroring({ mirrorOf: "eDP-1" }), true)
 
 assert.strictEqual(M.clampBrightness(150), 100)
-assert.strictEqual(M.clampBrightness(-5), 1)
+assert.strictEqual(M.clampBrightness(-5), 4)
 assert.strictEqual(M.clampBrightness("42"), 42)
 assert.strictEqual(M.brightnessName(100), "Sun blast")
 assert.strictEqual(M.brightnessName(5), "Night owl")

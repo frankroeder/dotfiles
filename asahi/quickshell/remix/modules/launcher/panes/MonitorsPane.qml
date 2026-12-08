@@ -196,6 +196,7 @@ Item {
   }
 
   // ---- Brightness (omarchy.monitor's slider, via brightnessctl) ----
+  // -e2: the keys' and OSD's perceptual % (BRIGHTNESS_EXP in bin/lib/common.sh): 79 of 500 nits reads 40 %, not 16 %.
   property int brightness: -1  // percent; -1 = no controllable backlight
   function setBrightness(pct) {
     quickMonitorsRoot.brightness = QuickModels.clampBrightness(pct)
@@ -203,7 +204,7 @@ Item {
   }
   Process {
     id: brightProc
-    command: ["bash", "-c", "brightnessctl -m 2>/dev/null | awk -F, '{gsub(/%/,\"\",$4); print $4}'"]
+    command: ["bash", "-c", "brightnessctl -e2 -m 2>/dev/null | awk -F, '{gsub(/%/,\"\",$4); print $4}'"]
     stdout: StdioCollector {
       onStreamFinished: {
         const v = parseInt((text || "").trim(), 10)
@@ -215,7 +216,7 @@ Item {
   Timer {
     id: brightSet
     interval: 90
-    onTriggered: Quickshell.execDetached(["brightnessctl", "set", quickMonitorsRoot.brightness + "%"])
+    onTriggered: Quickshell.execDetached(["brightnessctl", "-e2", "set", quickMonitorsRoot.brightness + "%"])
   }
 
   // ---- Auto-brightness: Aurora's aurora-display-light (ambient light → built-in level) ----

@@ -141,7 +141,18 @@ const scan2 = M.wifiOrder([net("C", 64), net("New", 71), net("A", 57), net("B", 
 check(scan2.map(n => n.ssid).join() === "Home,A,B,C,New", "next scan: shown rows hold their order, new rows follow");
 const scan3 = M.wifiOrder([net("B", 59, { known: true }), net("A", 57), net("C", 64)], scan2);
 check(scan3.map(n => n.ssid).join() === "B,A,C", "a newly known network still moves up");
-check(qml.indexOf("QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks)") !== -1, "the scan parser keeps the held order");
+{
+  const shown = M.wifiOrder(Array.from({ length: 20 }, (_, i) => net("N" + i, 60 - i)), [], 20);
+  const next = M.wifiOrder(shown.concat([net("Hotspot", 99)]), shown, 20).map(n => n.ssid);
+  check(next.length === 20 && next.indexOf("Hotspot") !== -1 && next.indexOf("N19") === -1 && next.slice(0, 3).join() === "N0,N1,N2",
+    "20 rows shown: a strong new network still gets in (the weakest leaves), the rest hold their order");
+}
+check(qml.indexOf("QuickModels.wifiOrder(next, quickNetworkRoot.wifiNetworks, 20)") !== -1, "the scan parser keeps the held order");
+check(!/rows\.sort\(/.test(qml) && qml.indexOf('rows.filter(r => r[0] === "*").concat(rows.filter(r => r[0] !== "*"))') !== -1,
+  "in use first by a stable split (V4's sort shuffled the other rows)");
+const secs = M.wifiSections([net("Home", 80, { active: true }), net("eduroam", 60, { known: true }), net("A", 55), net("B", 40)]);
+check(secs.map(n => n.section).join("|") === "||Other networks|", "one 'Other networks' caption, on the first never-joined row");
+check(M.wifiSections([net("A", 55)])[0].section === "Other networks", "a list of strangers starts with the caption");
 console.log("\n== wifiListRows (known networks folded) ==");
 {
   const nets = [{ ssid: "Home", active: true, known: true }, { ssid: "eduroam", known: true }, { ssid: "Café" }];

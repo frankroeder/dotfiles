@@ -39,6 +39,18 @@ function vpnDropped(prev, next, expected) {
   return !!next.link && next.link === prev.link
 }
 
+// Airplane mode = every rfkill radio blocked (soft or hard), however it got there (asahi-airplane, the panes' switches).
+// One `rfkill event` line ("<time>: idx 1 type 2 op 0 soft 1 hard 0"; op 0 add, 1 gone, 2 change) folds into radios
+// (idx → blocked, kept by the caller); returns the airplane state, null for a line that is no event.
+function rfkillAirplane(radios, line) {
+  var m = /idx (\d+) type \d+ op (\d+) soft (\d) hard (\d)/.exec(String(line))
+  if (!m) return null
+  if (m[2] === "1") delete radios[m[1]]
+  else radios[m[1]] = m[3] === "1" || m[4] === "1"
+  var ids = Object.keys(radios)
+  return ids.length > 0 && ids.every(function (id) { return radios[id] })
+}
+
 function notchRegionInset(contentWidth, spacerWidth) {
   // sketchybar's `bar notch_width` in QML terms: the cutout is a hole the layout may
   // not use, not a spacer. Returns the distance from either bar edge to the near edge

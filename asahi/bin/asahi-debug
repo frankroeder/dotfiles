@@ -572,10 +572,12 @@ check_coredumps() {
     record SKIP coredumps "coredumpctl not consulted"
     return
   fi
-  # From the journal's coredump records (they carry the command line): test runs and scratch harnesses (a QML or a fake
-  # binary under /tmp) are not the desktop crashing — they kept this WARN on for good.
+  # From the journal's coredump records (they carry the command line and cgroup): test runs and scratch harnesses (a QML or
+  # a fake binary under /tmp, anything started in a Ghostty tab such as a nested Hyprland's portal) are not the desktop
+  # crashing — they kept this WARN on for good. The desktop runs in the session scope and user services.
   dumps=$(journalctl --no-pager -q --since=-7days -o json MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 2>/dev/null \
-    | jq -r 'select((.COREDUMP_CMDLINE // "") | test(" /tmp/|^/tmp/") | not) | .COREDUMP_EXE // empty' 2>/dev/null \
+    | jq -r 'select((.COREDUMP_CMDLINE // "") | test(" /tmp/|^/tmp/") | not)
+      | select((.COREDUMP_CGROUP // "") | test("/app-ghostty-[^/]*\\.scope$") | not) | .COREDUMP_EXE // empty' 2>/dev/null \
     | grep -E '/(quickshell|qs|Hyprland|hypridle|hyprpaper|xdg-desktop-portal[^ ]*)$' | sort | uniq -c | sort -rn)
   if [[ -z $dumps ]]; then
     record PASS coredumps "no desktop-stack coredumps in the last 7 days"
@@ -589,8 +591,9 @@ check_coredumps() {
 # What breaks quietly (no toast anywhere): failed units, a nearly full /, btrfs device errors.
 check_upkeep() {
   local units free pct stats
+  # dnf-makecache fails whenever its run finds the laptop offline and passes on the next one: never something to fix.
   units=$({ systemctl --failed --plain --no-legend; systemctl --user --failed --plain --no-legend; } 2>/dev/null |
-    awk '$1 { printf "%s ", $1 }')
+    awk '$1 && $1 != "dnf-makecache.service" { printf "%s ", $1 }')
   if [[ -n $units ]]; then
     record WARN failed-units "${units% } — systemctl status <unit> (--user for user units)"
   else

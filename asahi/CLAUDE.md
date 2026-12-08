@@ -215,6 +215,10 @@ relabel filter.
   (`limitSlow`; as a row that came and went for two frames it moved the whole hero). Never read the limit from UPower (1.91.5 reads sysfs once at start, hwdb
   75/80 when it reads 100) nor toggle its `EnableChargeThreshold` (off writes 0/100: drops ours until boot).
 - **Keyboard / display brightness**: kbd `XF86Search` / `XF86LaunchA`, display `XF86MonBrightness*` (Shift = fine).
+  Display % is perceptual, `(level / max)^(1/2)` (`BRIGHTNESS_EXP` in `lib/common.sh`; `brightnessctl -e2` in the Displays
+  slider; level 79 of 500 = 40 %): keys `perceptual_step` from the shown % and move ≥ 1 level per press (level 1 = 4 %;
+  1–3 % round to level 0 = dark: slider floor 4 %, `clampBrightness`). Saved idle levels and aurora-display-light (nits
+  via logind) stay raw. The keyboard light stays linear (aurora-kbd-light's 10–50 % are linear).
   Ambient light = Aurora's `aurora-kbd-light.service` (root; `asahi-system` unmasks + enables it; our old
   `asahi-brightness-keyboard-auto` is gone): brightest at ≤ 2 lux, on below 60, off above 120, 10–50 %; tunables in
   `/etc/default/aurora-kbd-light` (README `/usr/share/doc/aurora-kbd-light`; ours = `asahi/default/aurora-kbd-light`,
@@ -287,9 +291,11 @@ relabel filter.
   `xdg-desktop-portal-hyprland.service.d/10-asahi-pipewire.conf` (`PartOf=pipewire.service`).
 - **asahi-debug**: Aurora / Fedora Asahi health (`asahi/bin/asahi-debug [--json]`; speaker protection = Aurora's
   `speakerguardd-v2` since 2026-11-28 (package, `sgv2.voicing.*` DSP sink, service, per-playback amp lease; speakersafetyd
-  checks gave 3 false FAILs), plus upkeep rows (idea: omarchy-rollcall): failed system / user units, / ≥ 90 % full, btrfs
-  device errors; coredumps counted from the journal's records, skipping test runs / harnesses (command line under
-  /tmp: they kept the WARN on; the lock test fakes a crash with `exit 139`, a real SIGSEGV left a bash core per run); also root on LUKS, no disk key / header
+  checks gave 3 false FAILs), plus upkeep rows (idea: omarchy-rollcall): failed system / user units (not
+  `dnf-makecache`: fails offline, passes on the next run), / ≥ 90 % full, btrfs device errors; coredumps counted from the
+  journal's records, skipping test runs / harnesses (command line under /tmp, or cgroup `app-ghostty-*.scope`: started in a
+  Ghostty tab, e.g. a nested rig's portal; they kept the WARN on; the lock test fakes a crash with `exit 139`, a real
+  SIGSEGV left a bash core per run); also root on LUKS, no disk key / header
   copy on `/boot`, xART guard on with SEP `matching` not `blocked` (`unverified` = steady state under the guard: PASS),
   no Thunderbolt device awaiting bolt approval; dnf, `wpa_supplicant`, not
   pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Test: `asahi/bin/asahi_debug_test.sh`. Not in `make doctor`; must not flag
@@ -299,13 +305,15 @@ relabel filter.
   writes `~/.local/state/asahi/nightlight-schedule` + one user timer (`~/.config/systemd/user/asahi-nightlight.timer`, both
   times in one `OnCalendar` list, `Persistent=true`: missed while asleep → on resume) running `auto` (on inside the window
   with the last temperature, off outside; skips without a live Hyprland); autostart runs `auto` 1 s after hyprsunset; a
-  manual toggle holds until the next boundary. The popup's Schedule switch + From / To steppers (30 min a click, 15 min a
+  manual toggle holds until the next boundary (`schedule` itself only turns it on, inside the window: it fell into `auto`
+  and turned the light off at every popup step). The popup's Schedule switch + From / To steppers (30 min a click, 15 min a
   wheel notch, sent 600 ms after the last step; the popup only exists while the light is on); the bar chip's wheel = `warmer` / `cooler [n]` (250 K a
   notch, 1000–6000 K, kept while off): the chip sums a gesture and sends one run 250 ms after the wheel stops, and the
   script holds a flock (`flock -w 10`; a hyprsunset it starts gets `9>&-`, else the daemon held the lock for good —
   review 2026-11-23, test checks fd 9) (2026-11-23: a run per notch raced — the runs set their own temperature in turns, the screen
-  flickered and each run's check saw the other's value: a "Night light failed" card each; test runs three at once). Identity profile so autostart tints nothing; autostart drops stale `nightlight.json`
-  (chip showed on, no tint).
+  flickered and each run's check saw the other's value: a "Night light failed" card each; test runs three at once). `hyprsunset -i` and no profile
+  (hyprsunset applies one itself every day at its time: 07:00 identity ended a later schedule early) so autostart tints
+  nothing; autostart resets a stale `"on"` in place (chip showed on, no tint), the warmth stays.
 - **Bar notch**: cutout is a hole (`BarModel.notchRegionInset`), not a spacer; height from geometry (3024x1964 →
   **74**), width = real cutout; overflow clipped at the wall. Right side: bell, usage ring, mic + volume, network, BT,
   battery, clock always; the rest is granted while it fits, whole or not at all (`BarModel.rightGrants` →
@@ -595,8 +603,8 @@ relabel filter.
   Failed connect deletes only a profile it just created with a typed passphrase; passphrase via nmcli stdin (`--ask`),
   never argv. OWE (`OWE` / `OWE-TM`) needs no password.
 - **Calculator** (`=` in launcher): `calc_history.js`, own parser, no `eval` (a pasted expression reached launcher
-  ids); radians, `30°`; `,` args, `.` decimals; ASCII constants only (`pi`, not `π`); `ans` = last copied result,
-  leading `*`/`/`/`^` continues it. Units (`=10 km to mi`, `in` / `to` / `->`; length, mass, time, data, speed,
+  ids); radians, `30°`; `,` args, `.` decimals; ASCII constants only (`pi`, not `π`); `ans` = last copied number (not a
+  date), leading `*`/`/`/`^` continues it. Units (`=10 km to mi`, `in` / `to` / `->`; length, mass, time, data, speed,
   volume, energy, °C/°F/K): `convert()`, 6 significant digits, copies the number; dates (`=until 24 dec`,
   `=today + 90 days`, `=15.1.2027 - today`, `=in 6 weeks`: `CalcHist.dates`, own parser, its row leads the list); no
   qalc (not installed), no
@@ -664,7 +672,8 @@ relabel filter.
   `asahi_archive_test.sh`, which also lints the XML for quoted field codes). Progress + Cancel (his asks 2026-12-04): a
   job longer than 1 s = one toast with the bar (`value` hint) and a Cancel button, updated in place once a second, then
   its result; percent = bytes the tool has read (`/proc/<pid>/io` rchar) of the input size — works for `zip` and every
-  `bsdtar` format without parsing output. The toast is born from `notify-send -w -A cancel=Cancel` (coproc): it prints
+  `bsdtar` format without parsing output. The toast is born from `notify-send -w -A cancel=Cancel` (coproc, read through
+  a dup `exec {fd}<&"${BAR[0]}"`: bash closes BAR[0] when it reaps the coproc, an unread "cancel" with it): it prints
   "cancel" on the click (the tool is killed; Extract removes its folder and leaves the rest of the selection alone,
   `zip` removes its own temp file) and ends when the toast closes — a dismissed bar gets no more updates (a replace of
   a gone id makes a new toast each second), its result still comes. Updates go through `gdbus … Notify` and carry the
@@ -817,6 +826,10 @@ relabel filter.
   value, `settled` next tick (`Qt.callLater`), height Behavior off until then (76 px guess); each closing card stays
   220–320 ms (a 100 ms poll) from its own start (`leaving` holds the time: one restarted timer never fired under a
   flood) and rises 24 px. Animate `fade`, not `opacity` (swipe binds it).
+  Two-finger swipe = `WheelHandler` on the card (toasts + history), released on `ScrollEnd`. Wayland tags every wheel
+  event with the seat's one pointer device (`acceptedDevices` cannot tell the trackpad): fingers = `pixelDelta`. A
+  clipped item gets no events once its transform slid it from under the pointer: the card unclips while dragging and
+  the handler takes a `margin`.
   Bar popups + toasts need `Style.popupBorder` (vanished on dark windows). No pulse on critical cards.
 - **Notification objects**: shown and held toasts are tracked (`refs[key]`, a plain map): `closed` removes the card; a
   replaces_id update changes the object in place, one signal per property (summary, body, actions, urgency, image,
@@ -907,6 +920,12 @@ relabel filter.
   + stock `50-system-apple.quirks` — no local quirk.
 - **Bluetooth off**: `asahi-bluetooth-power`: `bluetoothctl power off` (blocks until BlueZ confirms), then
   `rfkill block` — blocking a live BCM43xx radio can wedge it until reboot.
+- **Airplane mode**: `asahi-airplane on|off|toggle|status` (launcher action): `on` saves each radio type's soft block to
+  `$XDG_RUNTIME_DIR/asahi-airplane`, Bluetooth down through `asahi-bluetooth-power off` (above), then `rfkill block all`;
+  `off` unblocks only what was on (nothing saved: all), Bluetooth last. On = every rfkill device blocked, however it got
+  there (panes, a reboot: systemd-rfkill keeps blocks): `BarData.airplane` from one `rfkill event` child (no polling) →
+  the network glyph turns into a plane, Bluetooth hides (a cable keeps both), Osd mode card. Test:
+  `asahi/bin/asahi_airplane_test.sh` (fake rfkill + bluetoothctl: never the real radios).
 - **Bluetooth monitor** (port of uBruckhaus/omarchy-bluetooth-monitor): `asahi-bluetooth-monitor` (stdlib Python), one
   long-lived child of `services/BtMonitor.qml`; sole writer of `~/.local/state/asahi/bluetooth-monitor.json`. HID++ over
   hidraw: long-only nodes get long reports. Rescans on `upower --monitor` peripheral lines (not laptop battery / AC),
@@ -1096,7 +1115,9 @@ relabel filter.
   go to Proton, aurora-fido sees nothing): he keeps it so. `fido2-tools` (asahi-touchid) lists / deletes passkeys.
 - **Stay awake**: one flag `$XDG_RUNTIME_DIR/asahi-stay-awake`, owned by `asahi-stay-awake`; hypridle listeners skip
   under it (`asahi-idle` checks `status`). Timed: `until <epoch>` writes the end into the flag (empty = open-ended),
-  `status` drops a flag that ran out; launcher `:awake 30m | 2h | 18:00 | off` (`ArgCommands.parseAwake`), the cup
+  `status` drops a flag that ran out; the bar's `expire` at the end also restarts hypridle (each listener fires once per
+  idle period: the ones skipped under the flag stayed spent, an away Mac never locked); launcher
+  `:awake 30m | 2h | 18:00 | off` (`ArgCommands.parseAwake`), the cup
   counts down (test `asahi_stay_awake_test.sh`). **Claude Code at work** holds only idle sleep (his ask 2026-11-24: saver,
   lock, display off as usual, the agent runs on behind the lock, the lid still sleeps): Claude Code hooks in
   `~/.claude/settings.json` (shared with macOS: each guarded `[ -x …/asahi-claude-activity ] && … || true`) run
@@ -1151,7 +1172,7 @@ relabel filter.
   pace 10 s / 22 s / 1 min → `~/.local/state/asahi/screensaver.json` `{off, cycle, clock}` (clock = the pane's Clock
   pill: HH:mm + date on a plate, bottom centre, over every scene; `SystemClock` only while up); the saver watches it,
   `skipsOff`
-  (showcase runs all; a start re-checks the current scene). One
+  (showcase runs all; a start opens on ascii unless it is off; ← skips off scenes backwards). One
   shared tick, no per-scene timers; Life's recursive source not `live`. Saver keys need `focus: true` on its Loader
   and no `focusable:` (overrides `WlrLayershell.keyboardFocus`).
   **Aurora: a key or trackpad click wakes s2idle** (dockchannel-hid wakeup source; touches don't; no lid check, logind
@@ -1372,8 +1393,11 @@ relabel filter.
   `ip link`) the kill switch (Proton's `pvpn-(routed-)killswitch`; `-ipv6` = leak guard, not the switch; no profile =
   not shown), full or split tunnel, DNS, MTU → one plain-text line in the VPN card. Read on open and on tunnel change,
   never polled. Test `asahi/bin/asahi_vpn_info_test.sh`. A VPN that drops by itself toasts once with Reconnect
-  (`BarModel.vpnDropped` on BarData's net samples: NM profile gone, same link still up; silent within 15 s of the pane's
-  own off (`vpnOffAt`) or 30 s of a wake; external tunnels never).
+  (`BarModel.vpnDropped` on BarData's net samples: NM profile gone, same link still up; silent for his own off — the
+  pane's or `tuhhvpn down` (touches `$XDG_RUNTIME_DIR/asahi-vpn-off`), stamped `vpnOffAt` no earlier than 15 s before the
+  last sample that saw the VPN up (not 15 s of clock: a late sample toasted) — or 30 s of a wake; external tunnels
+  never). Reconnect on an OpenConnect profile (TUHH) opens `nmcli --ask connection up` in a terminal: its secrets are
+  agent-only and no GUI agent runs (a plain `up` always failed).
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).
@@ -1381,8 +1405,10 @@ relabel filter.
   (`defaultSearchUrl`), Search files (`>query`), Look up (`:def`, single words) and Translate with dict.cc (phrases too;
   Enter arms the `dict` prompt with the query: `arm` on the row) instead of "Nothing matches"
   (`fallbackRows()`). Keyboard Shortcuts (`?`): Enter / click runs the bind once the launcher closed — `bindings.lua` wraps
-  `hl.bind` into a desc → dispatcher registry (`asahi_run_bind(desc)`; Lua-function binds are called; a desc several binds
-  share, clicks and scrolls stay info rows); needs a Hyprland reload after edits. Actions (`:`) in sections (Capture,
+  `hl.bind` into a desc → dispatcher registry (`asahi_run_bind(desc)` runs its first bind; Lua-function binds are called);
+  needs a Hyprland reload after edits. `Data.foldBinds` folds families into one row: a desc on several combos runs
+  ("Super+TAB/U/PgDn"); "Workspace 1–10" (Super+1…0), left / down / up / right sets ("Focus ←↓↑→") and clicks /
+  scrolls only show; member descs stay searchable. Actions (`:`) in sections (Capture,
   Toggle, Focus, Window, Session, then the panes; `Data.js` `actionGroups`, a stable sort). Volume OSD titles the default
   sink by its Media-pane label + kind glyph (`nodeLabel` / `sinkGlyph`; mic card unchanged). Media mixer rows: app name +
   what it plays (`streamInfo`: Firefox's tab title from media.name; a generic Chromium "Playback" stream takes the track
@@ -1394,13 +1420,21 @@ relabel filter.
 - **Research launcher** (2026-12-02, his picks): `#` = Zotero (`asahi-zotero search`, stdlib: `zotero.sqlite?immutable=1&mode=ro`
   — the Flatpak holds the lock; immutable skips the WAL: new items show once Zotero checkpoints / quits; citekey = Zotero 7
   `citationKey`; Enter opens the first PDF (`asahi-launch xdg-open`), no PDF → `zotero://select/…`, Shift+Enter copies
-  `\cite{key}`; Browse row "Zotero"). `~` = projects (`asahi-projects [--json]`: git repos ≤ 3 below ~ + ~/.dotfiles,
+  `\cite{key}` (no key: a toast, never the PDF); an older term's rows still shown are `stale`: Enter waits for this
+  term's; Browse row "Zotero"). PDF text (`search --text`) is a switch, off by default (his ask: not always on): Ctrl+T
+  or the "PDF text" switch, kept in `~/.local/state/asahi/launcher-zotero-text` (missing = off); rows of the other setting
+  are `stale` until the re-run lands. On: after the own matches, up to 8 more items whose attachment text has the
+  query as a phrase (`fulltext.sqlite`, opened the same way: Zotero's contentless FTS5 `fulltextContent`, rowid = the
+  attachment's itemID, `snippet()` is NULL — the subline is cut from `storage/<key>/.zotero-ft-cache`), accessory
+  "in text"; only for ≥ 2 words or ≥ 5 letters; standalone PDFs stay out, as in the title search. `~` = projects
+  (`asahi-projects [--json]`: git repos ≤ 3 below ~ + ~/.dotfiles,
   newest commit first, branch / ahead / changed; 60 s cache in $XDG_RUNTIME_DIR, never writes repo indexes): Enter
   `asahi-launch-tui nvim .` there, Shift+Enter Thunar. arXiv / DOI rows and the `\` LaTeX symbol mode were built and
   removed the same day (his call). Files (`>`) and Zotero (`#`) side cards (2026-12-04): facts line / paper card
   (authors, venue, abstract, own tags); the card takes all the height the margins leave (`launcherLayout({ tall })`)
   and the row's action pills sit on the command line (`RowPill` inside that `Text`: no layout height) — his ask: the
-  preview keeps its room. Files preview switch (his ask): Ctrl+P / the Preview pill (`filePreviewOn`,
+  preview keeps its room. Mode switches (Preview, PDF text) sit at the search bar's right end with their key
+  (`RowPill { shortcut }`, his ask: they change the list, not the row). Files preview switch: Ctrl+P (`filePreviewOn`,
   `~/.local/state/asahi/launcher-file-preview`, missing = on); off = `fileSide` false: the list-only card, no
   `pdftoppm` / `ffmpeg` / `head` per row, and the short header hint (the long one ran into the title).
   Tests: papers / projects
@@ -1426,7 +1460,9 @@ relabel filter.
   left, runnable profiles as pills right (RTL Flow, models reversed; tap = `tapVpn`, active = selected), external tunnels
   as green chips; a hovered pill's kind + gateway replace the status text (no height change); 2nd line only for facts /
   status / error. List (round 6, his picks): **held order** (`QuickModels.wifiOrder`: connected, known, then rows already
-  shown keep their place, new ones join at the end — a signal sort swapped rows every ~6 s scan) and **known networks
+  shown keep their place, new ones join at the end — a signal sort swapped rows every ~6 s scan; the 20 rows are picked
+  before that, by rank and signal: cut after it, a full list let no new network in; in use first by a split, V4's
+  `sort` is not stable) and **known networks
   folded** (`wifiListRows`: connected row, one "Known networks · N" fold row for every other known / saved profile —
   the list does not show where you have been —, then never-joined networks; `knownOpen` resets with the pane).
 - **Wi-Fi QR**: `asahi-wifi-qr` → `$XDG_RUNTIME_DIR` mode 600; `nmcli -s` for the PSK (the PNG holds it: deleted on

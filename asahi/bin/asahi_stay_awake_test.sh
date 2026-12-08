@@ -28,4 +28,20 @@ elif [ ! -s "$flag" ]; then pass "until <not a number>: refused, flag untouched"
 else fail_at "bad until wrote"; fi
 "$sa" off; "$sa" status && fail_at "off" || pass "off"
 
+# expire (the bar at a timed end): a copy beside a fake asahi-restart-app that logs its call.
+mkdir -p "$tmp/bin"
+cp "$sa" "$tmp/bin/" && cp -r "$ROOT/lib" "$tmp/bin/"
+printf '#!/bin/sh\necho "$* quiet=$ASAHI_RESTART_QUIET" >>"%s/restarts"\n' "$tmp" >"$tmp/bin/asahi-restart-app"
+chmod +x "$tmp/bin/asahi-restart-app"
+"$sa" until $(($(date +%s) - 1))
+"$tmp/bin/asahi-stay-awake" expire; "$tmp/bin/asahi-stay-awake" expire
+[ ! -e "$flag" ] && [ "$(cat "$tmp/restarts")" = "hypridle quiet=1" ] && pass "expire: ended flag gone, hypridle restarted once (quietly)" \
+  || fail_at "expire: flag $(ls "$flag" 2>&1), restarts [$(cat "$tmp/restarts" 2>&1)]"
+rm -f "$tmp/restarts"
+"$sa" until $(($(date +%s) + 3600)); "$tmp/bin/asahi-stay-awake" expire
+[ -e "$flag" ] && [ ! -e "$tmp/restarts" ] && pass "expire before the end: flag kept, no restart" || fail_at "early expire"
+"$sa" on; "$tmp/bin/asahi-stay-awake" expire
+[ -e "$flag" ] && [ ! -e "$tmp/restarts" ] && pass "expire on an open-ended flag: kept, no restart" || fail_at "open-ended expire"
+"$sa" off
+
 exit "$fail"

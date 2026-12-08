@@ -72,7 +72,8 @@ Item {
   // Distance from either bar edge to the cutout — the wall each cluster stops at.
   readonly property int notchInset: BarModel.notchRegionInset(barContent.width, notchSpacerWidth)
 
-  // The right side always shows the bell, the usage ring, mic + volume, network, Bluetooth, battery and the clock.
+  // The right side always shows the bell, the usage ring, mic + volume, network, Bluetooth, battery and the clock
+  // (airplane mode: one plane for network + Bluetooth).
   // Everything else is granted while it fits, most important first: the status chips that say something now (REC,
   // timer, stay awake on, night light), the tray's one icon or its "+N" pill, the idle stay-awake button, the updates
   // box, more tray icons (at most 3), then the optional words — never one past the first that does not fit (the VPN
@@ -84,7 +85,7 @@ Item {
   // the hidden twin: a hidden layout keeps the width it last had (the bell without its count).
   readonly property real bellWidth: notchInset > 0 ? notifNotch.implicitWidth + 4 : notifBlock.implicitWidth + rightSection.spacing
   readonly property real rightBase: bellWidth + ccuBlock.compactWidth + audioGroup.implicitWidth + netBlock.baseWidth
-    + btBlock.implicitWidth + battBlock.implicitWidth + clockBlock.implicitWidth + 4 * rightSection.spacing
+    + (netBlock.airplane ? 0 : btBlock.implicitWidth) + battBlock.implicitWidth + clockBlock.implicitWidth + 4 * rightSection.spacing
   readonly property real rightRoom: (notchInset > 0 ? rightRegion.width : barContent.width - leftSection.width - 48) - rightBase
   readonly property var grants: BarModel.rightGrants(rightRoom, {
     rec: statusBlock.recWidth, share: statusBlock.shareWidth, timer: statusBlock.timerWidth,
@@ -355,7 +356,7 @@ Item {
         showVpnAge: !!barWindow.grants.vpnAge
         showName: !!barWindow.grants.netName
       }
-      BarComponents.Bluetooth { id: btBlock; barHost: barWindow }
+      BarComponents.Bluetooth { id: btBlock; barHost: barWindow; visible: !netBlock.airplane }   // the plane stands in
       BarComponents.Battery { id: battBlock; barHost: barWindow }
     }
     BarComponents.Clock {

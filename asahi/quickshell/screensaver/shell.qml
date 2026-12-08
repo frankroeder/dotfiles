@@ -33,9 +33,9 @@ ShellRoot {
     // fragment programs run at once (Asahi GPU, 3k panel).
     property int  fadeFrom: 0
 
-    function setShader(n) {
+    function setShader(n, step) {   // step -1 ("previous"): off scenes are skipped backwards
         const count = root.shaderCount
-        const idx = root.skipsOff(((n % count) + count) % count)
+        const idx = root.skipsOff(((n % count) + count) % count, step)
         if (idx === root.shaderIndex) {
             root.elapsed = 0
             return
@@ -101,9 +101,9 @@ ShellRoot {
           try { const c = JSON.parse(text()); root.off = c.off || []; root.cycle = Number(c.cycle) || 22; root.clock = c.clock === true } catch (e) {}
         }
     }
-    function skipsOff(i) {
+    function skipsOff(i, step) {
         for (let k = 0; k < root.shaderCount && !root.showcasing && root.off.indexOf(root.shaderName(i)) >= 0; k++)
-            i = (i + 1) % root.shaderCount
+            i = (i + (step || 1) + root.shaderCount) % root.shaderCount
         return i
     }
     readonly property real fadeMs:   1600
@@ -251,9 +251,9 @@ ShellRoot {
                 root.shaderIndex = 0
                 root.fadeFrom = 0
             } else {
-                // Open on the omarchy-style logo scene, then cycle into shaders.
-                root.shaderIndex = root.asciiIndex
-                root.fadeFrom = root.asciiIndex
+                // Open on the omarchy-style logo scene (unless it is switched off), then cycle into shaders.
+                root.shaderIndex = root.skipsOff(root.asciiIndex)
+                root.fadeFrom = root.shaderIndex
             }
             root.elapsed = 0;
             root.armedFor = 0;
@@ -663,7 +663,7 @@ ShellRoot {
                 }
                 if (e.key === Qt.Key_Left || e.key === Qt.Key_H || e.key === Qt.Key_Backtab
                     || (e.key === Qt.Key_Tab && (e.modifiers & Qt.ShiftModifier))) {
-                    root.setShader(root.shaderIndex - 1);
+                    root.setShader(root.shaderIndex - 1, -1);
                     e.accepted = true;
                     return;
                 }

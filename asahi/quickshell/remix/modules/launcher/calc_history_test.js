@@ -157,6 +157,8 @@ assert(dt("today - tomorrow") === "-1 day |  | -1", "minus one is one day");
 assert(dt("3 decades") === null && dt("5 marks") === null
   && dt("12 sept") === dt("sep 12") && dt("1 oktober") === dt("1 oct") && dt("3 mrz") === dt("3 mar"),
   "a month word starts a full month name (or is mrz)");
+assert(dt("in 99999999 days") === null && dt("today + 300000 y") === null && dt("in 10000 years") === null
+  && dt("3000 years ago") === null && dt("in 7973 years").slice(-10) === "9999-12-03", "out-of-range dates: no row (they threw)");
 const dr = H.rows("until 24 dec", "", [], {}, -1, NOW)[0];
 assert(dr && dr.special === "calc" && dr.name === "= 21 days" && dr.result === "21", "rows: a date row copies like a result");
 assert(H.rows("2026-12-24", "", [], {}, -1, NOW)[0].name === "= 1990", "rows: ISO alone is still a subtraction");

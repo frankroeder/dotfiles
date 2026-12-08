@@ -99,6 +99,7 @@ case "$cmd" in
     ;;
   down)
     need_nm
+    touch "${XDG_RUNTIME_DIR:-/tmp}/asahi-vpn-off" 2>/dev/null || true   # Asahi bar: your own down, no "VPN dropped" toast
     nmcli connection down "$CON_NAME"
     ;;
   status)

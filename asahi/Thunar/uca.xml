@@ -99,8 +99,8 @@
 	<name>Convert to PDF</name>
 	<submenu></submenu>
 	<unique-id>1796300000000006-1</unique-id>
-	<command>flatpak run org.libreoffice.LibreOffice --headless --convert-to pdf --outdir %d %F</command>
-	<description>Office documents as PDFs beside them (LibreOffice, no window)</description>
+	<command>for f in %F; do t=$(mktemp -d "${f%%/*}/.pdf.XXXXXX") || continue; flatpak run org.libreoffice.LibreOffice --headless --convert-to pdf --outdir "$t" "$f"; o="${f%%.*}.pdf"; i=2; while [ -e "$o" ]; do o="${f%%.*} $i.pdf"; i=$((i + 1)); done; mv "$t"/*.pdf "$o"; rm -rf "$t"; done</command>
+	<description>Office documents as PDFs beside them (LibreOffice, no window; a taken name gets " 2", " 3", …)</description>
 	<range>*</range>
 	<patterns>*.docx;*.doc;*.odt;*.rtf;*.pptx;*.ppt;*.odp;*.xlsx;*.xls;*.ods</patterns>
 	<other-files/>

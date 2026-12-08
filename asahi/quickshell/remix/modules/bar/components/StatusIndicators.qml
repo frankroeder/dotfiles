@@ -76,7 +76,7 @@ RowLayout {
 
   // --- stay awake: asahi-stay-awake creates / removes a flag file (the watch sees both).
   // A timed one holds the epoch second it ends at: the cup counts down and asks the script at that second (its
-  // `status` removes the ended flag: the chip and the idle chain are back, the OSD says "Off").
+  // `expire` removes the ended flag and restarts hypridle: the chip and the idle chain are back, the OSD says "Off").
   FileView {
     id: awakeFile
     path: root.runtimeDir + "/asahi-stay-awake"
@@ -91,7 +91,7 @@ RowLayout {
     property int until: 0
     function sync() {
       root.awakeLeft = until > 0 ? Math.max(1, until - Math.floor(Date.now() / 1000)) : 0
-      if (until > 0 && until <= Math.floor(Date.now() / 1000)) Quickshell.execDetached([root.binDir + "/asahi-stay-awake", "status"])
+      if (until > 0 && until <= Math.floor(Date.now() / 1000)) Quickshell.execDetached([root.binDir + "/asahi-stay-awake", "expire"])
     }
     interval: Math.max(1, Math.min(30, root.awakeLeft - 60)) * 1000   // minutes: every 30 s; the last minute shows (and ends on) seconds
     running: until > 0

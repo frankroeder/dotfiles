@@ -95,10 +95,11 @@ live() {
     --arg kbdmax "$(rd /sys/class/leds/kbd_backlight/max_brightness)" --arg cur "${cur[*]:-}" \
     --argjson gpu "$(gpu)" --argjson ports "$(ports)" '
     def num: tonumber? // null;
-    def pct(a; b): if (a | num) != null and ((b | num) // 0) > 0 then ((a | num) * 100 / (b | num) | round) else null end;
+    # e: the display % is perceptual (brightnessctl -e2, as the OSD and the Displays slider); the keyboard light stays linear.
+    def pct(a; b; e): if (a | num) != null and ((b | num) // 0) > 0 then (pow((a | num) / (b | num); 1 / e) * 100 | round) else null end;
     {cpu_mhz: ($cur | split(" ") | map(select(. != "") | num)), gpu: $gpu, ports: $ports,
      sensors: {lux: ($lux | num | if . then round else null end), kelvin: ($kelvin | num | if . then round else null end),
-               lid_deg: ($lid | num), panel: pct($panel; $panelmax), kbd: pct($kbd; $kbdmax)}}'
+               lid_deg: ($lid | num), panel: pct($panel; $panelmax; 2), kbd: pct($kbd; $kbdmax; 1)}}'
 }
 
 if [ "${1:-}" = --live ]; then live; exit; fi

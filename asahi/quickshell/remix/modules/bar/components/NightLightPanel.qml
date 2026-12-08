@@ -36,6 +36,7 @@ PopupWindow {
   function stepTime(which, d) {
     if (which === "from") root.fromMin = (root.fromMin + d + 1440) % 1440
     else root.toMin = (root.toMin + d + 1440) % 1440
+    if (root.fromMin === root.toMin) { root.stepTime(which, d); return }   // equal times are refused: the popup kept them
     sendSchedule.restart()
   }
   Timer {
@@ -168,8 +169,8 @@ PopupWindow {
         Menu.MenuSwitch {
           checked: root.schedule !== ""
           onToggled: {
-            sendSchedule.stop()
-            if (root.schedule !== "") Quickshell.execDetached([root.binDir + "/asahi-nightlight", "schedule", "off"])
+            if (root.schedule !== "") { sendSchedule.stop(); Quickshell.execDetached([root.binDir + "/asahi-nightlight", "schedule", "off"]) }
+            else if (sendSchedule.running) sendSchedule.stop()   // on, then off again before the send
             else sendSchedule.restart()
           }
         }

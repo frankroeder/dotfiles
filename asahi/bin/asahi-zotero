@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Zotero library search for the launcher's `#` mode (standard library only, read-only).
 
-  asahi-zotero search <query> [--limit N]    JSON list of {key, title, creators, year, citekey, pdf, type, select,
-                                             authors, venue, abstract, doi, url, tags} (the last six: the side card)
+  asahi-zotero search [--text] <query> [--limit N]
+                                             JSON list of {key, title, creators, year, citekey, pdf, type, select,
+                                             authors, venue, abstract, doi, url, tags, via, snippet} (authors … tags:
+                                             the side card; via "meta" | "text", snippet only on "text")
   asahi-zotero recent [--limit N]            the same, newest added first (the launcher's bare `#`)
 
 Zotero (Flatpak) locks zotero.sqlite while it runs: the DB opens as `immutable=1&mode=ro` (no lock, never a write; a
@@ -10,12 +12,16 @@ write landing mid-read can show a stale row). Every word of the query must appea
 creator's name, the year, the citekey (Zotero 7's own `citationKey` field; Better BibTeX keeps its keys there), the DOI
 or the URL. Trash and feeds are left out, group libraries are in. Order: the query in the title, then a word = the first
 author, then newest. pdf = the first PDF attachment that exists on disk (`storage:x.pdf` → <dir>/storage/<attachment
-key>/x.pdf, a linked file's absolute path), else "". ASAHI_ZOTERO_DIR replaces ~/Zotero (tests).
+key>/x.pdf, a linked file's absolute path), else "". With --text (the launcher's "PDF text" switch), after those, up to 8
+more items whose attachment text has the query as a phrase (`via: "text"`; Zotero's full-text index fulltext.sqlite,
+opened the same way), best bm25 rank first, with a line of that attachment's cached text around the first hit; only for
+≥ 2 words or ≥ 5 letters (a short word is in half the PDFs). ASAHI_ZOTERO_DIR replaces ~/Zotero (tests).
 Test: asahi_zotero_test.py.
 """
 import argparse
 import json
 import os
+import re
 import sqlite3
 from urllib.parse import quote
 
@@ -51,7 +57,7 @@ def load(db):
       ORDER BY a.itemID"""):
     if parent in rows:
       rows[parent]["pdfs"].append(f"{ZDIR}/storage/{akey}/{path[8:]}" if path.startswith("storage:") else path)
-  return rows.values()
+  return rows
 
 
 def details(db, rows):
@@ -69,18 +75,54 @@ def details(db, rows):
     by[iid]["tags"].append(tag)
 
 
+def in_text(db, rows, phrase, shown):
+  """Up to 8 items not listed yet whose attachment text has the phrase, best rank first. fulltextContent is a contentless
+  FTS5 table (rowid = the attachment's itemID; no text kept, so snippet() is NULL)."""
+  ft = sqlite3.connect(f"file:{quote(ZDIR + '/fulltext.sqlite')}?immutable=1&mode=ro", uri=True)
+  ids = [i for i, in ft.execute("SELECT rowid FROM fulltextContent WHERE fulltextContent MATCH ? ORDER BY rank LIMIT 50",
+                                ['"' + phrase.replace('"', '""') + '"'])]
+  att = {iid: (parent, key) for iid, parent, key in db.execute(f"""
+      SELECT a.itemID, a.parentItemID, i.key FROM itemAttachments a JOIN items i USING (itemID)
+      WHERE a.itemID IN ({",".join("?" * len(ids))}) AND a.itemID NOT IN (SELECT itemID FROM deletedItems)""", ids)}
+  out = []
+  for iid in ids:
+    parent, key = att.get(iid, (None, ""))
+    if parent in rows and parent not in shown and len(out) < 8:   # several attachments of one item: its best only
+      shown.add(parent)
+      rows[parent].update(via="text", snippet=snippet(f"{ZDIR}/storage/{key}/.zotero-ft-cache", phrase))
+      out.append(rows[parent])
+  return out
+
+
+def snippet(path, phrase):
+  """One line of the attachment's text as Zotero cached it, from a few words before the phrase's first hit; "" without a
+  cache or a literal hit (the index also folds accents)."""
+  if not os.path.isfile(path):
+    return ""
+  with open(path, encoding="utf-8", errors="replace") as f:
+    text = f.read()
+  m = re.search(r"\b" + r"\W+".join(re.findall(r"\w+", phrase)) + r"\b", text, re.IGNORECASE)   # also across line breaks / hyphens
+  if not m:
+    return ""
+  a, b = max(0, m.start() - 24), m.end() + 120
+  while a > 0 and not text[a - 1].isspace():   # from a word's start
+    a -= 1
+  return ("…" if a else "") + " ".join(text[a:b].split()) + ("…" if b < len(text) else "")
+
+
 def creators(last):
   if len(last) > 2:
     return f"{last[0]} et al."
   return " & ".join(last)
 
 
-def search(query, limit):
+def search(query, limit, text=False):
   db = sqlite3.connect(f"file:{quote(ZDIR + '/zotero.sqlite')}?immutable=1&mode=ro", uri=True)
   words = query.lower().split()
   phrase = " ".join(words)
+  rows = load(db)
   hits = []
-  for r in load(db):
+  for r in rows.values():
     year = r.get("date", "")[:4]
     r["year"] = year if year.isdigit() and year != "0000" else ""
     hay = " ".join([r.get("title", ""), " ".join(r["names"]), r["year"], r.get("citationKey", ""), r.get("DOI", ""), r.get("url", "")])
@@ -90,15 +132,18 @@ def search(query, limit):
       first = r["last"][0].lower() if r["last"] else ""
       hits.append(((phrase in r.get("title", "").lower(), first in words, r["year"]), r))
   hits.sort(key=lambda h: h[0], reverse=True)
+  top = [r for _, r in hits[:limit]]
+  if text and (len(words) > 1 or len(phrase) >= 5) and os.path.isfile(ZDIR + "/fulltext.sqlite"):
+    top += in_text(db, rows, phrase, {r["id"] for r in top})
   out = []
-  details(db, [r for _, r in hits[:limit]])
-  for _, r in hits[:limit]:
+  details(db, top)
+  for r in top:
     pdf = next((p for p in r["pdfs"] if os.path.isabs(p) and os.path.isfile(p)), "")
     out.append({"key": r["key"], "title": r.get("title", ""), "creators": creators(r["last"]), "year": r["year"],
                 "citekey": r.get("citationKey", ""), "pdf": pdf, "type": r["type"], "select": r["select"],
                 "authors": ", ".join(" ".join(n.split()) for n in r["names"]), "venue": next((r[f] for f in DETAIL[1:] if r.get(f)), ""),
                 "abstract": " ".join(r.get("abstractNote", "").split())[:1200], "doi": r.get("DOI", ""), "url": r.get("url", ""),
-                "tags": r["tags"][:6]})
+                "tags": r["tags"][:6], "via": r.get("via", "meta"), "snippet": r.get("snippet", "")})
   return out
 
 
@@ -108,10 +153,11 @@ def main():
   s = sub.add_parser("search")
   s.add_argument("query", nargs="+")
   s.add_argument("--limit", type=int, default=50)
+  s.add_argument("--text", action="store_true", help="also items whose PDF text has the query as a phrase")
   r = sub.add_parser("recent")
   r.add_argument("--limit", type=int, default=8)
   a = ap.parse_args()
-  print(json.dumps(search(" ".join(getattr(a, "query", [])), a.limit), ensure_ascii=False))
+  print(json.dumps(search(" ".join(getattr(a, "query", [])), a.limit, getattr(a, "text", False)), ensure_ascii=False))
 
 
 if __name__ == "__main__":

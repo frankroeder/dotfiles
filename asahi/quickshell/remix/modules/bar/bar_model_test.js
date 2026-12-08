@@ -47,6 +47,18 @@ eq(vd({ vpn: true, uuid: "", link: "Office" }, { vpn: false, link: "Office" }, f
 eq(vd({ vpn: false, uuid: "", link: "Office" }, { vpn: false, link: "Office" }, false), false, "was not up");
 eq(vd({ vpn: false, uuid: "", link: "" }, { vpn: true, link: "Office" }, false), false, "coming up is no drop");
 
+const ra = ctx.rfkillAirplane;
+const radios = {};
+const ev = (idx, type, op, soft, hard) => `2026-12-08 06:56:29,551897+01:00: idx ${idx} type ${type} op ${op} soft ${soft} hard ${hard}`;
+eq(ra(radios, ev(0, 1, 0, 0, 0)), false, "rfkill: Wi-Fi up");
+eq(ra(radios, ev(1, 2, 0, 1, 0)), false, "Bluetooth blocked, Wi-Fi still up: not airplane");
+eq(ra(radios, ev(0, 1, 2, 1, 0)), true, "Wi-Fi blocked too: airplane");
+eq(ra(radios, ev(0, 1, 2, 0, 1)), true, "a hard block counts as off");
+eq(ra(radios, ev(0, 1, 2, 0, 0)), false, "Wi-Fi back: airplane off");
+eq(ra(radios, ev(0, 1, 1, 0, 0)), true, "the radio that was up is gone: the rest are blocked");
+eq(ra({}, ev(3, 1, 1, 0, 0)), false, "no radio at all: not airplane");
+eq(ra(radios, "rfkill: cannot open /dev/rfkill: No such file or directory"), null, "a line that is no event");
+
 const detail = ctx.trayDetail;
 eq(detail("Nextcloud", "Nextcloud: Last sync was successful."), "Last sync was successful.", "own name trimmed off the tooltip");
 eq(detail("Chromium", "Chromium"), "", "a tooltip that only repeats the title is dropped");

@@ -94,7 +94,7 @@ PopupWindow {
 
   Process {
     id: psProc
-    command: ["ps", "-eo", "pcpu,comm", "--sort=-pcpu"]
+    command: ["ps", "-eo", "pcpu,comm:64,exe", "--sort=-pcpu"]   // comm:64: not the last column, ps cut it to 15
     stdout: StdioCollector { onStreamFinished: root.procs = Sys.parsePs(text) }
   }
   Process {

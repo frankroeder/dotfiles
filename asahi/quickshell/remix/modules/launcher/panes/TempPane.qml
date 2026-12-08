@@ -18,6 +18,9 @@ Item {
   property var tempSensors: []
   property var tempGroups: []
   property var tempRows: []
+  // Open folds by title: a poll that reorders the groups (hottest first) rebuilds the cards, a delegate flag was lost.
+  property var openFolds: ({})
+  function toggleFold(t) { const o = Object.assign({}, quickTempRoot.openFolds); o[t] = !o[t]; quickTempRoot.openFolds = o }
   property var tempValues: ({})
   property string tempStructureKey: ""
   property var hottestSensor: null
@@ -86,10 +89,16 @@ Item {
     property string name: ""
     property string desc: ""
     property string sensorKey: ""
+    // A folded family: the hottest member's value, the coolest one for the range line, a chevron.
+    property var memberKeys: []
+    property bool open: false
+    readonly property var memberValues: memberKeys.map(k => Number(quickTempRoot.tempValues[k])).filter(v => isFinite(v))
     readonly property real liveValue: {
+      if (memberValues.length) return Math.max.apply(null, memberValues)
       const v = Number(quickTempRoot.tempValues[sensorKey])
       return isFinite(v) ? v : 0
     }
+    readonly property real liveMin: memberValues.length ? Math.min.apply(null, memberValues) : liveValue
     spacing: 12
     ColumnLayout {
       Layout.fillWidth: true; Layout.preferredWidth: 3; spacing: 0
@@ -98,9 +107,16 @@ Item {
         font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
       }
       Text {
-        Layout.fillWidth: true; visible: desc !== ""; text: desc; color: Style.m3onSurfaceVariant
-        font.family: root.uiSans; font.pixelSize: root.fontPx(10); elide: Text.ElideRight
+        Layout.fillWidth: true; visible: desc !== "" || memberKeys.length > 0; color: Style.m3onSurfaceVariant
+        text: memberKeys.length ? memberKeys.length + " sensors  ·  " + liveMin.toFixed(0) + "–" + liveValue.toFixed(0) + "°C" : desc
+        font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(10); elide: Text.ElideRight
       }
+    }
+    Text {
+      visible: memberKeys.length > 0
+      text: "󰅂"; rotation: open ? 90 : 0
+      color: Style.m3onSurfaceVariant; font.family: root.uiFont; font.pixelSize: root.fontPx(11)
+      Behavior on rotation { enabled: !Style.reduceMotion; NumberAnimation { duration: 150 } }
     }
     // Fixed width (not a share of the row) so bars line up between the
     // expanded SMC card and the one-line header rows.
@@ -113,6 +129,47 @@ Item {
       Layout.preferredWidth: Math.round(root.fontPx(12) * 3.6); horizontalAlignment: Text.AlignRight
       text: liveValue.toFixed(1) + "°C"; color: quickTempRoot.tempColor(liveValue)
       font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
+    }
+  }
+
+  // A row that may fold a sensor family (`members`: the nine P0-cluster sensors): a click lists them below it.
+  component FoldRow: ColumnLayout {
+    id: fold
+    property var row: ({})
+    readonly property bool open: !!quickTempRoot.openFolds[fold.row.title]
+    readonly property var members: row.members || []
+    spacing: 8
+    Item {
+      Layout.fillWidth: true
+      implicitHeight: foldHead.implicitHeight
+      Rectangle {
+        anchors.fill: parent; anchors.margins: -4; radius: Style.menuRowRadius
+        color: foldMa.containsMouse ? Style.m3stateHover : "transparent"
+        Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
+      }
+      SensorRow {
+        id: foldHead
+        anchors.fill: parent
+        name: fold.row.title || ""; desc: fold.row.desc || ""
+        sensorKey: fold.row.path || fold.row.title || ""
+        memberKeys: fold.members.map(m => m.path || m.title)
+        open: fold.open
+      }
+      MouseArea {
+        id: foldMa
+        anchors.fill: parent; enabled: fold.members.length > 0
+        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+        onClicked: quickTempRoot.toggleFold(fold.row.title)
+      }
+    }
+    Repeater {
+      model: fold.open ? fold.members : []
+      delegate: SensorRow {
+        required property var modelData
+        Layout.fillWidth: true; Layout.leftMargin: 20
+        name: modelData.title || ""; desc: modelData.desc || ""
+        sensorKey: modelData.path || modelData.title || ""
+      }
     }
   }
 
@@ -170,7 +227,7 @@ Item {
             Layout.topMargin: 6
             spacing: 8
             Chip { icon: "󰔏"; label: (quickTempRoot.tempSensors || []).length + " sensors"; bg: Style.m3secondaryContainer }
-            Chip { icon: "󰕰"; label: (quickTempRoot.tempGroups || []).length + " groups"; bg: Style.m3tertiaryContainer }
+            Chip { icon: "󰕰"; label: (quickTempRoot.tempRows || []).length + " groups"; bg: Style.m3tertiaryContainer }
             Item { Layout.fillWidth: true }
             ColumnLayout {
               visible: (quickTempRoot.tempFans || []).length > 0 || (quickTempRoot.tempThrottle || []).length > 0
@@ -255,15 +312,29 @@ Item {
         Repeater {
           model: quickTempRoot.tempRows || []
           delegate: Rectangle {
+            id: groupCard
             required property var modelData
             readonly property bool single: modelData.kind === "item"
+            readonly property var members: modelData.members || []
+            readonly property bool open: !!quickTempRoot.openFolds[modelData.title]
             width: parent.width; height: groupCol.implicitHeight + 24
-            radius: Style.menuRadiusLg; color: Style.m3container
+            radius: Style.menuRadiusLg
+            color: headMa.containsMouse ? Qt.tint(Style.m3container, Style.m3stateHover) : Style.m3container
+            Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
+            // A folded chip family (six speaker amps): the header lists its members on a click.
+            MouseArea {
+              id: headMa
+              anchors { left: parent.left; right: parent.right; top: parent.top }
+              height: headRow.height + 24
+              enabled: groupCard.members.length > 0; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+              onClicked: quickTempRoot.toggleFold(modelData.title)
+            }
             ColumnLayout {
               id: groupCol
               anchors.fill: parent; anchors.margins: 12
               spacing: 8
               RowLayout {
+                id: headRow
                 Layout.fillWidth: true
                 spacing: 10
                 Menu.MenuGlyphTile { glyph: quickTempRoot.groupGlyph(modelData.title); fontScale: root.uiFontScale }
@@ -277,15 +348,24 @@ Item {
                   visible: single && modelData.value !== null && modelData.value !== undefined
                   Layout.fillWidth: true; Layout.leftMargin: 8
                   name: ""; desc: modelData.desc || ""; sensorKey: modelData.path || modelData.title || ""
+                  memberKeys: groupCard.members.map(m => m.path || m.title); open: groupCard.open
                 }
               }
               Repeater {
-                model: modelData.sensors || []
+                model: groupCard.open ? groupCard.members : []
                 delegate: SensorRow {
                   required property var modelData
                   Layout.fillWidth: true; Layout.leftMargin: 40
                   name: modelData.title || ""; desc: modelData.desc || ""
                   sensorKey: modelData.path || modelData.title || ""
+                }
+              }
+              Repeater {
+                model: modelData.sensors || []
+                delegate: FoldRow {
+                  required property var modelData
+                  Layout.fillWidth: true; Layout.leftMargin: 40
+                  row: modelData
                 }
               }
             }

@@ -18,7 +18,7 @@ runtime_dir() {
 # readlink -f so a script invoked through a symlink (e.g. the
 # ~/.local/bin/asahi-apple-music link) still finds this file.
 
-# Volume/brightness key step: 1 % at or below 5 %, else 5 %. Lowering from 6-9 lands on 5 first
+# Volume / keyboard light / soft-dim key step: 1 % at or below 5 %, else 5 %. Lowering from 6-9 lands on 5 first
 # so the fine range is always reached (7 -> 5 -> 4). +1 / -1 (Shift) are 1 %. Clamped to $3 (default 0)..100.
 step_percent() {
   local t
@@ -32,6 +32,22 @@ step_percent() {
   if [ "$t" -lt "${3:-0}" ]; then t=${3:-0}; fi
   if [ "$t" -gt 100 ]; then t=100; fi
   echo "$t"
+}
+
+# Display brightness % is perceptual: % = (level / max)^(1 / BRIGHTNESS_EXP) (brightnessctl -e; the Displays slider
+# passes -e2 itself). Linear % put the usual 79 of 500 nits at 16 %, the slider's left sixth; this reads 40 %.
+BRIGHTNESS_EXP=2
+
+# Display level after a key step of $3 % on that curve, from level $1 of max $2. Steps from the shown (rounded) %, and
+# at least one level per press: the lowest levels are wider than 1 % (level 1 = 4 %), a rounded step stuck there.
+perceptual_step() {
+  awk -v l="$1" -v m="$2" -v s="$3" -v e="$BRIGHTNESS_EXP" 'BEGIN {
+    p = int(100 * (l / m) ^ (1 / e) + 0.5) + s
+    t = p > 0 ? int(m * (p / 100) ^ e + 0.5) : 0
+    if (s > 0 && t <= l) t = l + 1
+    if (s < 0 && t >= l) t = l - 1
+    print (t < 0 ? 0 : t > m ? m : t)
+  }'
 }
 
 # Panel backlight. apple-panel-bl is the Asahi name; fall back to whatever

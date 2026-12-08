@@ -32,13 +32,19 @@ function parseMemTooltip(tooltip) {
 }
 
 // ps -eo pcpu,comm --sort=-pcpu → top n, skipping ps itself.
+// ps "pcpu,comm,exe": exe is last (a path or "-"); comm may hold spaces ("RDD Process"). A binary named by its
+// version (Claude Code: …/claude/versions/2.1.339) reads as its folder ("claude").
 function parsePs(stdout, n) {
   const out = []
   const lines = String(stdout || "").split("\n")
   for (let i = 0; i < lines.length && out.length < (n || 5); i++) {
-    const m = lines[i].match(/^\s*([0-9.]+)\s+(.+)$/)
+    const m = lines[i].match(/^\s*([0-9.]+)\s+(.+?)(?:\s+(\/.*?|-)(?: \(deleted\))?)?\s*$/)
     if (!m || m[2].trim() === "ps") continue
-    out.push({ cpu: Number(m[1]), comm: m[2].trim() })
+    let comm = m[2].trim()
+    const dirs = String(m[3] || "").split("/")
+    if (/^\d+(\.\d+)+$/.test(comm) && dirs.length > 3)
+      comm = dirs[dirs.length - 2] === "versions" ? dirs[dirs.length - 3] : dirs[dirs.length - 2]
+    out.push({ cpu: Number(m[1]), comm: comm })
   }
   return out
 }

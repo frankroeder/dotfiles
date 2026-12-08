@@ -106,14 +106,16 @@ pass "asahi-charge-limit apply/udev work without HOME"
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/brightnessctl" <<'EOF'
 #!/usr/bin/env bash
-# $BRIGHTNESS_CUR / $BRIGHTNESS_MAX used for get/max/-m; set writes $BRIGHTNESS_SET
-device=""
+# $BRIGHTNESS_CUR / $BRIGHTNESS_MAX used for get/max/-m (-e<k>: brightnessctl's perceptual %); set writes $BRIGHTNESS_SET
+device="" e=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --device) device="$2"; shift 2 ;;
     --quiet|-q) shift ;;
+    -e*) e=${1#-e}; shift ;;
     -m)
-      printf '%s,backlight,%s,%s%%,%s\n' "${device:-apple-panel-bl}" "${BRIGHTNESS_CUR:-275}" "${BRIGHTNESS_PCT:-55}" "${BRIGHTNESS_MAX:-500}"
+      pct=$(awk -v c="${BRIGHTNESS_CUR:-275}" -v m="${BRIGHTNESS_MAX:-500}" -v e="$e" 'BEGIN { printf "%d", 100 * (c / m) ^ (1 / e) + 0.5 }')
+      printf '%s,backlight,%s,%s%%,%s\n' "${device:-apple-panel-bl}" "${BRIGHTNESS_CUR:-275}" "$pct" "${BRIGHTNESS_MAX:-500}"
       exit 0
       ;;
     info) exit 0 ;;
@@ -126,7 +128,7 @@ done
 exit 0
 EOF
 chmod +x "$tmp/bin/brightnessctl"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/qs"
+printf '#!/bin/sh\n[ -z "$QS_LOG" ] || echo "$*" >>"$QS_LOG"\n' >"$tmp/bin/qs"
 chmod +x "$tmp/bin/qs"
 cat >"$tmp/bin/hyprctl" <<'EOF'
 #!/bin/sh
@@ -140,18 +142,26 @@ EOF
 chmod +x "$tmp/bin/hyprctl"
 
 setfile="$tmp/set"
-# 3% + raise => 1% step (absolute 4%)
-out=$(PATH="$tmp/bin:$PATH" BRIGHTNESS_CUR=15 BRIGHTNESS_PCT=3 BRIGHTNESS_MAX=500 \
-  BRIGHTNESS_SET="$setfile" \
+# Display keys on the perceptual curve: 79 of 500 reads 40 %, a key sets 45 % = 101; the OSD gets the curve's %.
+out=$(PATH="$tmp/bin:$PATH" BRIGHTNESS_CUR=79 BRIGHTNESS_MAX=500 BRIGHTNESS_SET="$setfile" QS_LOG="$tmp/qs.log" \
   "$ROOT/asahi-media-control" brightness raise)
-[ "$(cat "$setfile")" = "4%" ] || fail_at "brightness raise at 3% is 4% (got $(cat "$setfile"))"
-pass "brightness raise below 5% uses 1% steps"
+[ "$(cat "$setfile")" = 101 ] || fail_at "brightness raise from 79 of 500 (40 %) sets 101 (got $(cat "$setfile"))"
+grep -qx -- '-c remix ipc call osd brightnessSet 40' "$tmp/qs.log" || fail_at "OSD shows the perceptual 40 % (got $(cat "$tmp/qs.log"))"
+pass "brightness keys step 5 % on the perceptual curve, OSD in perceptual %"
 
-out=$(PATH="$tmp/bin:$PATH" BRIGHTNESS_CUR=275 BRIGHTNESS_PCT=55 BRIGHTNESS_MAX=500 \
-  BRIGHTNESS_SET="$setfile" \
-  "$ROOT/asahi-media-control" brightness raise)
-[ "$(cat "$setfile")" = "60%" ] || fail_at "brightness raise at 55% is 60% (got $(cat "$setfile"))"
-pass "brightness raise above 5% uses 5% steps"
+. "$ROOT/lib/common.sh"
+[ "$(perceptual_step 79 500 -5)" = 61 ] && [ "$(perceptual_step 79 500 1)" = 84 ] && [ "$(perceptual_step 495 500 5)" = 500 ] \
+  && [ "$(perceptual_step 1 500 -5)" = 0 ] || fail_at "perceptual_step: 79 -> 61 (-5 %) / 84 (+1 %), clamps at max, reaches 0"
+# The dark end: levels wider than 1 % (level 1 = 4 %) still move one level per press, both ways.
+for l in $(seq 0 30); do
+  for s in 5 1 -1 -5; do
+    t=$(perceptual_step "$l" 500 "$s")
+    if { [ "$s" -gt 0 ] && [ "$t" -le "$l" ]; } || { [ "$s" -lt 0 ] && [ "$l" -gt 0 ] && [ "$t" -ge "$l" ]; }; then
+      fail_at "perceptual_step $l 500 $s stuck at $t"
+    fi
+  done
+done
+pass "perceptual_step moves at least one level per press, reaches 0 and max"
 
 rm -f "$setfile"
 softdir="$tmp/soft-bright"
@@ -283,10 +293,10 @@ pass "keyboard key while idled off steps from the saved level"
 cp "$tmp/bin/hyprctl" "$tmp/mc-bin/hyprctl"
 echo 69 >"$tmp/mc-led"; echo 153 >"$tmp/mc-state/display-apple-panel-bl"
 mc asahi-media-control brightness lower
-[[ $(<"$tmp/mc-led") == 140 && ! -e $tmp/mc-state/display-apple-panel-bl ]] \
-  || fail_at "display key while dimmed steps from the saved 60 % to 55 % (got $(<"$tmp/mc-led"))"
+[[ $(<"$tmp/mc-led") == 132 && ! -e $tmp/mc-state/display-apple-panel-bl ]] \
+  || fail_at "display key while dimmed steps from the saved 153 (77 % on the curve) to 72 % = 132 (got $(<"$tmp/mc-led"))"
 mc asahi-idle-brightness restore
-[[ $(<"$tmp/mc-led") == 140 ]] || fail_at "resume restore undid the display key (got $(<"$tmp/mc-led"))"
+[[ $(<"$tmp/mc-led") == 132 ]] || fail_at "resume restore undid the display key (got $(<"$tmp/mc-led"))"
 pass "display key while idle-dimmed steps from the saved level"
 
 grep -F 'enable --now aurora-kbd-light.service' "$ROOT/../../install/components.sh" >/dev/null \

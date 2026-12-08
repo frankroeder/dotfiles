@@ -15,12 +15,12 @@ bin="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 to_seconds() {
   local d="${1// /}" total=0 n
   if [[ $d =~ ^([0-9]+):([0-9]{1,2})$ ]]; then
-    printf '%d\n' $((BASH_REMATCH[1] * 60 + BASH_REMATCH[2]))
+    printf '%d\n' $((10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]}))   # 10#: "08" / "09" are no octal
     return
   fi
   [[ $d =~ ^([0-9]+[hms]?)+$ ]] || return 1
   while [[ $d =~ ^([0-9]+)([hms]?)(.*)$ ]]; do
-    n="${BASH_REMATCH[1]}"
+    n=$((10#${BASH_REMATCH[1]}))
     case "${BASH_REMATCH[2]}" in
       h) total=$((total + n * 3600)) ;;
       m) total=$((total + n * 60)) ;;

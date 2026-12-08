@@ -342,7 +342,7 @@ Item {
                     readonly property string verb: locked ? "unlock" : mounted ? (modelData.crypt ? "lock" : "unmount") : "mount"
                     readonly property bool busy: quickStorageRoot.usbBusy === verb + " " + modelData.path
                     function submit() {
-                      if (!passInput.text) return
+                      if (!passInput.text || usbActionProc.running) return   // busy: usbAction refuses it, the passphrase stays
                       quickStorageRoot.usbAction(["unlock", modelData.path], passInput.text)
                       passInput.text = ""
                     }

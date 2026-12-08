@@ -3,7 +3,7 @@ local scripts = dotfilesDir .. "/asahi/bin"
 
 -- Described binds by desc, for the launcher's Keyboard Shortcuts list: Enter there runs one through
 -- `hyprctl eval 'asahi_run_bind("Color picker")'` (idea: omarchy's keybindings menu dispatches the picked bind).
--- The first bind of a desc wins; the launcher runs only descs that one bind has.
+-- The first bind of a desc wins: the launcher shows a desc's binds as one row (Data.foldBinds) and runs that one.
 asahi_binds = {}
 asahi_raw_bind = asahi_raw_bind or hl.bind
 hl.bind = function(keys, dsp, opts)

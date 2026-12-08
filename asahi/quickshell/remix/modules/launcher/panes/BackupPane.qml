@@ -256,9 +256,14 @@ Item {
         Menu.MenuHudDial {
           Layout.fillHeight: true
           Layout.preferredWidth: height
-          value: tmRoot.status.running ? Math.round((tmRoot.status.percent || 0) * 100) : (tmRoot.tmState === "ok" ? 100 : 0)
+          // Between runs: the backup's age in the centre, the arc drains from full (just backed up) to empty (due);
+          // it read "0 %" for any state but "ok". A run shows its progress.
+          readonly property real ageH: tmRoot.status.last_success ? (Date.now() - new Date(tmRoot.status.last_success).getTime()) / 3600000 : -1
+          value: tmRoot.status.running ? Math.round((tmRoot.status.percent || 0) * 100)
+            : ageH < 0 ? 0 : Math.max(0, 100 * (1 - ageH / (tmRoot.status.min_age_h || 72)))
+          readout: tmRoot.status.running || ageH < 0 ? Math.round(shown) + "%" : ageH < 48 ? Math.round(ageH) + " h" : Math.round(ageH / 24) + " d"
           accent: tmRoot.stateColor
-          label: tmRoot.status.running ? "Backing up" : tmRoot.tmState
+          label: tmRoot.status.running ? "Backing up" : ageH < 0 ? tmRoot.tmState : "since backup"
           icon: "󰁯"
           fontFamily: root.uiFont
           labelFamily: root.uiSans

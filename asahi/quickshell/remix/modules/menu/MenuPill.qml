@@ -11,6 +11,7 @@ Rectangle {
   property color fg: Style.m3onSurface
   property bool selected: false
   property bool numeric: false   // a number that ticks: tabular digits (tnum also widens - : . in names)
+  property string shortcut: ""   // its key after the label ("⌃P"), dim mono: the launcher's mode switches
   property real fontScale: Style.uiScale
   property string iconFamily: Style.menuMono
   property string fontFamily: Style.menuSans
@@ -58,6 +59,15 @@ Rectangle {
       font.family: pill.fontFamily; font.features: pill.numeric ? Style.fontTabular : ({})
       font.pixelSize: Math.round(10 * pill.fontScale)
       font.weight: pill.selected ? Font.DemiBold : Font.Medium
+    }
+    Text {
+      visible: pill.shortcut !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      text: pill.shortcut
+      color: pill.selected ? Style.m3primary : Style.m3onSurfaceVariant
+      opacity: 0.75
+      font.family: Style.fontData
+      font.pixelSize: Math.round(10 * pill.fontScale)
     }
   }
   MouseArea {

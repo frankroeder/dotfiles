@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Airplane mode: every radio off in one step (rfkill), back as it was. `on` remembers each radio type's soft block
+# (wlan, bluetooth) in XDG_RUNTIME_DIR; `off` unblocks only what was on then — with nothing remembered (blocked one by
+# one, or a reboot: systemd-rfkill keeps the blocks, not this file) all. On = every rfkill device blocked, however it
+# got there (the panes' switches too); the bar follows `rfkill event`. /dev/rfkill is the session user's (uaccess).
+#
+#   asahi-airplane on | off | toggle | status     status: exit 0 while on
+set -u
+bin="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+. "$bin/lib/common.sh"
+
+saved="$(runtime_dir)/asahi-airplane"
+exec 9>"$saved.lock"
+flock -w 10 9 || exit 1   # one run at a time: a second `on` mid-run would save the first one's blocks as the old state
+
+is_on() { rfkill -rn -o SOFT,HARD | awk '{ n++ } $0 == "unblocked unblocked" { up++ } END { exit !(n && !up) }'; }
+
+on() {
+  is_on && return 0   # already on: keep what was on before
+  rfkill -rn -o TYPE,SOFT | sort -u >"$saved"
+  # Bluetooth through BlueZ first: an rfkill block on the live BCM43xx radio can wedge it until reboot.
+  if grep -qx 'bluetooth unblocked' "$saved"; then "$bin/asahi-bluetooth-power" off; fi
+  rfkill block all
+}
+
+off() {
+  local list type soft bt=false
+  list=$(cat "$saved" 2>/dev/null) || list=$(rfkill -rn -o TYPE | sed 's/$/ unblocked/')
+  while read -r type soft; do
+    [ "$soft" = unblocked ] || continue
+    if [ "$type" = bluetooth ]; then bt=true; else rfkill unblock "$type"; fi
+  done <<<"$list"
+  rm -f "$saved"
+  if $bt; then "$bin/asahi-bluetooth-power" on; fi   # last: it waits until BlueZ has the adapter up
+}
+
+case "${1:-status}" in
+  on) on ;;
+  off) off ;;
+  toggle) if is_on; then off; else on; fi ;;
+  status) is_on ;;
+  *)
+    echo "usage: asahi-airplane {on|off|toggle|status}" >&2
+    exit 2
+    ;;
+esac

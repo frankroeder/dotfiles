@@ -29,7 +29,7 @@ unmute_if_muted() {
 }
 
 current_percent() {
-  brightnessctl --device="$1" -m 2>/dev/null | awk -F, '{ gsub("%", "", $4); print $4; found=1 } END { exit !found }'
+  brightnessctl --device="$1" "${@:2}" -m 2>/dev/null | awk -F, '{ gsub("%", "", $4); print $4; found=1 } END { exit !found }'
 }
 
 monitor_is_internal() {
@@ -120,10 +120,15 @@ case "$target" in
 
     device="$(display_device)"
     take_idle_level "$device" "display-$device"
-    current="$(current_percent "$device")"
-    target=$(step_percent "$current" "$action")
-    brightnessctl --quiet --device="$device" set "$target%"
-    show_osd brightnessSet "$(current_percent "$device")"
+    case "$action" in
+      raise) step=5 ;;
+      lower) step=-5 ;;
+      +1 | -1) step=$action ;;
+      *) echo "unsupported step: $action" >&2; exit 2 ;;
+    esac
+    IFS=, read -r _ _ level _ max < <(brightnessctl --device="$device" -m)
+    brightnessctl --quiet --device="$device" set "$(perceptual_step "$level" "$max" "$step")"
+    show_osd brightnessSet "$(current_percent "$device" -e"$BRIGHTNESS_EXP")"
     ;;
   keyboard-brightness)
     device="$(keyboard_device)"

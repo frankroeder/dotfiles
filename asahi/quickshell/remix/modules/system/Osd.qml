@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import "../../"
 import "../menu" as Menu
 import "../launcher/quick_models.js" as QuickModels
+import "../../services" as Services
 
 Scope {
   id: root
@@ -124,7 +125,7 @@ Scope {
     osdProc.running = true
   }
 
-  // Mode toggles (surface-dots ThemeOSD): night light, stay awake and DND confirm with a short card — handy for the
+  // Mode toggles (surface-dots ThemeOSD): night light, stay awake, DND and airplane mode confirm with a short card — handy for the
   // keybinds and on the external display. The same state files the bar chips watch (no polling); nothing in the first
   // 3 s (loads set the baseline), and only on / off: the night-light slider and wheel change the temperature quietly.
   property var modes: ({})
@@ -160,6 +161,10 @@ Scope {
     }
     onLoadFailed: root.mode("awake", false, "󰅶", "Stay awake", "Off")
   }
+  // Airplane mode: BarData follows rfkill's events; the value at start is the baseline.
+  readonly property bool airplane: Services.BarData.airplane
+  onAirplaneChanged: root.mode("airplane", root.airplane, "󰀝", "Airplane mode", root.airplane ? "On" : "Off")
+  Component.onCompleted: root.mode("airplane", root.airplane, "", "", "")
 
   Timer {
     id: hideTimer

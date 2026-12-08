@@ -281,6 +281,8 @@ function dates(expr, now) {
   const today = utcDay(n0.getFullYear(), n0.getMonth(), n0.getDate())   // the local calendar day
   const days = function (a, b) { return Math.round((a - b) / DAY_MS) }
   const dateRow = function (d) {
+    const y = d.getUTCFullYear()
+    if (!(y >= 0 && y <= 9999)) return null   // "in 99999999 days" threw (invalid date); "in 10000 years" copied "+012026-12"
     const n = days(d, today), mon = MONTHS[d.getUTCMonth()]
     return { name: WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + " " + mon[0].toUpperCase() + mon.slice(1) + " " + d.getUTCFullYear(),
       comment: "week " + isoWeek(d) + " · " + (n === 0 ? "today" : n > 0 ? "in " + plural(n, "day") : plural(-n, "day") + " ago"),

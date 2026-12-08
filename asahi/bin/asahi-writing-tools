@@ -9,8 +9,9 @@
 #                                           is still active: the card never takes keyboard focus)
 # Text arrives on stdin when the <text> arg is omitted (what the card does): argv is ps-visible.
 #
-# Anthropic Messages API, streamed.
-# Key: $ANTHROPIC_API_KEY (session env, else interactive zsh); model: claude-haiku-5-5.
+# Streamed. Anthropic Messages API (claude-haiku-5-5, key $ANTHROPIC_API_KEY), or Ollama when
+# $ASAHI_WRITING_OLLAMA_URL is set (e.g. http://host:11434; model $ASAHI_WRITING_OLLAMA_MODEL, default
+# qwen4:35b-a3b; Bearer $OLLAMA_TOKEN). Settings: session env, else an interactive zsh (~/.local.zsh).
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
 
@@ -108,11 +109,13 @@ run() {
     system="$(prompt_for "$mode")" || { echo "unknown mode: $mode" >&2; exit 2; }
     system="$common"$'\n\n'"$system"
   fi
-  # qs/Hyprland never source zshrc: ask an interactive zsh. Only fd 3 is kept, so zshrc chatter on stdout is dropped.
-  [[ -n ${ANTHROPIC_API_KEY:-} ]] ||
-    ANTHROPIC_API_KEY="$(zsh -ic 'print -rn -- "$ANTHROPIC_API_KEY" >&3' 3>&1 1>/dev/null 2>/dev/null </dev/null || true)"
+  load_settings
+  if [[ -n ${ASAHI_WRITING_OLLAMA_URL:-} ]]; then
+    run_ollama "$system" "$text"
+    return
+  fi
   if [[ -z ${ANTHROPIC_API_KEY:-} ]]; then
-    echo '{"error":"ANTHROPIC_API_KEY is not set (session env or interactive zsh)"}'
+    echo '{"error":"Neither ANTHROPIC_API_KEY nor ASAHI_WRITING_OLLAMA_URL is set (session env or interactive zsh)"}'
     return
   fi
   # The key goes in through a header file: on curl's command line any process could read it.
@@ -132,6 +135,39 @@ run() {
     jq --unbuffered -c 'if .type == "content_block_delta" and .delta.type == "text_delta" then {delta: .delta.text}
       elif .type == "message_delta" then {stop: .delta.stop_reason}
       elif .type == "error" then {error: .error.message}
+      else empty end'
+}
+
+settings=(ANTHROPIC_API_KEY ASAHI_WRITING_OLLAMA_URL ASAHI_WRITING_OLLAMA_MODEL OLLAMA_TOKEN)
+
+# qs/Hyprland never source zshrc: ask one interactive zsh for the unset settings, one value per line. Only fd 3
+# is kept, so zshrc chatter on stdout is dropped.
+load_settings() {
+  local name value
+  [[ -z ${ANTHROPIC_API_KEY:-}${ASAHI_WRITING_OLLAMA_URL:-} ]] || return 0
+  for name in "${settings[@]}"; do
+    IFS= read -r value || true
+    [[ -n ${!name:-} ]] || printf -v "$name" '%s' "$value"
+  done < <(zsh -ic 'for n in '"${settings[*]}"'; do print -r -- "${(P)n}"; done >&3' 3>&1 1>/dev/null 2>/dev/null </dev/null || true)
+}
+
+# Ollama /api/generate: NDJSON lines {response} ... {done, done_reason}; an error is one {error} line.
+# done_reason stop = end_turn (the card's only complete result), length = max_tokens.
+# num_ctx holds prompt + reply (an edit is about as long as the text, ~3 chars a token): too small and Ollama
+# cuts the prompt's start silently. 4096 doubled as needed: every new size reloads the model on the server.
+run_ollama() {
+  local system="$1" text="$2" ctx=4096
+  while (( ctx < ${#text} * 2 / 3 + 1024 )); do ctx=$((ctx * 2)); done
+  curl -sN --connect-timeout 10 --speed-limit 1 --speed-time 60 "${ASAHI_WRITING_OLLAMA_URL%/}/api/generate" \
+    -H "content-type: application/json" \
+    -H @<(printf 'Authorization: Bearer %s\n' "${OLLAMA_TOKEN:-}") \
+    --data-binary @<(jq -cn --arg model "${ASAHI_WRITING_OLLAMA_MODEL:-qwen4:35b-a3b}" --arg system "$system" \
+      --arg text "<text>"$'\n'"$text"$'\n'"</text>" --argjson ctx "$ctx" \
+      '{model: $model, system: $system, prompt: $text, stream: true, think: false, options: {num_ctx: $ctx}}') |
+    grep --line-buffered '^{' |
+    jq --unbuffered -c 'if .error then {error: .error}
+      elif .done then {stop: ({stop: "end_turn", length: "max_tokens"}[.done_reason // "stop"] // .done_reason)}
+      elif .response != "" then {delta: .response}
       else empty end'
 }
 

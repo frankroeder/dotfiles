@@ -21,6 +21,9 @@ Item {
     readonly property bool vpnUp: Services.BarData.vpnUp
     readonly property string vpnName: Services.BarData.vpnName
     readonly property int vpnSince: Services.BarData.vpnSince
+    // Airplane mode: the plane stands in for the Wi-Fi and Bluetooth glyphs (BarHost hides Bluetooth meanwhile); a
+    // cable's link keeps its own glyph.
+    readonly property bool airplane: Services.BarData.airplane && root.text !== "󰈀"
     property int nowTick: 0
     readonly property string vpnAge: {
         nowTick
@@ -49,10 +52,10 @@ Item {
 
         Text {
             id: wifiGlyph
-            text: root.text
+            text: root.airplane ? "󰀝" : root.text
             font.family: Style.fontFamily
             font.pixelSize: Style.barFontGlyph
-            color: Style.connectivityColor(root.connectivity) || Style.blueAlt
+            color: root.airplane ? Style.orange : (Style.connectivityColor(root.connectivity) || Style.blueAlt)
             Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
         }
 

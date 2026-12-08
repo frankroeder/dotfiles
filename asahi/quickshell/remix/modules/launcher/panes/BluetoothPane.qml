@@ -245,9 +245,12 @@ Item {
     }
   }
   Timer { id: forgetDisarm; interval: 3000; onTriggered: quickBtRoot.forgetArmed = "" }
+  // A pair keeps its row pending until asahi-bluetooth-pair ends (≤ 45 s): BlueZ says Connected before the agent shows
+  // the code, and typing it can take longer than the failsafe.
+  readonly property bool pairing: btActionProc.running && btActionProc.action === "pair"
   // Pending-state failsafe (omarchy's pendingTimeout): if BlueZ never
   // reports the transition, stop showing spinner text after 20s.
-  Timer { id: btPendingTimeout; interval: 20000; onTriggered: quickBtRoot.btPending = ({}) }
+  Timer { id: btPendingTimeout; interval: 20000; onTriggered: if (quickBtRoot.pairing) restart(); else quickBtRoot.btPending = ({}) }
   // Fast settle poll while any action is in flight so rows flip from
   // "Connecting…" to their real state promptly.
   Timer {
@@ -255,7 +258,7 @@ Item {
     repeat: true
     running: Object.keys(quickBtRoot.btPending || {}).length > 0
     onTriggered: {
-      quickBtRoot.settleBtPending()
+      if (!quickBtRoot.pairing) quickBtRoot.settleBtPending()
       quickBtRoot.btUpdated = Qt.formatTime(new Date(), "HH:mm:ss")
     }
   }
@@ -294,7 +297,8 @@ Item {
     const p = row.pending || ""
     if (quickBtRoot.forgetArmed && quickBtRoot.forgetArmed === row.address) return t("btReallyForget")
     const pp = quickBtRoot.pairPrompt
-    if (p === "connecting" && pp.mac === row.address && pp.code) return t(pp.state === "type" ? "btPairType" : "btPairConfirm", [pp.code])
+    // The code whatever the pending state: the file exists only while asahi-bluetooth-pair runs.
+    if (pp.mac === row.address && pp.code) return t(pp.state === "type" ? "btPairType" : "btPairConfirm", [pp.code])
     if (p === "connecting") return t("btConnecting")
     if (p === "disconnecting") return t("btDisconnecting")
     if (p === "forgetting") return t("btForgetting")

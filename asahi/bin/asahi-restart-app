@@ -22,4 +22,5 @@ done
 
 "$bin/asahi-launch" "$app_name" "$@" >/dev/null 2>&1 &
 
-notify-send -a asahi-restart -t 1500 "${app_name} restarted" 2>/dev/null || true
+# Quiet for asahi-stay-awake's restart at a timed end (the stay-awake card already says Off).
+[ -n "${ASAHI_RESTART_QUIET:-}" ] || notify-send -a asahi-restart -t 1500 "${app_name} restarted" 2>/dev/null || true

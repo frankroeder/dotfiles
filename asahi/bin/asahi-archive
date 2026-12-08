@@ -42,7 +42,7 @@ run() {
       act=""
       read -r -t 0.1 act <&"$fd" 2>/dev/null
       rc=$?
-      (( rc == 0 || rc > 128 )) || up=0   # end of file: the notification is closed
+      (( rc == 0 || rc > 128 )) || { up=0; exec {fd}<&-; }   # end of file: the notification is closed
       if [ "$act" = cancel ]; then kill "$pid" 2>/dev/null && canceled=1; break; fi
     else
       sleep 0.1
@@ -61,7 +61,9 @@ run() {
       shown=1
     elif (( ! shown )); then
       coproc BAR { exec notify-send -a Thunar -e -p -w -A cancel=Cancel -h "int:value:$pct" "$title"; }
-      fd="${BAR[0]:-}"
+      # Our own copy of its output: bash closes BAR[0] when it reaps notify-send, a "cancel" not read yet with it (a click
+      # during a gdbus call was lost, the job ran on to "Extracted …").
+      [ -n "${BAR[0]:-}" ] && exec {fd}<&"${BAR[0]}"
       { read -r id <&"$fd"; } 2>/dev/null && up=1 shown=1
     fi
   done

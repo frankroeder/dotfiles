@@ -260,30 +260,47 @@ Singleton {
   property string vpnUuid: ""   // the NetworkManager profile; "" for an external tunnel
   property int vpnSince: 0
   // "VPN dropped" toast (BarModel.vpnDropped): the VPN went by itself while its link stayed up. Expected, so silent:
-  // the Network pane switched it off (it stamps vpnOffAt), or the machine just woke (wokeAt: a suspend takes all down),
-  // or its profile is gone (the Proton app's disconnect deletes it: nothing to reconnect, the toast's Reconnect failed).
+  // the Network pane or `tuhhvpn down` switched it off (vpnOffAt), or the machine just woke (wokeAt: a suspend takes
+  // all down), or its profile is gone (the Proton app's disconnect deletes it: nothing to reconnect, the toast's
+  // Reconnect failed).
   property real vpnOffAt: 0
   property real wokeAt: 0
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-vpn-off"   // tuhhvpn down touches it
+    watchChanges: true
+    printErrors: false
+    onFileChanged: root.vpnOffAt = Date.now()
+  }
   function vpnDropToast(name, uuid) {
-    // notify-send waits, detached, for the click or the card closing; a failed reconnect says why.
+    // notify-send waits, detached, for the click or the card closing; a failed reconnect says why. OpenConnect (TUHH)
+    // asks for its secrets on a terminal (no GUI secret agent: a plain `up` always failed with "Secrets were required").
     Quickshell.execDetached(["sh", "-c",
       "nmcli connection show uuid \"$2\" >/dev/null 2>&1 || exit 0; " +
       "a=$(notify-send -a Network -A reconnect=Reconnect 'VPN dropped' \"$1 went down, the network is still up\"); " +
       "[ \"$a\" = reconnect ] || exit 0; " +
+      "case $(nmcli -g vpn.service-type connection show uuid \"$2\" 2>/dev/null) in " +
+      "*openconnect*) exec \"$3/asahi-launch-or-focus-tui\" nmcli --ask connection up uuid \"$2\" ;; esac; " +
       "e=$(nmcli -w 30 connection up uuid \"$2\" 2>&1) || notify-send -a Network 'VPN reconnect failed' \"$e\"",
-      "sh", name, uuid])
+      "sh", name, uuid, root.binDir])
   }
-  function refreshNet() { if (!netProc.running) netProc.running = true }
+  // A refresh asked for during a run runs once after it (dropped, the change waited for the 30 s poll).
+  property bool netAgain: false
+  function refreshNet() { if (netProc.running) root.netAgain = true; else netProc.running = true }
+  // An off counts until 15 s after the last sample that saw the VPN up, not 15 s of clock: the next sample can come
+  // much later (a dropped refresh, the poll paused while locked) and toasted "VPN dropped" for his own off.
+  property real vpnSeenAt: 0
   Process {
     id: netProc
     command: [root.binDir + "/asahi-network", "--bar"]
+    onExited: if (root.netAgain) { root.netAgain = false; Qt.callLater(root.refreshNet) }
     stdout: StdioCollector {
       onStreamFinished: {
         try {
           const data = JSON.parse(text.trim())
           const now = Date.now()
           if (BarModel.vpnDropped({ vpn: root.vpnUp, uuid: root.vpnUuid, link: root.netName }, { vpn: !!data.vpn, link: data.name || "" },
-            now - root.vpnOffAt < 15000 || now - root.wokeAt < 30000)) root.vpnDropToast(root.vpnName, root.vpnUuid)
+            root.vpnOffAt > root.vpnSeenAt - 15000 || now - root.wokeAt < 30000)) root.vpnDropToast(root.vpnName, root.vpnUuid)
+          if (data.vpn) root.vpnSeenAt = now
           root.netText = data.text || "󰤮"
           root.netName = data.name || ""
           root.netConnectivity = data.connectivity || "unknown"
@@ -303,4 +320,16 @@ Singleton {
   }
   Timer { id: netDebounce; interval: 500; onTriggered: root.refreshNet() }
   Timer { interval: 30000; running: !root.locked; repeat: true; triggeredOnStart: true; onTriggered: root.refreshNet() }
+
+  // ---- Airplane mode (asahi-airplane): every radio blocked. rfkill's own event stream — each radio at start, then
+  // every change, the Wi-Fi / Bluetooth switches' too — so nothing polls (BarModel.rfkillAirplane). ----
+  property bool airplane: false
+  property var radios: ({})
+  Process {
+    running: true
+    command: ["setpriv", "--pdeathsig", "TERM", "rfkill", "event"]
+    stdout: SplitParser {
+      onRead: line => { const a = BarModel.rfkillAirplane(root.radios, line); if (a !== null) root.airplane = a }
+    }
+  }
 }

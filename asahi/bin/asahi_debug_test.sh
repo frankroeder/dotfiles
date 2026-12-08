@@ -320,8 +320,9 @@ units=$(PATH="$bin:$PATH" ASAHI_DIAG_ROOT="$diag" ASAHI_PROC_ROOT="$proc" ASAHI_
   jq -r '.checks[] | select(.id == "failed-units") | .detail' || true)
 got="$(dbg_status failed-units) $(dbg_status disk-root) $(dbg_status btrfs-errors)"
 rm -f "$bin/df" "$bin/btrfs"; cp "$tmp/systemctl.orig" "$bin/systemctl"
-[ "$got" = "WARN WARN FAIL" ] && [[ $units == "dnf-makecache.service asahi-timemachine.service — "* ]] &&
-  pass "upkeep: failed units + 93% disk WARN, btrfs corruption FAIL" || fail_at "upkeep (got $got / $units)"
+[ "$got" = "WARN WARN FAIL" ] && [[ $units == "asahi-timemachine.service — "* ]] &&
+  pass "upkeep: failed units (not an offline dnf-makecache) + 93% disk WARN, btrfs corruption FAIL" ||
+  fail_at "upkeep (got $got / $units)"
 got="$(dbg_status failed-units) $(dbg_status disk-root)"
 [ "$got" = "PASS PASS" ] && pass "upkeep: no failed units, room on / PASS" || fail_at "upkeep clean (got $got)"
 

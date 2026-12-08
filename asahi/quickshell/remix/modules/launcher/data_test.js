@@ -7,8 +7,8 @@ const vm = require("vm");
 
 const src = fs.readFileSync(path.join(__dirname, "Data.js"), "utf8").replace(/^\.pragma library\n/, "");
 const out = {};
-const names = ["categoryNav", "itemTint", "deckTint", "categoryTints", "tildify", "categoryPrefix", "parseHyprBinds", "oneEdit",
-  "fileFacts", "fileWhen"];
+const names = ["categoryNav", "itemTint", "deckTint", "categoryTints", "tildify", "categoryPrefix", "parseHyprBinds", "foldBinds", "oneEdit",
+  "fileFacts", "fileWhen", "parseOpenWith"];
 vm.runInNewContext(src + names.map(n => "\n__out." + n + " = " + n + ";").join(""), { __out: out });
 
 let failed = 0;
@@ -46,6 +46,25 @@ assert(binds.length === 3, "descless binds dropped, repeat variant deduped (got 
 assert(binds[0].combo === "Super+T" && binds[0].desc === "Terminal", "plain bind label");
 assert(binds[1].combo === "Super+Shift+3", "code:12 reads as the de digit (got " + binds[1].combo + ")");
 assert(binds[2].combo === "Super+Ctrl+Shift+LowerVolume", "XF86 prefix dropped (got " + binds[2].combo + ")");
+// Keys families fold: one row each, at its first member's place.
+const kb = (combo, desc) => ({ combo: combo, desc: desc });
+const ws = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => kb("Super+" + (i % 10), "Workspace " + i));
+const fold = out.foldBinds([kb("Super+T", "Terminal"), kb("Super+H", "Focus left"), kb("Super+L", "Focus right"), kb("Super+K", "Focus up"),
+  kb("Super+K", "Keybindings (hold)"), kb("Super+J", "Focus down")].concat(ws, [kb("Super+TAB", "Next workspace"), kb("Super+U", "Next workspace"),
+  kb("Super+ScrollDown", "Next workspace"), kb("Super+Shift+TAB", "Previous workspace"), kb("Super+I", "Previous workspace"),
+  kb("Super+ScrollUp", "Previous workspace"), kb("Super+LeftClick", "Drag window"), kb("Super+Shift+D", "Look up selection"),
+  kb("Super+Ctrl+right", "Focus monitor right"), kb("Super+Ctrl+left", "Focus monitor left")]));
+const fd = desc => fold.find(r => r.desc === desc) || {};
+assert(fold.map(r => r.desc).join() === "Terminal,Focus ←↓↑→,Keybindings (hold),Workspace 1–10,Next workspace,Previous workspace,Drag window,"
+  + "Look up selection,Focus monitor ←→", "families fold in place (got " + fold.map(r => r.desc).join() + ")");
+assert(fd("Terminal").combo === "Super+T" && !fd("Terminal").info && !fd("Terminal").keywords, "a lone bind stays a runnable row");
+assert(fd("Focus ←↓↑→").combo === "Super+H/J/K/L" && fd("Focus ←↓↑→").info, "direction family: HJKL order, info row");
+assert(fd("Focus monitor ←→").combo === "Super+Ctrl+←/→", "arrow keys read as arrows (got " + fd("Focus monitor ←→").combo + ")");
+assert(fd("Workspace 1–10").combo === "Super+1…0" && fd("Workspace 1–10").info, "number family: one info row on Super+1…0");
+assert(/Workspace 7 Super\+7/.test(fd("Workspace 1–10").keywords), "members stay searchable (workspace 7)");
+assert(fd("Next workspace").combo === "Super+TAB/U/Scroll↓" && !fd("Next workspace").info, "aliases: combos joined, Enter runs the first");
+assert(fd("Previous workspace").combo === "Super+Shift+TAB · Super+I/Scroll↑", "aliases on other mods: a dot between groups");
+assert(fd("Drag window").info && fd("Look up selection").combo === "Super+Shift+D", "mouse rows only show; a lone \"up\" desc is no family");
 const prefixed = nav.filter(row => row.accessory && out.categoryPrefix[row.target] !== undefined);
 assert(prefixed.every(row => out.categoryPrefix[row.target] === row.accessory), "overview prefix hints match categoryPrefix");
 
@@ -78,6 +97,21 @@ assert(out.fileWhen(at(2026, 11, 3, 9, 5), now) === "today 09:05", "today with t
 assert(out.fileWhen(at(2026, 11, 2, 23, 59), now) === "yesterday 23:59", "yesterday with the time");
 assert(out.fileWhen(at(2026, 9, 12), now) === "12 Oct" && out.fileWhen(at(2024, 9, 12), now) === "12 Oct 2024",
   "older: the date, the year when it differs");
+
+// "Open with": content type, then `gio mime` (real output, 2026-12-08).
+const pdf = out.parseOpenWith(["application/pdf", "Default application for “application/pdf”: org.kde.okular.desktop",
+  "Registered applications:", "\torg.libreoffice.LibreOffice.draw.desktop", "\torg.mozilla.firefox.desktop", "\tmupdf-gl.desktop",
+  "\tokularApplication_pdf.desktop", "Recommended applications:", "\torg.libreoffice.LibreOffice.draw.desktop",
+  "\torg.mozilla.firefox.desktop", "\tmupdf-gl.desktop", "\tokularApplication_pdf.desktop", ""].join("\n"));
+assert(pdf.type === "application/pdf" && pdf.def === "org.kde.okular", "open with: type and default (.desktop cut)");
+assert(pdf.ids.join() === "org.kde.okular,org.libreoffice.LibreOffice.draw,org.mozilla.firefox,mupdf-gl,okularApplication_pdf",
+  "open with: default first, the recommended repeats dropped (got " + pdf.ids.join() + ")");
+const csv = out.parseOpenWith("text/csv\nDefault application for “text/csv”: org.libreoffice.LibreOffice.calc.desktop\n"
+  + "Registered applications:\n\torg.libreoffice.LibreOffice.calc.desktop\n\tasahi-nvim.desktop\n");
+assert(csv.ids.join() === "org.libreoffice.LibreOffice.calc,asahi-nvim", "open with: the default listed again is not doubled");
+const zip = out.parseOpenWith("application/zip\nNo default applications for “application/zip”\n");
+assert(zip.type === "application/zip" && zip.def === "" && zip.ids.length === 0, "open with: no handler, no rows");
+assert(out.parseOpenWith("\n").type === "" && out.parseOpenWith("").ids.length === 0, "open with: unreadable file, nothing");
 
 if (failed) {
   console.log("\n" + failed + " assertion(s) failed");

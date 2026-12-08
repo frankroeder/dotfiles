@@ -72,7 +72,7 @@ ensure_daemon() {
   if pgrep -x hyprsunset >/dev/null 2>&1; then
     return 0
   fi
-  "$HERE/asahi-launch" hyprsunset >/dev/null 2>&1 9>&- &   # 9>&-: the daemon must not inherit (and hold) the lock
+  "$HERE/asahi-launch" hyprsunset -i >/dev/null 2>&1 9>&- &   # -i: no tint of its own; 9>&-: it must not inherit (and hold) the lock
 }
 
 apply_temperature() {
@@ -139,7 +139,9 @@ case "${1:-toggle}" in
       || { echo "usage: $0 schedule HH:MM HH:MM (two different times) | off" >&2; exit 2; }
     printf '%s %s\n' "$2" "$3" >"$SCHEDULE"
     write_schedule "$2" "$3"
-    ;&
+    # On now inside the window, never off (`auto` turned it off at every step outside it; a toggle holds until the boundary).
+    if hyprctl version >/dev/null 2>&1 && in_window && [[ $(read_on) != "true" ]]; then set_temperature "$(read_temp)"; fi
+    ;;
   auto)
     [[ -f $SCHEDULE ]] || exit 0
     hyprctl version >/dev/null 2>&1 || exit 0   # no live session (timer after logout): the login's autostart runs auto

@@ -166,34 +166,70 @@ function parseTemperatures(out) {
   return { sensors: sensors, groups: groups, hottest: hottest, power: power, fans: fans, heatpipe: heatpipe, throttle: throttle }
 }
 
+// hwmon globs list temp13_input before temp1_input: order rows by the input number instead.
+function inputIndex(path) {
+  const m = String(path || "").match(/(\d+)_input$/)
+  return m ? Number(m[1]) : 0
+}
+
+// A family of sensors folds into one row (`members`: tap to list them): the SMC's "P0-cluster Tp00" … rows
+// become "P0 cluster", and single-sensor groups of one chip (six tas2764 amps) become one "Speaker Amps" row.
+function foldRow(title, members) {
+  let max = members[0].value
+  for (let i = 1; i < members.length; i++) max = Math.max(max, members[i].value)
+  return { kind: "item", title: title, value: max, desc: "", path: "", sensors: [], members: members }
+}
+
 function tempDisplayRows(groups) {
   const rows = []
   const list = groups || []
+  const chipCount = {}
+  for (let gi = 0; gi < list.length; gi++) {
+    if ((list[gi].sensors || []).length === 1) chipCount[list[gi].name] = (chipCount[list[gi].name] || 0) + 1
+  }
+  const chipRow = {}
   for (let gi = 0; gi < list.length; gi++) {
     const g = list[gi]
     const sensors = g.sensors || []
     if (sensors.length <= 1) {
       const s = sensors[0] || {}
-      rows.push({
-        kind: "item",
-        title: g.displayName || g.name || s.displayLabel || s.label || "",
-        value: s.value,
-        desc: s.desc || "",
-        path: s.path || "",
-        sensors: []
-      })
+      const item = { kind: "item", title: g.displayName || g.name || s.displayLabel || s.label || "", value: s.value,
+        desc: s.desc || "", path: s.path || "", sensors: [] }
+      if (sensors.length === 1 && chipCount[g.name] > 1) {
+        const fold = chipRow[g.name]
+        if (fold) {
+          item.desc = ""
+          fold.members.push(item)
+          fold.value = Math.max(fold.value, item.value)
+          continue
+        }
+        chipRow[g.name] = foldRow(GROUP_NAME_MAP[g.name] || g.name, [item])
+        rows.push(chipRow[g.name])
+        continue
+      }
+      rows.push(item)
       continue
     }
     const children = []
-    for (let si = 0; si < sensors.length; si++) {
-      const s = sensors[si]
-      children.push({
-        kind: "item",
-        title: s.displayLabel || s.label || "",
-        value: s.value,
-        desc: (si === 0 || !s.sharedDesc) ? (s.desc || "") : "",
-        path: s.path || ""
-      })
+    const families = {}
+    const ordered = sensors.slice().sort(function (a, b) { return inputIndex(a.path) - inputIndex(b.path) })
+    for (let si = 0; si < ordered.length; si++) {
+      const s = ordered[si]
+      const child = { kind: "item", title: s.displayLabel || s.label || "", value: s.value,
+        desc: (si === 0 || !s.sharedDesc) ? (s.desc || "") : "", path: s.path || "" }
+      const fm = child.title.match(/^(\S+)-cluster\s+(.+)$/)
+      if (!fm) {
+        children.push(child)
+        continue
+      }
+      child.title = fm[2]
+      if (families[fm[1]]) {
+        families[fm[1]].members.push(child)
+        families[fm[1]].value = Math.max(families[fm[1]].value, child.value)
+        continue
+      }
+      families[fm[1]] = foldRow(fm[1] + " cluster", [child])
+      children.push(families[fm[1]])
     }
     rows.push({
       kind: "group",
@@ -202,6 +238,11 @@ function tempDisplayRows(groups) {
       desc: "",
       sensors: children
     })
+  }
+  // Amps numbered by sensor path, not by heat (groups come hottest first): #1 stays one amp, the fold its key.
+  for (const k in chipRow) {
+    chipRow[k].members.sort((a, b) => a.path < b.path ? -1 : 1)
+    chipRow[k].members.forEach((m, i) => { m.title = "#" + (i + 1) })
   }
   return rows
 }
@@ -216,8 +257,12 @@ function structureKey(rows) {
   for (let i = 0; i < list.length; i++) {
     const r = list[i]
     parts.push(r.kind || "", r.title || "", rowKey(r))
-    const kids = r.sensors || []
-    for (let j = 0; j < kids.length; j++) parts.push(rowKey(kids[j]), kids[j].title || "")
+    const kids = (r.sensors || []).concat(r.members || [])
+    for (let j = 0; j < kids.length; j++) {
+      parts.push(rowKey(kids[j]), kids[j].title || "")
+      const grand = kids[j].members || []
+      for (let k = 0; k < grand.length; k++) parts.push(rowKey(grand[k]))
+    }
   }
   // ASCII delimiter: QML's JS import treats a NUL join as a non-function, and
   // TempPane then never applies the parse (hero stuck on "No sensors parsed").
@@ -226,15 +271,15 @@ function structureKey(rows) {
 
 function valuesMap(rows) {
   const m = {}
-  const list = rows || []
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i]
-    if (r.value !== null && r.value !== undefined) m[rowKey(r)] = r.value
-    const kids = r.sensors || []
-    for (let j = 0; j < kids.length; j++) {
-      if (kids[j].value !== null && kids[j].value !== undefined) m[rowKey(kids[j])] = kids[j].value
+  const add = function (list) {
+    for (let i = 0; i < (list || []).length; i++) {
+      const r = list[i]
+      if (r.value !== null && r.value !== undefined) m[rowKey(r)] = r.value
+      add(r.sensors)
+      add(r.members)
     }
   }
+  add(rows)
   return m
 }
 

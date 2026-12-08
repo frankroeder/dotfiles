@@ -12,7 +12,8 @@ import "touchid_model.js" as TouchModel
 import "../bar/components/marks.js" as Marks
 
 // Polkit authentication agent. Without one, GUI admin prompts (and pkexec) failed silently.
-// One small card under the bar on the focused screen: Enter submits, Esc cancels, a wrong password shakes and clears.
+// One small card under the bar on the focused screen: Enter submits, Esc cancels, Ctrl+R shows the password, a wrong
+// password shakes and clears.
 // PAM asks for the finger first (pam_fprintd, 3 tries / 30 s), then the password: until then the pill is off and the
 // orb tells what happens.
 Scope {
@@ -30,11 +31,15 @@ Scope {
 
   readonly property var flow: agent.flow
   property var authScreen: null
-  onFlowChanged: if (flow) {
+  onFlowChanged: {
+    root.reveal = false   // a new request, or the end of one (Cancel too)
+    if (!flow) return
     const mon = Hyprland.focusedMonitor
     authScreen = (mon && Quickshell.screens.find(s => s.name === mon.name)) || Quickshell.screens[0] || null
   }
   property bool wrong: false
+  // The eye / Ctrl+R: the typed password in plain text. Masked again on submit, a wrong password and each request.
+  property bool reveal: false
 
   // pkexec: the command on its own line (the action id is always org.freedesktop.policykit.exec; the message only
   // repeats the command), and "Authorize Claude to run" + the Claude mark when Claude Code asked (asahi-polkit-requester:
@@ -63,6 +68,7 @@ Scope {
     target: root.flow
     function onAuthenticationFailed() {
       root.wrong = true
+      root.reveal = false
       field.text = ""
       shake.restart()
       wrongTimer.restart()
@@ -74,6 +80,7 @@ Scope {
     if (!root.flow || !root.flow.isResponseRequired) return
     root.flow.submit(field.text)
     field.text = ""
+    root.reveal = false
   }
 
   readonly property bool shown: agent.isActive && root.flow !== null
@@ -193,25 +200,38 @@ Scope {
               id: field
               anchors.fill: parent
               anchors.leftMargin: 14
-              anchors.rightMargin: 14
+              anchors.rightMargin: 40   // the eye
               verticalAlignment: TextInput.AlignVCenter
               enabled: !!root.flow && root.flow.isResponseRequired
-              echoMode: root.flow && root.flow.responseVisible ? TextInput.Normal : TextInput.Password
+              echoMode: root.reveal || (root.flow && root.flow.responseVisible) ? TextInput.Normal : TextInput.Password
               color: Style.m3onSurface
-              font.family: Style.menuSans
+              font.family: root.reveal ? Style.fontData : Style.menuSans   // shown: mono, like the Network pane's passphrase
               font.pixelSize: 13
               clip: true
               Keys.onReturnPressed: root.submit()
               Keys.onEnterPressed: root.submit()
               Keys.onEscapePressed: if (root.flow) root.flow.cancelAuthenticationRequest()
+              Keys.onPressed: event => {
+                if (event.key === Qt.Key_R && (event.modifiers & Qt.ControlModifier)) { root.reveal = !root.reveal; event.accepted = true }
+              }
               Text {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
                 visible: !parent.text
                 text: root.wrong ? "Wrong password" : (root.flow && root.flow.inputPrompt ? root.flow.inputPrompt.replace(/:\s*$/, "") : "Password")
                 color: root.wrong ? Style.red : Style.m3onSurfaceVariant
-                font: parent.font
+                font.family: Style.menuSans   // not the shown password's mono
+                font.pixelSize: parent.font.pixelSize
               }
+            }
+            // Show / hide the password: the Network pane's eye. Off with the pill while Touch ID goes first.
+            Menu.MenuIconBtn {
+              anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+              implicitWidth: 28
+              implicitHeight: 28
+              enabled: field.enabled
+              icon: root.reveal ? "󰈉" : "󰈈"
+              onClicked: { root.reveal = !root.reveal; field.forceActiveFocus() }
             }
           }
           Menu.MenuPill { label: "Cancel"; onClicked: if (root.flow) root.flow.cancelAuthenticationRequest() }

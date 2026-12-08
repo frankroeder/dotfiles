@@ -223,10 +223,11 @@ function adoptAudioNodes(prev, next) {
 
 // ---------- monitors (omarchy.monitor) ----------
 
+// Floor 4 %: the panel's lowest lit level on the slider's -e2 curve (1–3 % round to level 0 = dark).
 function clampBrightness(value) {
   var n = Number(value)
-  if (!isFinite(n)) return 1
-  return Math.max(1, Math.min(100, Math.round(n)))
+  if (!isFinite(n)) return 4
+  return Math.max(4, Math.min(100, Math.round(n)))
 }
 
 function formatScale(scale) {
@@ -1057,14 +1058,27 @@ function wifiRowDetail(net, connecting) {
 
 // Wi-Fi list order (omarchy quattro "held order"): connected, then known, then the rows already shown keep their order;
 // new rows follow them by signal. A plain signal sort swapped rows on every ~6 s scan while the pointer aimed at one.
-function wifiOrder(rows, prev) {
+// `max` rows are picked first (connected, known, signal): cut after the held order, 20 rows on screen kept every new
+// network out, whatever its signal.
+function wifiOrder(rows, prev, max) {
   var at = Object.create(null)
   for (var i = 0; prev && i < prev.length; i++) at[prev[i].ssid] = i
   function held(n) { return n.ssid in at ? at[n.ssid] : Infinity }
-  return rows.slice().sort(function(a, b) {
+  function rank(a, b) {
     if (a.active !== b.active) return a.active ? -1 : 1
     if (a.known !== b.known) return a.known ? -1 : 1
-    return (held(a) - held(b)) || (b.signal - a.signal)
+    return 0
+  }
+  return rows.slice().sort(function(a, b) { return rank(a, b) || (b.signal - a.signal) }).slice(0, max || rows.length)
+    .sort(function(a, b) { return rank(a, b) || (held(a) - held(b)) || (b.signal - a.signal) })
+}
+
+// "Other networks" caption on the first never-joined row (rows are copied: the list compares old and new by JSON).
+function wifiSections(list) {
+  return list.map(function(n, i) {
+    var prev = list[i - 1]
+    var sec = !(n.active || n.known) && (i === 0 || prev.active || prev.known) ? "Other networks" : ""
+    return Object.assign({}, n, { section: sec })
   })
 }
 
@@ -1210,6 +1224,7 @@ if (typeof module !== "undefined") {
     wifiOrder: wifiOrder,
     parseSpeedLine: parseSpeedLine,
     wifiListRows: wifiListRows,
+    wifiSections: wifiSections,
     keyValues: keyValues,
     autoLightMode: autoLightMode,
     autoLightHint: autoLightHint,

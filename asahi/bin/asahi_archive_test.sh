@@ -165,6 +165,19 @@ else
   fail_at "cancel: ${took}s / $(ls) / $(cat "$tmp/notify.log")"
 fi
 rm "$tmp/cancel"
+# Cancel clicked during a bar update (a slow gdbus call): notify-send prints "cancel" and ends meanwhile, bash reaps it
+# and closes BAR[0]. The click still counts.
+printf '#!/bin/bash\necho "gdbus ${*:8}" >>"%s/notify.log"\ntouch "%s/cancel"\nsleep 0.5\necho "(uint32 7,)"\n' "$tmp" "$tmp" >"$tmp/bin/gdbus"
+: >"$tmp/notify.log"
+SECONDS=0
+SLOW=4 ar extract "$tmp/w/mixed.zip"
+took=$SECONDS
+if (( took < 4 )) && [ ! -e "mixed 5" ] && ! grep -q 'Extracted\|Could not' "$tmp/notify.log"; then
+  pass "Cancel during a bar update still stops the job"
+else
+  fail_at "cancel during gdbus: ${took}s / $(ls) / $(cat "$tmp/notify.log")"
+fi
+rm "$tmp/cancel"
 
 # --- the menu entries: Thunar puts every field code in shell quotes itself ---
 uca="$here/../Thunar/uca.xml"
@@ -177,6 +190,27 @@ for verb in extract compress; do
   if grep -qF "asahi/bin/asahi-archive $verb %F</command>" "$uca"; then pass "uca.xml runs asahi-archive $verb"
   else fail_at "uca.xml: no $verb entry"; fi
 done
+
+# LibreOffice "Convert to PDF" with a fake flatpak (soffice writes <outdir>/<stem>.pdf and replaces one that is there).
+cat >"$tmp/bin/flatpak" <<'EOF'
+#!/bin/bash
+dir=$7; shift 7
+for f in "$@"; do b=${f##*/}; echo "pdf of $b" >"$dir/${b%.*}.pdf"; done
+EOF
+chmod +x "$tmp/bin/flatpak"
+mkdir -p "$tmp/w/docs" "$tmp/w/other"
+echo signed >"$tmp/w/docs/contract.pdf"
+touch "$tmp/w/docs/contract.docx" "$tmp/w/docs/a.docx" "$tmp/w/docs/a.odt" "$tmp/w/other/b.rtf"
+cmd="$(grep -F org.libreoffice.LibreOffice "$uca" | sed 's/.*<command>//; s/<\/command>.*//')"
+cmd="${cmd//%F/"'$tmp/w/docs/contract.docx' '$tmp/w/docs/a.docx' '$tmp/w/docs/a.odt' '$tmp/w/other/b.rtf'"}"
+(cd "$tmp/w/docs" && PATH="$tmp/bin:$PATH" sh -c "${cmd//%%/%}") || true
+if [ "$(cat "$tmp/w/docs/contract.pdf")" = signed ] && [ "$(cat "$tmp/w/docs/contract 2.pdf")" = "pdf of contract.docx" ] \
+  && [ "$(cat "$tmp/w/docs/a.pdf" "$tmp/w/docs/a 2.pdf")" = "pdf of a.docx"$'\n'"pdf of a.odt" ] \
+  && [ "$(cat "$tmp/w/other/b.pdf")" = "pdf of b.rtf" ] && [ -z "$(ls -A "$tmp/w/docs" "$tmp/w/other" | grep '^\.pdf')" ]; then
+  pass "LibreOffice to PDF: a taken name gets \" 2\" (a.docx + a.odt both kept), each PDF beside its own file, no temp dir left"
+else
+  fail_at "LibreOffice to PDF: $(ls -A "$tmp/w/docs" "$tmp/w/other")"
+fi
 
 if (( fails )); then echo "$fails failed"; exit 1; fi
 echo "all passed"

@@ -261,7 +261,11 @@ Item {
     const mins = Math.round((last.t1 - last.t0) / 60)
     const h = Math.floor(mins / 60)
     const m = mins % 60
-    return "Slept " + h + "h" + (m < 10 ? "0" : "") + m + "m · " + last.w.toFixed(2) + " W"
+    // What the charge in the battery now lasts asleep at that draw (idea: omarchy's battery panel "Stand-by").
+    const e = quickBatteryRoot.factPairs(quickBatteryRoot.batLines).find(f => f.k === "Energy")
+    const hrs = e ? parseFloat(e.v) / last.w : NaN
+    const left = !isFinite(hrs) ? "" : " · ~" + (hrs < 48 ? Math.round(hrs) + " h" : Math.round(hrs / 24) + " d") + " stand-by"
+    return "Slept " + h + "h" + (m < 10 ? "0" : "") + m + "m · " + last.w.toFixed(2) + " W" + left
   }
   Process {
     id: sleepProc

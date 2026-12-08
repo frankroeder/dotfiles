@@ -3,15 +3,19 @@
 
 # Empty the main trash (compat for del())
 # User-owned: no sudo. `.Trash/*` skipped dotfiles (a trashed `.git` stayed). Symlinks are removed, never followed;
-# a symlinked trash dir itself is skipped (nothing outside it gets deleted).
+# a symlinked trash dir itself is skipped (nothing outside it gets deleted). chmod first: without sudo a read-only tree
+# (Go module cache, `chmod -R a-w` backups) failed with "Permission denied" (chmod -R skips the symlinks it meets).
 if [ -d "$HOME/.Trash" ] && [ ! -L "$HOME/.Trash" ] && [ "$(ls -A "$HOME/.Trash" 2>/dev/null)" ]; then
+  chmod -R u+rwX "$HOME/.Trash" 2>/dev/null
   find "$HOME/.Trash" -mindepth 1 -delete
 fi
 
 # Empty XDG trash (primary on Asahi/Fedora desktops + portals)
 if [ -d "$HOME/.local/share/Trash/files" ] && [ ! -L "$HOME/.local/share/Trash" ] && [ "$(ls -A "$HOME/.local/share/Trash/files" 2>/dev/null)" ]; then
   echo "Emptying trash ($(du -sh "$HOME/.local/share/Trash" 2>/dev/null | cut -f1))"
-  # User-owned: no sudo (it only asked for a fingerprint). Whole dirs: `files/*` left dotfiles behind.
+  # User-owned: no sudo (it only asked for a fingerprint). Whole dirs: `files/*` left dotfiles behind. Read-only trees
+  # stayed in files/ while info/ went: no restore, back on every run.
+  chmod -R u+rwX "$HOME/.local/share/Trash/files" 2>/dev/null
   rm -rf "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info" "$HOME/.local/share/Trash/expunged"
   mkdir -p -m 700 "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
 fi

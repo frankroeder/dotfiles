@@ -40,5 +40,8 @@ got=$(when "2027-03-27 08:00" @09:00)
 [ "$got" = "--on-calendar=2027-03-27 09:00:00" ] && pass "ahead: today" || fail_at "today: '$got'"
 got=$(when "2027-03-27 08:00" 10m)
 [ "$got" = "--on-active=600" ] && pass "duration: --on-active" || fail_at "duration: '$got'"
+got=$(when "2027-03-27 08:00" 1:08; when "2027-03-27 08:00" 08m; when "2027-03-27 08:00" 1h09m)
+[ "$got" = $'--on-active=68\n--on-active=480\n--on-active=4140' ] && pass "08 / 09 read as decimal (bash took them for octal)" \
+  || fail_at "08 / 09: '$got'"
 
 exit $fail

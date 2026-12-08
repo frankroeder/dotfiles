@@ -93,7 +93,7 @@ j=$(STATE=/state-ac hw)
 check '.sleep.last == {at: "2026-11-11 10:03:35", minutes: 42, ac: true, used_wh: null, w: null, gained_wh: 0.5}' "sleep on AC: gained, no rate" '.sleep'
 j=$(STATE=/nowhere hw)
 check '.sleep.last == null and .sleep.ok == 11' "no idle.log: counters only" '.sleep'
-check '.sensors.lux == 293 and .sensors.lid_deg == 130 and .sensors.panel == 55 and .sensors.kbd == null' "sensors (missing kbd light = null)" '.sensors'
+check '.sensors.lux == 293 and .sensors.lid_deg == 130 and .sensors.panel == 74 and .sensors.kbd == null' "sensors (missing kbd light = null)" '.sensors'
 check '.sep.touchid == "ready" and .sep.fingers == 1 and .sep.refusals == 0' "Touch ID" '.sep'
 check '.radios.wifi == "BCM4388" and .boot.stage1 == "v1.5.2" and .boot.uboot == "2026.07"' "Wi-Fi chip, boot chain" '{radios, boot}'
 l=$(hw --live)

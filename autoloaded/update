@@ -299,7 +299,8 @@ apt_update() {
 
 # -q: drops repo loading + per-package download / progress lines (~700 per big update); tables and errors stay.
 dnf_update() {
-  local desktop=$(rpm -q --qf '%{NAME} %{VERSION}\n' hyprland quickshell 2>/dev/null | grep -v 'not installed')
+  # With the release: a Qt update rebuilds Quickshell under the same version, and the running one (Qt private API) needs a restart.
+  local desktop=$(rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}\n' hyprland quickshell 2>/dev/null | grep -v 'not installed')
   # No sleep while dnf runs kernel-install (lid close waits too), like asahi-pkg tui-upgrade.
   systemd-inhibit --what=sleep --who=update --why="dnf upgrade" sudo dnf upgrade --refresh -y -q;
   # Unneeded packages are listed, not removed: `autoremove -y` here took pactl (16 Nov) and linux-firmware
@@ -323,10 +324,10 @@ dnf_update() {
 # The running session keeps the old Hyprland / Quickshell until a restart. A new Hyprland reads our Lua config only at
 # the next login: check it now (--verify-config; ASAHI_VERIFY keeps monitors.lua's reload hooks from acting, no
 # instance env = no IPC to the live session), so a broken config shows here, not as a session that won't start.
-upd_desktop() {  # $1 = "name version" lines from before the upgrade
+upd_desktop() {  # $1 = "name version-release" lines from before the upgrade
   local name old new check
   for name old in ${=1}; do
-    new=$(rpm -q --qf '%{VERSION}' "$name" 2>/dev/null) || continue
+    new=$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$name" 2>/dev/null) || continue
     [[ $new == "$old" ]] && continue
     case $name in
       hyprland)

@@ -35,9 +35,10 @@ hl.on("hyprland.start", function()
   -- cgroup (a crash restart kills the lock screen: lockdead), and `qs ipc` from the unit's env (no
   -- QT_QPA_PLATFORM) cannot find the shell, so dim and saver would fail silently.
   hl.exec_cmd "hypridle"
-  -- Identity profile in hyprsunset.conf: no tint until the Actions toggle. The last session's state would
-  -- show the bar chip lit without a tint.
-  hl.exec_cmd "rm -f ~/.local/state/asahi/nightlight.json; hyprsunset"
+  -- -i: no tint until asahi-nightlight sets one (no profile in hyprsunset.conf: hyprsunset applies it every day at its
+  -- time). The last session's "on" would show the bar chip lit without a tint: reset in place, keeping the warmth (an
+  -- rm made the login's `auto` tint at the conf's 1500 K).
+  hl.exec_cmd([[f="$HOME/.local/state/asahi/nightlight.json"; s=$(jq -c '.on=false' "$f" 2>/dev/null) && echo "$s" >"$f"; hyprsunset -i]])
   -- A night-light schedule (asahi-nightlight schedule) tints at login inside its evening window.
   hl.exec_cmd("sleep 1; " .. dotfilesDir .. "/asahi/bin/asahi-nightlight auto")
   hl.exec_cmd(dotfilesDir .. "/asahi/bin/asahi-hdmi sync")

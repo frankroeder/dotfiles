@@ -14,9 +14,11 @@ export XDG_RUNTIME_DIR="$tmp/rt"
 mkdir -p "$XDG_RUNTIME_DIR"
 echo 0 >"$tmp/calls"
 
+# Every launch notes whether it got the script's lock (fd 9): a browser started there held it for its whole life.
 cat >"$tmp/xdg-open" <<'EOF'
 #!/usr/bin/env bash
 echo "$1" >>"$OPENED"
+[ -e /proc/$$/fd/9 ] && echo "xdg-open held the lock" >>"$FD9" || true
 EOF
 cat >"$tmp/nmcli" <<'EOF'
 #!/usr/bin/env bash
@@ -26,7 +28,7 @@ echo $((n + 1)) >"$COUNT"
 EOF
 chmod +x "$tmp/xdg-open" "$tmp/nmcli"
 # xdg-open path first (no desktop entry); the browser-window path at the end.
-export PATH="$tmp:$PATH" OPENED="$tmp/opened" COUNT="$tmp/calls" ASAHI_PORTAL_BROWSER=no-such-browser
+export PATH="$tmp:$PATH" OPENED="$tmp/opened" COUNT="$tmp/calls" ASAHI_PORTAL_BROWSER=no-such-browser FD9="$tmp/fd9"
 
 "$ROOT/asahi-captive-portal" http://example.invalid/check.txt
 [ "$(cat "$OPENED")" = "http://example.invalid/check.txt" ] && pass "opens the given URL" || fail_at "opened: $(cat "$OPENED" 2>/dev/null)"
@@ -64,6 +66,7 @@ echo '[{"class":"fake","address":"0xold"},{"class":"other","address":"0xnew0"}]'
 cat >"$tmp/fake-browser" <<'EOF2'
 #!/usr/bin/env bash
 echo "$*" >"$OPENED"
+[ -e /proc/$$/fd/9 ] && echo "the browser held the lock" >>"$FD9"
 echo '[{"class":"fake","address":"0xold"},{"class":"other","address":"0xnew0"},{"class":"Fake","address":"0xportal"}]' >"$CLIENTS"
 EOF2
 cat >"$tmp/hyprctl" <<'EOF2'
@@ -82,6 +85,13 @@ grep -q 'window.float({ action = "enable", window = "address:0xportal" })' "$tmp
 [ "$(tail -n 1 "$tmp/dispatched")" = 'hl.dsp.window.close({ window = "address:0xportal" })' ] && pass "that window closed once online" \
   || fail_at "not closed: $(tail -n 1 "$tmp/dispatched")"
 grep -q '0xold\|0xnew0' "$tmp/dispatched" && fail_at "touched another window" || pass "other windows untouched"
+# No browser running: a cold Firefox restores the session first, its first new window is his — leave every window be.
+echo '[{"class":"other","address":"0xnew0"}]' >"$tmp/clients"
+echo 0 >"$COUNT"; : >"$tmp/dispatched"
+ASAHI_PORTAL_BROWSER=fake.desktop XDG_DATA_HOME="$tmp/share" CLIENTS="$tmp/clients" DISPATCHED="$tmp/dispatched" \
+  "$ROOT/asahi-captive-portal" http://example.invalid/check.txt
+[ ! -s "$tmp/dispatched" ] && pass "cold start: no window floated or closed" || fail_at "cold start dispatched: $(cat "$tmp/dispatched")"
+[ ! -s "$tmp/fd9" ] && pass "no launch holds the lock (9>&-)" || fail_at "$(sort -u "$tmp/fd9")"
 
 if [ "$fail" -ne 0 ]; then
   echo "$fail failed"

@@ -47,6 +47,11 @@ printf '# branch.head feature\n' >"$FIX/new.status"
 [ "$("$ROOT/asahi-projects" | head -n1 | cut -f3)" = 1 ] && pass "within a minute: the cached list" || fail_at "cache"
 touch -d '2 minutes ago' "$XDG_RUNTIME_DIR/asahi-projects.tsv"
 [ "$("$ROOT/asahi-projects" | head -n1 | cut -f3)" = 0 ] && pass "older cache: rescanned" || fail_at "rescan"
+# A backslash in a path stays as is (awk -v made "a\nb" a line break: --json failed, no repo listed at all).
+repo "$HOME/code/a\nb" 1600000000 '# branch.head main\n'
+touch -d '2 minutes ago' "$XDG_RUNTIME_DIR/asahi-projects.tsv"
+[ "$("$ROOT/asahi-projects" --json | jq -r 'map(.path) | last')" = "$HOME/code/a\nb" ] && pass "a backslash in a path" \
+  || fail_at "backslash: $("$ROOT/asahi-projects" --json 2>&1)"
 rm -rf "${HOME:?}"/* "$XDG_RUNTIME_DIR/asahi-projects.tsv"
 [ "$("$ROOT/asahi-projects" --json)" = "[]" ] && pass "no repos: []" || fail_at "empty"
 

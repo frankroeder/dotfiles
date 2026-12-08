@@ -125,7 +125,7 @@ function itemTint(item) {
 const actionGroupOrder = ["Capture", "Toggle", "Focus", "Window", "Session", "Panes"]
 const actionGroups = {
   record: "Capture", "record-webcam": "Capture", "record-camera": "Capture", recorder: "Capture", ocr: "Capture", qr: "Capture",
-  nightlight: "Toggle", "saver-start": "Toggle", "now-playing": "Toggle", "app-actions": "Toggle",
+  nightlight: "Toggle", airplane: "Toggle", "saver-start": "Toggle", "now-playing": "Toggle", "app-actions": "Toggle",
   timer: "Focus", dnd: "Focus", pop: "Window", scale: "Window", lock: "Session", reload: "Session", hypr: "Session"
 }
 
@@ -217,6 +217,19 @@ function fileFacts(text, path) {
     bytes: Number(st[1]), mtime: Number(st[2]), extra: extra
   }
 }
+// "Open with": the file's content type (`gio info`) on the first line, then `gio mime <type>`.
+// → { type, def, ids }: desktop ids without ".desktop", the default first, each once (the recommended list repeats the
+// registered one). Only the ids are read, not gio's words (translated in another locale).
+function parseOpenWith(text) {
+  const lines = String(text || "").split("\n")
+  const def = /:\s*(\S+)\.desktop$/.exec(lines[1] || "")
+  const ids = def ? [def[1]] : []
+  for (let i = 2; i < lines.length; i++) {
+    const m = /^\s+(\S+)\.desktop$/.exec(lines[i])
+    if (m && ids.indexOf(m[1]) < 0) ids.push(m[1])
+  }
+  return { type: (lines[0] || "").trim(), def: def ? def[1] : "", ids: ids }
+}
 // Acronym of a text: first letters of camelCase/word-split tokens.
 // "Visual Studio Code" / "code-oss" -> "vsc" / "co", so "ff" hits Firefox.
 function acronym(text) {
@@ -298,4 +311,53 @@ function parseHyprBinds(text) {
   }
   flush()
   return rows
+}
+
+// Keys list families fold into one row (idea: end-4's cheatsheet): a desc on several combos ("Super+TAB/U/PgDn";
+// Enter runs its first bind, as asahi_run_bind does), "Workspace 1"…"Workspace 10" on Super+1…0 ("Workspace 1–10")
+// and descs that differ only in left / down / up / right ("Focus ←↓↑→" on "Super+H/J/K/L"). Those two are `info` rows
+// (no one bind to run), like mouse binds; `keywords` keeps every member searchable ("workspace 7").
+const dirArrows = { left: "←", down: "↓", up: "↑", right: "→" }
+const dirOrder = Object.keys(dirArrows)   // H J K L
+const dirWord = /\b(left|down|up|right)\b/
+const keyShort = { Page_Down: "PgDn", Page_Up: "PgUp", ScrollDown: "Scroll↓", ScrollUp: "Scroll↑" }   // joined keycaps stay short
+function splitCombo(combo) {
+  const parts = combo.split(/\+(?=.)/), key = parts.pop()
+  return { mods: parts.join("+"), key: dirArrows[key] || keyShort[key] || key }
+}
+// Alternatives grouped by modifiers: "Super+Shift+U/PgDn · Super+Ctrl+ScrollDown".
+function joinCombos(combos) {
+  const groups = []
+  for (const c of combos) {
+    const s = splitCombo(c), g = groups.find(x => x.mods === s.mods)
+    if (g) g.keys.push(s.key)
+    else groups.push({ mods: s.mods, keys: [s.key] })
+  }
+  return groups.map(g => (g.mods ? g.mods + "+" : "") + g.keys.join("/")).join(" · ")
+}
+function foldBinds(rows) {
+  const fams = []
+  for (const r of rows) {
+    const s = splitCombo(r.combo), num = /^(.+) (\d+)$/.exec(r.desc), dir = dirWord.exec(r.desc)
+    const kind = num && /^\d$/.test(s.key) ? "num" : dir ? "dir" : "alias"
+    const stem = kind === "num" ? num[1] : kind === "dir" ? r.desc.replace(dirWord, "*") : r.desc
+    const key = kind === "alias" ? stem : kind + "|" + s.mods + "|" + stem
+    let f = fams.find(x => x.key === key)
+    if (!f) fams.push(f = { key: key, kind: kind, stem: stem, rows: [] })
+    f.rows.push({ combo: r.combo, desc: r.desc, n: num && num[2], dir: dir && dir[0] })
+  }
+  return fams.map(f => {
+    const m = f.rows
+    if (f.kind === "dir") m.sort((a, b) => dirOrder.indexOf(a.dir) - dirOrder.indexOf(b.dir))
+    const first = m[0], last = m[m.length - 1]
+    if (m.length === 1) return { combo: first.combo, desc: first.desc, info: /Click|Scroll/.test(first.combo) }
+    const row = { combo: joinCombos(m.map(x => x.combo)), desc: f.stem, keywords: m.map(x => x.desc + " " + x.combo).join(" "), info: true }
+    if (f.kind === "alias") row.info = /Click|Scroll/.test(first.combo)
+    if (f.kind === "dir") row.desc = f.stem.replace("*", m.map(x => dirArrows[x.dir]).join(""))
+    if (f.kind === "num") {
+      row.combo = first.combo + "…" + splitCombo(last.combo).key
+      row.desc = f.stem + " " + first.n + "–" + last.n
+    }
+    return row
+  })
 }
