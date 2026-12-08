@@ -91,7 +91,8 @@ Item {
   }
   Connections {
     target: root
-    function onBackupStartPathChanged() { if (root.backupStartPath && tmRoot.selected) tmRoot.browse(tmRoot.startPath()) }
+    // Only a shown pane takes it: a closed one kept alive is rebuilt by the open and the new one found it used up.
+    function onBackupStartPathChanged() { if (root.backupStartPath && tmRoot.selected && root.shouldShow) tmRoot.browse(tmRoot.startPath()) }
   }
   function useSnapshots(list) {
     snapshots = list

@@ -48,6 +48,7 @@ Scope {
   function toggle() {
     if (root.shown) { root.shown = false; return }
     root.lastPointer = Qt.point(NaN, NaN)
+    root.keysOwn = false
     const l = root.launcher
     if (l && l.shouldShow) l.closeLauncher()
     if (l) l.launcherWorkspaceId = Hyprland.focusedWorkspace?.id ?? 1
@@ -182,7 +183,9 @@ Scope {
         boundsBehavior: Flickable.StopAtBounds
         // Arrows move currentIndex and pin the row to the bottom edge, so the focused
         // app sits clipped. Center keeps that app in the middle of the card.
-        onCurrentIndexChanged: if (currentIndex >= 0) {
+        // Arrows only: hover keeps Qt's own scroll, and at open the card has no size yet
+        // (height -240: centring index 0 there left the grid at y 182, the first row hidden).
+        onCurrentIndexChanged: if (currentIndex >= 0 && root.keysOwn) {
           const i = currentIndex
           Qt.callLater(() => positionViewAtIndex(i, GridView.Center))
         }

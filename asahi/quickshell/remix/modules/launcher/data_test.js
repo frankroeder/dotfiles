@@ -69,6 +69,8 @@ assert(out.fileFacts("5 1\nJPEG image data, density 72x72, precision 8, 4032x302
 assert(out.fileFacts("5 1\nPDF document, version 1.7\nPages:          12\n", "/a/b.pdf").extra.join() === "12 pages", "PDF pages");
 assert(ff("5 1\nPython script, ASCII text executable\n1\n", "/a/b.py") === '{"kind":"Python script","bytes":5,"mtime":1,"extra":["1 line"]}',
   "text: kind from file, lines");
+assert(out.fileFacts("5 1\nMPEG sequence\n1920\n1080\n12.3\n", "/a/b.mpg").extra.length === 0,
+  "an unlisted video extension: its width is no line count");
 assert(out.fileFacts("5 1\nZip archive data, at least v2.0 to extract\n", "/a/b.zip").kind === "Zip archive data", "other: first clause of file -b");
 assert(out.fileFacts("", "/a/b.zip") === null, "no stat answer: no facts");
 const at = (y, m, d, h, mi) => new Date(y, m, d, h || 0, mi || 0) / 1000, now = at(2026, 11, 3, 15, 30);

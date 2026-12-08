@@ -543,8 +543,8 @@ Item {
     stderr: StdioCollector {}
     onExited: function(code) {
       quickNetworkRoot.wifiScanning = false
-      // A failed / timed-out scan keeps the last list and SSID.
-      if (code !== 0) return
+      // A failed / timed-out scan keeps the last list and SSID; a first one ends "Scanning…" (it stayed for good when all failed).
+      if (code !== 0) { quickNetworkRoot.wifiScanned = true; return }
       const rows = (wifiListOut.text || "").trim().split("\n").filter(l => l).map(l => QuickModels.nmcliFields(l))
       // The SSID is the in-use row's, so a dropped link clears it (the status tooltip never did).
       const inUse = rows.find(p => p[0] === "*")

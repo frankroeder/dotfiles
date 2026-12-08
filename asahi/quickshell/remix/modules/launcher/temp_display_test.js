@@ -102,6 +102,12 @@ assert(!/avg\s*"\s*\+\s*modelData\.avg/.test(qml), "temp pane template has no av
 assert(!/"avg " \+/.test(qml), "temp pane template does not render avg headline");
 const batQml = fs.readFileSync(path.join(__dirname, "panes/BatteryPane.qml"), "utf8");
 assert(batQml.indexOf("SMC Power") !== -1, "BatteryPane hosts SMC power rails");
+assert(batQml.indexOf("watts_overview.js") !== -1 && batQml.indexOf("drawCaption") !== -1,
+  "the 24 h draw line carries the day's average");
+assert(batQml.indexOf("sleepCaption") !== -1 && batQml.indexOf("sleepBars") !== -1,
+  "measured sleep is a caption and a mark on that plot");
+assert(batQml.indexOf("wattTarget") === -1 && batQml.indexOf("text: \"Draw\"") === -1,
+  "no catalog idle band and no second watt chart");
 assert(batQml.indexOf("asahi-temperature") !== -1, "BatteryPane reads asahi-temperature --json");
 
 if (failed > 0) {

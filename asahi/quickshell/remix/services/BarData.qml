@@ -260,12 +260,14 @@ Singleton {
   property string vpnUuid: ""   // the NetworkManager profile; "" for an external tunnel
   property int vpnSince: 0
   // "VPN dropped" toast (BarModel.vpnDropped): the VPN went by itself while its link stayed up. Expected, so silent:
-  // the Network pane switched it off (it stamps vpnOffAt), or the machine just woke (wokeAt: a suspend takes all down).
+  // the Network pane switched it off (it stamps vpnOffAt), or the machine just woke (wokeAt: a suspend takes all down),
+  // or its profile is gone (the Proton app's disconnect deletes it: nothing to reconnect, the toast's Reconnect failed).
   property real vpnOffAt: 0
   property real wokeAt: 0
   function vpnDropToast(name, uuid) {
     // notify-send waits, detached, for the click or the card closing; a failed reconnect says why.
     Quickshell.execDetached(["sh", "-c",
+      "nmcli connection show uuid \"$2\" >/dev/null 2>&1 || exit 0; " +
       "a=$(notify-send -a Network -A reconnect=Reconnect 'VPN dropped' \"$1 went down, the network is still up\"); " +
       "[ \"$a\" = reconnect ] || exit 0; " +
       "e=$(nmcli -w 30 connection up uuid \"$2\" 2>&1) || notify-send -a Network 'VPN reconnect failed' \"$e\"",

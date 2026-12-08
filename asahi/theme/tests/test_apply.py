@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ from theme.apply import (
     lock_accents,
     preview_ghostty,
     push_tmux_palette,
+    quit_idle_thunar,
     tmux_osc_sequences,
     write_btop_theme,
     write_claude_theme,
@@ -254,6 +256,31 @@ class TestApplyWriters(unittest.TestCase):
         self.assertIn("preview_ghostty", text)
         self.assertNotIn("write_ghostty_theme(palette, state_dir()", text)
         self.assertNotIn("reload_ghostty()", text)
+
+
+class TestQuitIdleThunar(unittest.TestCase):
+    """Fakes only: a real `thunar -q` would close the live Thunar."""
+
+    def quits(self, hyprctl_out: str, pgrep_rc: int = 0) -> bool:
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, pgrep_rc if cmd[0] == "pgrep" else 0, hyprctl_out if cmd[0] == "hyprctl" else "")
+
+        with mock.patch("theme.apply.shutil.which", return_value="/usr/bin/hyprctl"), mock.patch("theme.apply.subprocess.run", run):
+            quit_idle_thunar()
+        return ["thunar", "-q"] in calls
+
+    def test_windowless_daemon_quits(self):
+        self.assertTrue(self.quits(json.dumps([{"class": "com.mitchellh.ghostty"}])))
+
+    def test_any_thunar_window_keeps_it(self):
+        self.assertFalse(self.quits(json.dumps([{"class": "Thunar", "title": "File Operation Progress"}])))
+
+    def test_not_running_or_no_hyprland(self):
+        self.assertFalse(self.quits("[]", pgrep_rc=1))
+        self.assertFalse(self.quits("HYPRLAND_INSTANCE_SIGNATURE not set"))
 
 
 class TestAutothemeCli(unittest.TestCase):

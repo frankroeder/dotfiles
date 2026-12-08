@@ -105,12 +105,18 @@ case "$cmd" in
     done
     ;;
   compress)
-    # Names relative to the first one's folder (Thunar's folder background starts inside the folder itself).
-    cd "${1%/*}" || exit 1
+    # Names relative to the folder they all share: the first one's (Thunar's folder background starts inside the folder
+    # itself), higher up for a search / Recent selection from several folders (a name was looked for in the first's).
+    dir="${1%/*}"
+    for f; do
+      [[ $f == /* ]] || { echo "asahi-archive: compress takes absolute paths" >&2; exit 2; }
+      while [[ $f != "$dir"/* ]]; do dir="${dir%/*}"; done
+    done
+    cd "${dir:-/}" || exit 1
     out="$(free "$1" .zip)"
-    total="$(du -sbc -- "${@##*/}" 2>/dev/null | tail -n 1 | cut -f 1)"
+    total="$(du -sbc -- "${@#"$dir"/}" 2>/dev/null | tail -n 1 | cut -f 1)"
     # -y: a symlink stays a link.
-    if run "Compressing ${1##*/}" "$total" zip -qry "$out" -- "${@##*/}"; then
+    if run "Compressing ${1##*/}" "$total" zip -qry "$out" -- "${@#"$dir"/}"; then
       note "Compressed ${1##*/}" "→ ${out##*/}"
     elif (( ! canceled )); then   # zip removes its unfinished file itself
       failed "Could not compress ${1##*/}"

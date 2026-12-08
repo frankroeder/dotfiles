@@ -210,7 +210,8 @@ function fileFacts(text, path) {
     const secs = nums.length === 2 ? 0 : Math.round(nums[nums.length - 1] || 0)   // two numbers = a size, no duration
     if (secs) extra.push((secs >= 3600 ? Math.floor(secs / 3600) + ":" + ("0" + Math.floor(secs / 60) % 60).slice(-2) : Math.floor(secs / 60))
       + ":" + ("0" + secs % 60).slice(-2))
-  } else if (/^\d+$/.test(rest[0] || "")) extra.push(rest[0] + (rest[0] === "1" ? " line" : " lines"))
+  // `wc -l` is one number; ffprobe of a video in an extension not listed above prints width, height, length.
+  } else if (rest.length === 1 && /^\d+$/.test(rest[0])) extra.push(rest[0] + (rest[0] === "1" ? " line" : " lines"))
   return {
     kind: ext === "pdf" ? "PDF" : image || media ? ext.toUpperCase() + " " + (media || "image") : desc.split(",")[0].substring(0, 34),
     bytes: Number(st[1]), mtime: Number(st[2]), extra: extra

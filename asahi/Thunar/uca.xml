@@ -88,8 +88,8 @@
 	<name>Convert to PDF</name>
 	<submenu></submenu>
 	<unique-id>1796300000000005-1</unique-id>
-	<command>for f in %F; do magick "$f" "${f%%.*}.pdf"; done</command>
-	<description>Each image as a PDF beside it (ImageMagick)</description>
+	<command>for f in %F; do o="${f%%.*}.pdf"; i=2; while [ -e "$o" ]; do o="${f%%.*} $i.pdf"; i=$((i + 1)); done; magick "$f" "$o"; done</command>
+	<description>Each image as a PDF beside it (ImageMagick; a taken name gets " 2", " 3", …)</description>
 	<range>*</range>
 	<patterns>*</patterns>
 	<image-files/>

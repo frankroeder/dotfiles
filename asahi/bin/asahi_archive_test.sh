@@ -91,6 +91,13 @@ if [ "$(bsdtar -tf one.txt.zip | sort | tr '\n' ' ')" = "kept/ kept/a.txt kept/s
 else
   fail_at "compress selection: $(bsdtar -tf one.txt.zip 2>&1)"
 fi
+# Thunar's search results / Recent: items from several folders, named from the folder they share.
+ar compress "$tmp/w/one.txt" "$tmp/w/kept/sub/b.txt"
+if [ "$(bsdtar -tf "one.txt 2.zip" | sort | tr '\n' ' ')" = "kept/sub/b.txt one.txt " ]; then
+  pass "items from two folders → paths from the folder they share"
+else
+  fail_at "compress two folders: $(bsdtar -tf "one.txt 2.zip" 2>&1)"
+fi
 # Thunar's folder background: the path is the folder itself and the command starts inside it.
 (cd "$tmp/w/kept" && ar compress "$tmp/w/kept")
 if [ "$(bsdtar -tf kept.zip | sort | tr '\n' ' ')" = "kept/ kept/a.txt kept/sub/ kept/sub/b.txt " ]; then

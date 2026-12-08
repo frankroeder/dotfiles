@@ -13,7 +13,7 @@ if [ -d "$HOME/.local/share/Trash/files" ] && [ ! -L "$HOME/.local/share/Trash" 
   echo "Emptying trash ($(du -sh "$HOME/.local/share/Trash" 2>/dev/null | cut -f1))"
   # User-owned: no sudo (it only asked for a fingerprint). Whole dirs: `files/*` left dotfiles behind.
   rm -rf "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info" "$HOME/.local/share/Trash/expunged"
-  mkdir -p "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
+  mkdir -p -m 700 "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
 fi
 
 # Clean package manager caches
@@ -43,7 +43,8 @@ fi
 if command -v flatpak >/dev/null 2>&1; then
   flatpak uninstall --unused -y || true
   # Both installations: user = flathub apps, system = Aurora GL runtimes (a bare repair did system only).
-  flatpak repair --system || true
+  # System needs root: as the user it only dry-runs ("Privileges are required to make changes; assuming --dry-run").
+  sudo flatpak repair --system || true
   flatpak repair --user || true
 fi
 

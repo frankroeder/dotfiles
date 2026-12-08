@@ -151,6 +151,12 @@ assert(dt("1 jan 2027").indexOf("week 53") > 0 && dt("4 jan 2027").indexOf("week
 assert(dt("2026-12-24") === null && dt("2027-01-15 - 2026-12-03") === null && dt("3.5") === null, "digits only stays arithmetic");
 assert(dt("31 feb") === null && dt("15.13.") === null && dt("10 min") === null && dt("sin(3) - 2") === null && dt("today + 3 parsecs") === null,
   "impossible dates / units / plain maths refused");
+assert(dt("until 29 feb") === "453 days | 64 weeks 5 days | 453" && dt("29.2.").indexOf("2028-02-29") > 0 && dt("29.2.2027") === null,
+  "no year: 29 feb waits for the next leap year");
+assert(dt("today - tomorrow") === "-1 day |  | -1", "minus one is one day");
+assert(dt("3 decades") === null && dt("5 marks") === null
+  && dt("12 sept") === dt("sep 12") && dt("1 oktober") === dt("1 oct") && dt("3 mrz") === dt("3 mar"),
+  "a month word starts a full month name (or is mrz)");
 const dr = H.rows("until 24 dec", "", [], {}, -1, NOW)[0];
 assert(dr && dr.special === "calc" && dr.name === "= 21 days" && dr.result === "21", "rows: a date row copies like a result");
 assert(H.rows("2026-12-24", "", [], {}, -1, NOW)[0].name === "= 1990", "rows: ISO alone is still a subtraction");

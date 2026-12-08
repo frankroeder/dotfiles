@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import "../../menu" as Menu
 import "../../../"
+import "../watts_overview.js" as Watts
 
 // Battery pane: charge, health, power draw.
 // `root` is the LauncherWindow (fontPx, uiFont/uiSans, launcherGeom, quickMode, quickPaneKey, binDir, ...).
@@ -50,9 +51,16 @@ Item {
     const out = []
     let last = -1
     for (let i = 0; i < n; i++) { if (cnt[i]) last = sum[i] / cnt[i]; out.push(last) }
-    return out
+    return Watts.maskSleep(out, quickBatteryRoot.sleepSpans, from, 900)   // held across a sleep: not awake draw
   }
-  readonly property real ratePeak: Math.max(0, ...quickBatteryRoot.rateBins)
+  readonly property real ratePeak: {
+    let m = 0
+    const bins = quickBatteryRoot.rateBins
+    for (let i = 0; i < bins.length; i++) if (bins[i] > m) m = bins[i]
+    const sleeps = quickBatteryRoot.sleeps || []
+    for (let i = 0; i < sleeps.length; i++) if (sleeps[i].w > m) m = sleeps[i].w
+    return m
+  }
   // Placeholder rows until the first read so the facts card below does not jump.
   property bool smcLoaded: false
 
@@ -235,28 +243,33 @@ Item {
           while (i > 0 && ch[i][2] === 0) i--
           while (i > 0 && ch[i][2] === 2 && ch[i - 1][2] === 2) i--
           quickBatteryRoot.unplug = i >= 0 && ch[i][2] === 2 ? { t: ch[i][0], v: ch[i][1] } : null
-          quickBatteryRoot.rateHistory = rows(1).map(r => ({ t: r[0], w: r[2] === 2 ? r[1] : 0 }))   // state 2 = discharging
+          // State 2 = discharging; a 0 W discharging row is the same daemon marker (it pulled 15-min means down).
+          quickBatteryRoot.rateHistory = rows(1).filter(r => !(r[2] === 2 && r[1] === 0)).map(r => ({ t: r[0], w: r[2] === 2 ? r[1] : 0 }))
         } catch (e) { quickBatteryRoot.history = []; quickBatteryRoot.rateHistory = [] }
       }
     }
   }
 
-  // The last real sleep (≥ 30 min) from asahi-idle's log, as a chip: "Slept 11h31m · 1.52 W" (idea: omarchy's power
-  // panel last-sleep line). Read on open with the history, never polled; older than a day = no chip.
-  property string lastSleep: ""
+  // Every logged sleep of the last day (idle.log) masks the draw line; the measured battery ones (≥ 30 min)
+  // are the blue marks. The chip names the latest mark.
+  property var sleepSpans: []
+  readonly property var sleeps: Watts.sleepMarks(sleepSpans)
+  readonly property string lastSleep: {
+    const s = (quickBatteryRoot.sleeps || [])
+    if (!s.length) return ""
+    const last = s[s.length - 1]
+    const mins = Math.round((last.t1 - last.t0) / 60)
+    const h = Math.floor(mins / 60)
+    const m = mins % 60
+    return "Slept " + h + "h" + (m < 10 ? "0" : "") + m + "m · " + last.w.toFixed(2) + " W"
+  }
   Process {
     id: sleepProc
-    command: ["awk", "/ slept [0-9]+h[0-9]+m/ { if (match($0, /slept ([0-9]+)h([0-9]+)m/, a) && a[1] * 60 + a[2] >= 30) l = $0 } END { print l }",
-      (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi/idle.log"]
+    command: ["sh", "-c", "awk -v c=\"$(date -d '26 hours ago' '+%Y-%m-%d %H:%M:%S')\" " +
+      "'$0 ~ / slept [0-9]+h[0-9]+m/ && substr($0, 1, 19) >= c' \"$1\"",
+      "sh", (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi/idle.log"]
     stdout: StdioCollector {
-      onStreamFinished: {
-        const line = String(text || "").trim()
-        const m = line.match(/^(\S+ \S+) slept (\d+h\d+m)/)
-        const at = m ? Date.parse(m[1].replace(" ", "T")) : NaN
-        if (!m || !(Date.now() - at < 86400000)) { quickBatteryRoot.lastSleep = ""; return }
-        const w = line.match(/\(([\d.]+) W\)/)
-        quickBatteryRoot.lastSleep = "Slept " + m[2] + " · " + (w ? w[1] + " W" : "on AC")
-      }
+      onStreamFinished: quickBatteryRoot.sleepSpans = Watts.sleepSpans(text, Date.now())
     }
   }
 
@@ -275,9 +288,19 @@ Item {
   function releaseHold(h) {
     if (h.kind === "window") { root.focusWindowAfterClose(h.address); return }
     if (h.kind === "portal") Quickshell.execDetached([root.binDir + "/asahi-idle", "release", h.sender])
-    else if (h.kind === "stay-awake") Quickshell.execDetached([root.binDir + "/asahi-stay-awake", "toggle"])
+    // "turn off", never toggle: a timed hold that ran out while the chip showed came back open-ended.
+    else if (h.kind === "stay-awake") Quickshell.execDetached([root.binDir + "/asahi-stay-awake", "off"])
     holdsAgain.restart()
   }
+
+  // Awake draw is the orange line. Sleep watts are the blue marks. No catalog idle band.
+  readonly property var dayDraw: Watts.dayDraw(rateBins)
+  readonly property string drawCaption: {   // the draw's own peak: ratePeak also holds the sleep marks
+    const d = quickBatteryRoot.dayDraw
+    if (!d) return ""
+    return "draw ≤ " + d.max.toFixed(d.max < 10 ? 1 : 0) + " · avg " + d.avg.toFixed(1) + " W"
+  }
+  readonly property string sleepCaption: Watts.sleepLabel(sleeps)
 
   readonly property bool paneLive: root.shouldShow && root.quickMode && root.quickPaneKey === "battery"
   onPaneLiveChanged: if (paneLive) {
@@ -429,22 +452,41 @@ Item {
           visible: quickBatteryRoot.history.length > 1
           Layout.preferredWidth: Math.round(150 * root.uiFontScale)
           Layout.fillHeight: true
-          Text {
-            id: histCap
-            text: "Last 24 h"
-            color: Style.m3onSurfaceVariant
-            font.family: root.uiSans; font.pixelSize: root.fontPx(10); font.weight: Font.Medium
-          }
-          Text {   // the draw line's scale: its top is the day's peak
-            visible: quickBatteryRoot.ratePeak > 0
-            anchors { right: parent.right; baseline: histCap.baseline }
-            text: "draw ≤ " + quickBatteryRoot.ratePeak.toFixed(quickBatteryRoot.ratePeak < 10 ? 1 : 0) + " W"
-            color: Style.orange
-            font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(9)
+          RowLayout {
+            id: histHead
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            spacing: 8
+            Text {
+              text: "Last 24 h"
+              color: Style.m3onSurfaceVariant
+              font.family: root.uiSans; font.pixelSize: root.fontPx(10); font.weight: Font.Medium
+              Layout.alignment: Qt.AlignTop
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              spacing: 0
+              Text {
+                visible: quickBatteryRoot.drawCaption !== ""
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignRight
+                text: quickBatteryRoot.drawCaption
+                color: Style.orange
+                font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(9)
+              }
+              Text {
+                visible: quickBatteryRoot.sleepCaption !== ""
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                text: quickBatteryRoot.sleepCaption
+                color: Style.blue
+                font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(9)
+              }
+            }
           }
           Item {
             id: plot
-            anchors { left: parent.left; right: parent.right; top: histCap.bottom; topMargin: 6; bottom: axis.top; bottomMargin: 4 }
+            anchors { left: parent.left; right: parent.right; top: histHead.bottom; topMargin: 6; bottom: axis.top; bottomMargin: 4 }
             // Points in plot px: x = age over 24 h (left = 24 h ago), y = charge %.
             readonly property var pts: {
               const now = Date.now() / 1000
@@ -460,7 +502,36 @@ Item {
               }
               return out
             }
+            // Measured sleep, same watt scale as the orange draw. Each bar is one sleep.
+            readonly property var sleepBars: {
+              const now = Date.now() / 1000
+              const from = now - 86400
+              const top = Math.max(1, quickBatteryRoot.ratePeak)
+              const bars = []
+              for (const s of quickBatteryRoot.sleeps || []) {
+                const a = Math.max(s.t0, from)
+                const b = Math.min(s.t1, now)
+                if (b <= a || !(s.w > 0)) continue
+                bars.push({
+                  x: Math.round(plot.width * (a - from) / 86400),
+                  w: Math.max(2, Math.round(plot.width * (b - a) / 86400)),
+                  y: Math.round(plot.height * (1 - Math.min(s.w, top) / top))
+                })
+              }
+              return bars
+            }
             Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Style.menuHairline }
+            Repeater {
+              model: plot.sleepBars
+              delegate: Rectangle {
+                required property var modelData
+                x: modelData.x
+                y: modelData.y
+                width: modelData.w
+                height: 2
+                color: Style.blue
+              }
+            }
             Rectangle {   // hold limit
               visible: quickBatteryRoot.limitEnd > 0 && quickBatteryRoot.limitEnd < 100
               anchors { left: parent.left; right: parent.right }
@@ -489,8 +560,8 @@ Item {
                 PathPolyline { path: plot.pts }
               }
               ShapePath {   // battery draw (W), own scale
-                strokeWidth: quickBatteryRoot.ratePeak > 0 ? 1.25 : 0
-                strokeColor: quickBatteryRoot.ratePeak > 0 ? Qt.alpha(Style.orange, 0.8) : "transparent"
+                strokeWidth: quickBatteryRoot.dayDraw ? 1.25 : 0
+                strokeColor: quickBatteryRoot.dayDraw ? Qt.alpha(Style.orange, 0.8) : "transparent"
                 fillColor: "transparent"
                 joinStyle: ShapePath.RoundJoin
                 PathPolyline { path: plot.ratePts.length < 2 ? [] : plot.ratePts }
@@ -522,10 +593,11 @@ Item {
           icon: quickBatteryRoot.factGlyph(modelData.k)
           numeric: true   // Power / Temp tick every 3 s
           // Apple's yardstick (80 % of design capacity at 1000 cycles; service below 80 %): orange within reach of it.
-          readonly property int ref: modelData.k === "Health" ? parseInt(modelData.v) : modelData.k === "Cycles" ? parseInt(modelData.v) : NaN
+          // real, not int: a missing sysfs value ("n/a") stays NaN and reads as is (an int made it "Health 0%" in orange).
+          readonly property real ref: modelData.k === "Health" ? parseInt(modelData.v) : modelData.k === "Cycles" ? parseInt(modelData.v) : NaN
           readonly property bool nearRef: modelData.k === "Health" ? ref < 85 : modelData.k === "Cycles" ? ref >= 900 : false
-          label: modelData.k === "Health" ? "Health " + ref + "%"
-            : modelData.k === "Cycles" ? "Cycles " + ref + "/1000" : modelData.k + " " + modelData.v
+          label: isNaN(ref) ? modelData.k + " " + modelData.v.split(" (")[0]
+            : modelData.k === "Health" ? "Health " + ref + "%" : "Cycles " + ref + "/1000"
           fg: nearRef ? Style.orange : Style.m3onSurface
           bg: nearRef ? Qt.alpha(Style.orange, 0.16) : index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }

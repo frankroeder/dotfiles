@@ -756,7 +756,9 @@ relabel filter.
   `reload-config`, Quickshell `FileView`, Hyprland borders, btop SIGUSR2, Firefox, Claude Code
   (`~/.claude/themes/asahi.json`, omarchy's 38-role template, hot-reloaded; picked once per machine with `/theme` →
   custom:asahi: settings.json is never written, his is shared with macOS via Nextcloud). **GTK3 never repaints live** — do
-  not add watchers. Tests: `asahi/theme/tests/` (`test_palette.py`, `test_apply.py`), `asahi/theme/smoke_test.sh`
+  not add watchers. It reads gtk.css once per process: a run quits a window-less `Thunar --daemon` (D-Bus activated,
+  it outlived theme runs for days; any Thunar window keeps it: `thunar -q` kills windows and jobs). Tests:
+  `asahi/theme/tests/` (`test_palette.py`, `test_apply.py`), `asahi/theme/smoke_test.sh`
   (no arg = saved state, rewrites live state unchanged; not in `make test-asahi`).
 - **Flatpak GL**: `aurora-flatpak-gl` (dnf.sh, Aurora only) = system `GL.aurora`; it serves `--user` Flatpaks too
   (Flathub's GL.default has no `aurora_dri.so`). mpv `hwdec=vaapi-copy` (AVD VA-API; ffmpeg-free decodes VP9 only;
@@ -862,8 +864,9 @@ relabel filter.
   if muted** (`unmute_if_muted`; unconditional `set-mute 0` clicked the speakers); never unmutes the mic. Media keys
   (round 6, omarchy #19556): `playerctl next|previous|play-pause`, then `ipc call nowplaying key <action>`: the
   now-playing card (his ask: one card, one switch with the track-change card; any player here; kicker "Now playing" /
-  "Playing" / "Paused") waits ≤ 3 s for the player's new title (Chromium blanks MPRIS 200–400 ms between tracks); a
-  change that landed < 1 s before the IPC counts. Inside `onTrackKeyChanged` read
+  "Playing" / "Paused"; toast corner, under a live deck on its screen, never the bottom OSD and never the history)
+  waits ≤ 3 s for the player's new title (Chromium blanks MPRIS 200–400 ms between tracks); a change that landed
+  < 1 s before the IPC counts. Inside `onTrackKeyChanged` read
   `Players.active.trackTitle` and show on `Qt.callLater`: the sibling `Players.title` binding has not caught up there. Launcher
   Logout / Restart / Shutdown: `confirm: true` (Data.js), second Enter within 3 s runs; they (and Restart into macOS)
   go through `asahi-session logout|reboot|reboot-macos|poweroff` (reboot-macos arms the one-shot macOS boot,
@@ -1254,7 +1257,11 @@ relabel filter.
   `GetHistory` (busctl JSON, one call per open; value-0 rows are UPower's daemon-start markers: dropped; on battery the
   hero's limit line becomes "On battery 2h 23m · used 37%" from the newest discharging run, state-0 rows skipped — the
   limit stays on the stepper / pills; 2026-12-01, idea: omarchy f3efe08) + the battery draw ("rate", state 2 only; 15-min means held as steps:
-  UPower logs a rate only on change, raw points drew ramps) on its own scale, "draw ≤ N W". Running apps: `LauncherWindow.windowCount` / `isActive` over
+  UPower logs a rate only on change, raw points drew ramps) on its own scale, "draw ≤ N · avg X W". UPower logs
+  nothing in s2idle: the pre-sleep rate was held across every sleep and the avg read ~4.6 W for ~7.8 W awake, so
+  bins inside any logged sleep read 0 (`watts_overview.js` `maskSleep`); 0 W discharging rows are daemon markers.
+  Sleep (on battery, ≥ 30 min, last day, `idle.log` used-Wh watts; "on AC" rows are the charger, one read 0.15 W)
+  is a blue mark on that same scale, "slept A–B W", plus the latest as the Slept chip. Running apps: `LauncherWindow.windowCount` / `isActive` over
   `ToplevelManager.toplevels` app ids → `Menu.MenuRunDots` (a dot per window, max 3; the focused app's first a 16×4
   accent pill + halo, OutBack; idea: shell-ninja/hyprconf dock) in the app grid and launcher app rows.
 - **shell-ninja/hyprconf pass** (2026-11-20, his ask): the polkit card grew out of the notch (IslandCard) over a

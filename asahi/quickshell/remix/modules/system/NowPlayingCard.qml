@@ -9,8 +9,9 @@ import "../../"
 import "../menu" as Menu
 import "../../services" as Services
 
-// Short now-playing card (idea: mel-edo Island showMediaPopup): cover, title and artist for 4 s, where the OSD sits, on
-// the focused screen. Two triggers, one card, one switch:
+// Short now-playing card (idea: mel-edo Island showMediaPopup): cover, title and artist for 4 s, in the toast
+// corner on the focused screen. Not a notification: nothing is written to the history. A toast already up
+// pushes it down. The volume and brightness OSD stay at the bottom. Two triggers, one card, one switch:
 // - a track change: Apple Music only (his call: browsers / video players do not announce tracks), once per track, only
 //   while playing, not in the first 5 s after start, not over a fullscreen window;
 // - a media key (asahi-media-control → `ipc call nowplaying key <action>`, idea: omarchy quattro #19556): any player.
@@ -22,6 +23,7 @@ Scope {
   id: root
 
   property bool suppressed: false   // shell: the launcher is open
+  property var notices: null        // NotificationCenter: corner, toast stack, history sheet. Read only.
   property bool enabled: true
   property bool shown: false
   property var cardScreen: null
@@ -103,21 +105,43 @@ Scope {
   }
   Timer { id: hide; interval: 4000; onTriggered: root.shown = false }
   onSuppressedChanged: if (root.suppressed) root.shown = false
+  // Same corner as the toasts. A right-hand bar popup sends that column to the left.
+  readonly property string hangSide: {
+    const n = root.notices
+    const name = root.cardScreen ? root.cardScreen.name : ""
+    return (n && name && n.popupSides && n.popupSides[name]) || ""
+  }
+  // Under a live deck. The history sheet owns this corner, so the card waits it out.
+  readonly property int toastDrop: {
+    const n = root.notices
+    if (!n || n.historyVisible || n.toastScreen !== root.cardScreen || !(n.shownToasts && n.shownToasts.length)) return 6
+    return 6 + (n.deckLayout ? n.deckLayout.height : 0) + 8
+  }
   // Entry / exit follow `shown` (like the bar popups): restarted from the window's own onVisibleChanged, the pop-in
   // re-entered its visible binding and the card stayed up for good.
   onShownChanged: if (root.shown) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
 
   PanelWindow {
-    visible: root.shown || card.opacity > 0
+    visible: (root.shown || card.opacity > 0) && !(root.notices && root.notices.historyVisible) && !Services.BarData.saverUp
     screen: root.cardScreen
     color: "transparent"
     focusable: false
-    exclusionMode: ExclusionMode.Ignore
+    // Same slot as the toast column: below the bar, not over the bottom OSD.
+    exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-nowplaying"
-    anchors { bottom: true }
-    margins { bottom: 90 }
-    implicitWidth: 360
+    anchors {
+      top: true
+      right: root.hangSide !== "right"
+      left: root.hangSide === "right"
+    }
+    margins {
+      top: root.toastDrop
+      left: Style.barEdgeMargin
+      right: Style.barEdgeMargin
+    }
+    implicitWidth: 380
     implicitHeight: 84
     Menu.MenuPopIn { id: popIn; target: card }
     Menu.MenuPopOut { id: popOut; target: card }
@@ -125,7 +149,7 @@ Scope {
     Menu.MenuPopupCard {
       id: card
       anchors.fill: parent
-      transformOrigin: Item.Bottom
+      transformOrigin: root.hangSide === "right" ? Item.TopLeft : Item.TopRight
       MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.shown = false }
 
       RowLayout {

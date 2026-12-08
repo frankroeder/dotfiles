@@ -598,9 +598,20 @@ def push_tmux_palette(p: Palette) -> None:
             pass
 
 
+def quit_idle_thunar() -> None:
+    # GTK3 reads gtk.css (the palette) once per process, and D-Bus activation starts `Thunar --daemon`, which outlives
+    # its windows. Quit it only with no Thunar window (progress dialog included: `thunar -q` kills windows and jobs).
+    if not shutil.which("hyprctl") or subprocess.run(["pgrep", "-ix", "thunar"], check=False, capture_output=True).returncode:
+        return
+    out = subprocess.run(["hyprctl", "clients", "-j"], check=False, capture_output=True, text=True).stdout
+    if out.lstrip().startswith("[") and not any("thunar" in c.get("class", "").lower() for c in json.loads(out)):
+        subprocess.run(["thunar", "-q"], check=False, capture_output=True)
+
+
 def apply_live(p: Palette) -> None:
     apply_gtk_settings(p)
     apply_hyprland_live(p)
     reload_ghostty()
     reload_btop()
     push_tmux_palette(p)
+    quit_idle_thunar()

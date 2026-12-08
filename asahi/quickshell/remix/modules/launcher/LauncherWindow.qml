@@ -3147,6 +3147,7 @@ Scope {
   property string filePreviewMeta: ""
   property var fileFacts: null   // Data.fileFacts of the selected file
   property string pdfPreviewPath: ""
+  property string pdfPreviewFor: ""   // the file the shown PDF page / video frame belongs to
   property int pdfPreviewVersion: 0
 
   function currentFilePath() {
@@ -3190,6 +3191,8 @@ Scope {
       return
     }
     if (root.isPdfFile(p) || root.isVideoFile(p)) {
+      // A re-run after a stale facts / head process: this file's frame is shown already (it blanked and rendered again).
+      if (root.pdfPreviewPath && root.pdfPreviewFor === p) return
       root.filePreviewText = ""
       root.filePreviewMeta = "Preview…"
       root.pdfPreviewVersion = 0
@@ -3242,6 +3245,7 @@ Scope {
         // file now exists; set path to trigger Image load (no pre-load cannot-open)
         const base = (pdfProc.command && pdfProc.command.length > 1) ? pdfProc.command[pdfProc.command.length-1] : ""
         if (base) root.pdfPreviewPath = "file://" + base + ".png"
+        root.pdfPreviewFor = pdfProc.forPath
         root.filePreviewMeta = ""
         root.pdfPreviewVersion = (root.pdfPreviewVersion || 0) + 1
       }

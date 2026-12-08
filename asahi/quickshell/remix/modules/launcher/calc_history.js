@@ -235,7 +235,9 @@ function convert(expr, ans) {
 // date − date / until → days, a date alone → how far it is. Dates: today / tomorrow / yesterday, 2027-01-15, 15.1.[2027],
 // 15 jan [2027], jan 15 (German month names too); no year = the next such day. UTC midnights: no DST hour in a difference.
 var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-var MONTHS_DE = { "mär": 2, mrz: 2, mai: 4, okt: 9, dez: 11 }
+// A month word starts a full name, English then German ("sept", "dez", "märz"; "decades" is no December), or is "mrz".
+var MONTH_WORDS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"]
 var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 var SPANS = { d: 1, day: 1, days: 1, w: 7, wk: 7, week: 7, weeks: 7, mo: "m", month: "m", months: "m", y: "y", yr: "y", year: "y", years: "y" }
 var DAY_MS = 86400000
@@ -248,12 +250,13 @@ function parseDate(s, today) {
   if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) { y = +m[1]; mo = m[2] - 1; d = +m[3] }
   else if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})?$/))) { d = +m[1]; mo = m[2] - 1; if (m[3]) y = +m[3] }
   else if ((m = s.match(/^(\d{1,2})\.?\s*([a-zä]{3,9})(?:\s+(\d{4}))?$/)) || (m = s.match(/^([a-zä]{3,9})\s+(\d{1,2})(?:,?\s+(\d{4}))?$/))) {
-    const dayFirst = /^\d/.test(m[1]), name = (dayFirst ? m[2] : m[1]).slice(0, 3)
+    const dayFirst = /^\d/.test(m[1]), word = dayFirst ? m[2] : m[1]
     d = +(dayFirst ? m[1] : m[2]); if (m[3]) y = +m[3]
-    mo = MONTHS.indexOf(name) >= 0 ? MONTHS.indexOf(name) : Object.prototype.hasOwnProperty.call(MONTHS_DE, name) ? MONTHS_DE[name] : -1
+    mo = word === "mrz" ? 2 : MONTH_WORDS.findIndex(n => n.startsWith(word)) % 12   // -1: none
   } else return null
   let out = utcDay(y === null ? today.getUTCFullYear() : y, mo, d)
-  if (y === null && out < today) out = utcDay(today.getUTCFullYear() + 1, mo, d)
+  // No year: the next such day; 29 feb waits for a leap year (up to 8 years: 2096 → 2104).
+  for (let k = 1; y === null && k <= 8 && (out < today || out.getUTCMonth() !== mo); k++) out = utcDay(today.getUTCFullYear() + k, mo, d)
   return mo >= 0 && out.getUTCMonth() === mo && out.getUTCDate() === d ? out : null   // month 13, 31 feb
 }
 function addSpan(date, n, unit) {
@@ -269,7 +272,7 @@ function isoWeek(date) {
   const jan4 = utcDay(thu.getUTCFullYear(), 0, 4)
   return 1 + Math.round(((thu - jan4) / DAY_MS - 3 + (jan4.getUTCDay() + 6) % 7) / 7)
 }
-function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s") }
+function plural(n, word) { return n + " " + word + (Math.abs(n) === 1 ? "" : "s") }
 // → { name, comment, result } or null. result = what Enter copies: 2027-03-03 for a date, the day count for a span.
 function dates(expr, now) {
   const s = String(expr || "").trim().toLowerCase()

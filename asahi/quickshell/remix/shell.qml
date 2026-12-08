@@ -47,7 +47,7 @@ ShellRoot {
   }
 
   System.Osd { id: osd; quietVolume: shell.launcherOpen }
-  System.NowPlayingCard { suppressed: shell.launcherOpen }
+  System.NowPlayingCard { suppressed: shell.launcherOpen; notices: notifCenter }
   System.DimOverlay {}
   System.NotificationCenter { id: notifCenter; touchIdPrompt: touchIdCard }   // not `touchIdPrompt: touchIdPrompt` (self-binds to null)
   // sudo / passkey / ssh-key Touch ID requests without a prompt of their own (lock + polkit draw theirs).

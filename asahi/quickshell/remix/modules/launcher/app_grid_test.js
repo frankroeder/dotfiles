@@ -11,8 +11,10 @@ function assert(cond, msg) {
   else { failed += 1; console.log("FAIL  " + msg); }
 }
 
-assert(/onCurrentIndexChanged: if \(currentIndex >= 0\) \{[\s\S]*positionViewAtIndex\(i, GridView\.Center\)/.test(qml),
-  "arrow keys keep the focused app in the middle of the grid");
+assert(/onCurrentIndexChanged: if \(currentIndex >= 0 && root\.keysOwn\) \{[\s\S]*positionViewAtIndex\(i, GridView\.Center\)/.test(qml),
+  "arrow keys keep the focused app in the middle of the grid (hover and open do not center)");
+assert(/function toggle\(\)[\s\S]{0,160}root\.keysOwn = false/.test(qml),
+  "an open starts without key ownership (centering before the card has a size hid the first row)");
 assert(/onTextChanged:[\s\S]{0,120}positionViewAtBeginning\(\)/.test(qml),
   "a new filter jumps back to the first match");
 assert(/onVisibleChanged:[\s\S]{0,220}positionViewAtBeginning\(\)/.test(qml),
