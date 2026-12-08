@@ -9,9 +9,10 @@
 #                                           is still active: the card never takes keyboard focus)
 # Text arrives on stdin when the <text> arg is omitted (what the card does): argv is ps-visible.
 #
-# Streamed. Anthropic Messages API (claude-haiku-5-5, key $ANTHROPIC_API_KEY), or Ollama when
-# $ASAHI_WRITING_OLLAMA_URL is set (e.g. http://host:11434; model $ASAHI_WRITING_OLLAMA_MODEL, default
-# qwen4:35b-a3b; Bearer $OLLAMA_TOKEN). Settings: session env, else an interactive zsh (~/.local.zsh).
+# Anthropic Messages API, streamed: api.anthropic.com (claude-haiku-5-5, key $ANTHROPIC_API_KEY), or Ollama's
+# compatible /v1/messages when $ASAHI_WRITING_OLLAMA_URL is set (e.g. http://host:11434 or https://ollama.com;
+# model $ASAHI_WRITING_OLLAMA_MODEL, required; Bearer $OLLAMA_TOKEN).
+# Settings: session env, else an interactive zsh (~/.local.zsh).
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
 
@@ -102,7 +103,7 @@ the author's tone." ;;
 }
 
 run() {
-  local mode="$1" text="$2" system
+  local mode="$1" text="$2" system url=https://api.anthropic.com/v1/messages model=claude-haiku-5-5 auth
   if [[ $mode == define ]]; then
     system="$define"
   else
@@ -110,11 +111,15 @@ run() {
     system="$common"$'\n\n'"$system"
   fi
   load_settings
-  if [[ -n ${ASAHI_WRITING_OLLAMA_URL:-} ]]; then
-    run_ollama "$system" "$text"
+  if [[ -n ${ASAHI_WRITING_OLLAMA_URL:-} && -z ${ASAHI_WRITING_OLLAMA_MODEL:-} ]]; then
+    echo '{"error":"ASAHI_WRITING_OLLAMA_URL is set but ASAHI_WRITING_OLLAMA_MODEL is not"}'
     return
-  fi
-  if [[ -z ${ANTHROPIC_API_KEY:-} ]]; then
+  elif [[ -n ${ASAHI_WRITING_OLLAMA_URL:-} ]]; then
+    url="${ASAHI_WRITING_OLLAMA_URL%/}/v1/messages" model="$ASAHI_WRITING_OLLAMA_MODEL"
+    auth="Authorization: Bearer ${OLLAMA_TOKEN:-}"
+  elif [[ -n ${ANTHROPIC_API_KEY:-} ]]; then
+    auth="x-api-key: $ANTHROPIC_API_KEY"
+  else
     echo '{"error":"Neither ANTHROPIC_API_KEY nor ASAHI_WRITING_OLLAMA_URL is set (session env or interactive zsh)"}'
     return
   fi
@@ -122,12 +127,12 @@ run() {
   # The body via <(): stdin carries the selection (argv is ps-visible), so @- would post the selection.
   # A dropped link must end the card's spinner: no connect within 10 s, or a minute without a byte (no
   # {stop} line then, so the card shows an error).
-  curl -sN --connect-timeout 10 --speed-limit 1 --speed-time 60 https://api.anthropic.com/v1/messages \
+  curl -sN --connect-timeout 10 --speed-limit 1 --speed-time 60 "$url" \
     -H "content-type: application/json" -H "anthropic-version: 2023-06-01" \
-    -H @<(printf 'x-api-key: %s\n' "$ANTHROPIC_API_KEY") \
-    --data-binary @<(jq -cn --arg system "$system" \
+    -H @<(printf '%s\n' "$auth") \
+    --data-binary @<(jq -cn --arg model "$model" --arg system "$system" \
       --arg text "<text>"$'\n'"$text"$'\n'"</text>" \
-      '{model: "claude-haiku-5-5", max_tokens: 16000, stream: true, system: $system,
+      '{model: $model, max_tokens: 16000, stream: true, system: $system,
         thinking: {type: "disabled"}, output_config: {effort: "low"},
         messages: [{role: "user", content: $text}]}') |
     # SSE "data:" lines; an HTTP error arrives as one bare JSON line.
@@ -149,26 +154,6 @@ load_settings() {
     IFS= read -r value || true
     [[ -n ${!name:-} ]] || printf -v "$name" '%s' "$value"
   done < <(zsh -ic 'for n in '"${settings[*]}"'; do print -r -- "${(P)n}"; done >&3' 3>&1 1>/dev/null 2>/dev/null </dev/null || true)
-}
-
-# Ollama /api/generate: NDJSON lines {response} ... {done, done_reason}; an error is one {error} line.
-# done_reason stop = end_turn (the card's only complete result), length = max_tokens.
-# num_ctx holds prompt + reply (an edit is about as long as the text, ~3 chars a token): too small and Ollama
-# cuts the prompt's start silently. 4096 doubled as needed: every new size reloads the model on the server.
-run_ollama() {
-  local system="$1" text="$2" ctx=4096
-  while (( ctx < ${#text} * 2 / 3 + 1024 )); do ctx=$((ctx * 2)); done
-  curl -sN --connect-timeout 10 --speed-limit 1 --speed-time 60 "${ASAHI_WRITING_OLLAMA_URL%/}/api/generate" \
-    -H "content-type: application/json" \
-    -H @<(printf 'Authorization: Bearer %s\n' "${OLLAMA_TOKEN:-}") \
-    --data-binary @<(jq -cn --arg model "${ASAHI_WRITING_OLLAMA_MODEL:-qwen4:35b-a3b}" --arg system "$system" \
-      --arg text "<text>"$'\n'"$text"$'\n'"</text>" --argjson ctx "$ctx" \
-      '{model: $model, system: $system, prompt: $text, stream: true, think: false, options: {num_ctx: $ctx}}') |
-    grep --line-buffered '^{' |
-    jq --unbuffered -c 'if .error then {error: .error}
-      elif .done then {stop: ({stop: "end_turn", length: "max_tokens"}[.done_reason // "stop"] // .done_reason)}
-      elif .response != "" then {delta: .response}
-      else empty end'
 }
 
 replace() {

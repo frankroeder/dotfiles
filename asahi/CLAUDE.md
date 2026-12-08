@@ -1222,8 +1222,9 @@ relabel filter.
   **always** `--sensitive` (browser passwords carry no hint → cliphist); `; printf .` keeps a trailing newline. Not
   primary (misses keyboard selections); terminals use primary (Ctrl+C = SIGINT). Tests `writing_diff_test.js`,
   `asahi/bin/asahi_writing_tools_test.sh`. `run` = streamed Anthropic API (curl SSE), `claude-haiku-5-5`;
-  `ANTHROPIC_API_KEY` from session env, else `zsh -ic` (fd 3); curl gets it via header file (`-H @<(printf …)`),
-  **never argv**. Only `end_turn` is a result (dropped stream / `max_tokens` = error: Replace would lose text).
+  or the same request at Ollama's Anthropic-compatible `/v1/messages` when `ASAHI_WRITING_OLLAMA_URL` is set
+  (`~/.local.zsh`, not the repo; `…_MODEL` required, no default; Bearer `OLLAMA_TOKEN`). Settings from session env,
+  else one `zsh -ic` (fd 3); curl gets keys via header file (`-H @<(printf …)`), **never argv**. Only `end_turn` is a result (dropped stream / `max_tokens` = error: Replace would lose text).
   `fitOutput` keeps fences the selection has. Card **never takes keyboard focus**
   (`WlrKeyboardFocus.None`; QtQuick fields drop their selection on focus loss) → Replace = `wl-copy` + `send_shortcut`
   Ctrl+V to the source address; off for terminals and truncated captures. Card keys = Hyprland submap `writing`

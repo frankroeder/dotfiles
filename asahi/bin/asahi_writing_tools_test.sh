@@ -11,6 +11,7 @@ fail_at() { printf 'FAIL %s\n' "$1"; fail=1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export FAKE="$tmp" XDG_RUNTIME_DIR="$tmp/run" PATH="$tmp/bin:$PATH"
+unset ANTHROPIC_API_KEY ASAHI_WRITING_OLLAMA_URL ASAHI_WRITING_OLLAMA_MODEL OLLAMA_TOKEN
 mkdir -p "$tmp/bin" "$tmp/run"
 # The clipboard before capture: a browser copy (text/html offered first) that must come back.
 printf 'text/html\ntext/plain;charset=utf-8\n' >"$tmp/types"
@@ -57,12 +58,14 @@ out="$(FAKE_NOWIN=1 "$ROOT/asahi-writing-tools" capture || true)"
 jq -e '.text == "" and .address == ""' <<<"$out" >/dev/null 2>&1 \
   && pass "no focused window: capture still prints JSON" || fail_at "no window: '$out'"
 
-# Fake curl: keeps the request body, answers with a short SSE stream.
+# Fake curl: keeps the request body, argv and header files; answers with a short SSE stream.
 cat >"$tmp/bin/curl" <<'EOF'
 #!/bin/sh
-data=""; prev=""
+data=""; prev=""; : >"$FAKE/headers"
+echo "$*" >"$FAKE/argv"
 for a in "$@"; do
   [ "$prev" = "--data-binary" ] && data="$a"
+  case "$prev$a" in -H@*) cat "${a#@}" >>"$FAKE/headers" ;; esac
   prev="$a"
 done
 case "$data" in
@@ -74,6 +77,9 @@ EOF
 chmod +x "$tmp/bin/curl"
 out="$(ANTHROPIC_API_KEY=fake "$ROOT/asahi-writing-tools" run define "Fernweh")"
 [ "$out" = '{"delta":"term: x"}'$'\n''{"stop":"end_turn"}' ] && pass "run streams {delta} / {stop} lines" || fail_at "run output: $out"
+grep -q ' https://api.anthropic.com/v1/messages ' "$tmp/argv" && grep -qx 'x-api-key: fake' "$tmp/headers" \
+  && jq -e '.model == "claude-haiku-5-5"' "$tmp/request" >/dev/null && pass "no Ollama URL: Anthropic, x-api-key" \
+  || fail_at "anthropic: $(cat "$tmp/argv") | $(jq -c .model "$tmp/request")"
 jq -e '(.system | startswith("You are a pocket dictionary")) and (.system | contains("never translate") | not)
   and .messages[0].content == "<text>\nFernweh\n</text>"' "$tmp/request" >/dev/null \
   && pass "define sends the Look Up prompt, not the edit rules" || fail_at "define request: $(cat "$tmp/request")"
@@ -85,6 +91,33 @@ ANTHROPIC_API_KEY=fake "$ROOT/asahi-writing-tools" run nope "x" >/dev/null 2>&1 
 printf 'Fernweh\n\n' | ANTHROPIC_API_KEY=fake "$ROOT/asahi-writing-tools" run define >/dev/null
 jq -e '.messages[0].content == "<text>\nFernweh\n\n\n</text>"' "$tmp/request" >/dev/null \
   && pass "stdin text works, trailing newlines kept" || fail_at "stdin request: $(cat "$tmp/request")"
+
+# Ollama backend: the same Messages request at its /v1/messages, Bearer token only in the header file.
+export ASAHI_WRITING_OLLAMA_URL=http://ollama.test:11434/ ASAHI_WRITING_OLLAMA_MODEL=m1 OLLAMA_TOKEN=tok-secret
+out="$("$ROOT/asahi-writing-tools" run define "Fernweh")"
+[ "$out" = '{"delta":"term: x"}'$'\n''{"stop":"end_turn"}' ] && pass "ollama streams {delta} / {stop}" || fail_at "ollama output: $out"
+grep -q ' http://ollama.test:11434/v1/messages ' "$tmp/argv" && grep -qx 'Authorization: Bearer tok-secret' "$tmp/headers" \
+  && ! grep -q tok-secret "$tmp/argv" && ! grep -q x-api-key "$tmp/headers" \
+  && pass "ollama: URL joined, Bearer token via header file only" \
+  || fail_at "ollama argv/headers: $(cat "$tmp/argv") | $(cat "$tmp/headers")"
+jq -e '.model == "m1" and .stream and (.system | startswith("You are a pocket dictionary"))
+  and .messages[0].content == "<text>\nFernweh\n</text>"' "$tmp/request" >/dev/null \
+  && pass "ollama request: its model, same body" || fail_at "ollama request: $(cat "$tmp/request")"
+out="$(ASAHI_WRITING_OLLAMA_MODEL= "$ROOT/asahi-writing-tools" run proofread "x")"
+jq -e '.error | test("ASAHI_WRITING_OLLAMA_MODEL")' <<<"$out" >/dev/null && pass "ollama: no default model, {error}" \
+  || fail_at "ollama without model: $out"
+unset ASAHI_WRITING_OLLAMA_URL ASAHI_WRITING_OLLAMA_MODEL OLLAMA_TOKEN
+
+# Nothing in the env (qs/Hyprland): one interactive zsh answers on fd 3, chatter on stdout is dropped.
+printf '#!/bin/sh\necho "zshrc chatter"\nprintf "\\nhttp://from-zsh:11434\\nzsh-model\\nzsh-tok\\n" >&3\n' >"$tmp/bin/zsh"
+chmod +x "$tmp/bin/zsh"
+out="$("$ROOT/asahi-writing-tools" run define "Fernweh")"
+grep -q 'http://from-zsh:11434/v1/messages' "$tmp/argv" && grep -qx 'Authorization: Bearer zsh-tok' "$tmp/headers" \
+  && jq -e '.model == "zsh-model"' "$tmp/request" >/dev/null && [ "$(tail -n 1 <<<"$out")" = '{"stop":"end_turn"}' ] \
+  && pass "settings from an interactive zsh pick the Ollama backend" || fail_at "zsh settings: $(cat "$tmp/argv") | $out"
+printf '#!/bin/sh\n:\n' >"$tmp/bin/zsh"
+out="$("$ROOT/asahi-writing-tools" run define "x")"
+jq -e '.error | test("ANTHROPIC_API_KEY")' <<<"$out" >/dev/null && pass "no settings anywhere: {error}" || fail_at "no settings: $out"
 
 if [ "$fail" -ne 0 ]; then
   echo "asahi_writing_tools_test.sh: FAILED"
