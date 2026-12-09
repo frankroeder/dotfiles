@@ -11,6 +11,8 @@ else
 fi
 export VISUAL="${EDITOR}"
 export SUDO_EDITOR="$EDITOR"
+# systemctl edit only; EDITOR stays nvim
+export SYSTEMD_EDITOR="vi"
 
 # Locale settings
 export LANG="en_US.UTF-8"
