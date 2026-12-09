@@ -6,6 +6,11 @@ if not require("pack_helpers").add_runtime "~/Documents/luapos/parrot.nvim" then
   return
 end
 
+-- Same host as asahi-writing-tools (~/.local.zsh). Ollama's Anthropic Messages subset.
+local ollama_url = (os.getenv("ASAHI_WRITING_OLLAMA_URL") or ""):gsub("/+$", "")
+local ollama_model = os.getenv("ASAHI_WRITING_OLLAMA_MODEL") or ""
+local ollama_key = os.getenv("OLLAMA_TOKEN") or os.getenv("OLLAMA_API_KEY") or "ollama"
+
 local default_opts = {
   providers = {
     -- xai = {
@@ -66,6 +71,37 @@ local default_opts = {
         return payload
       end,
     },
+    ollama = (ollama_url ~= "" and ollama_model ~= "") and {
+      name = "ollama",
+      endpoint = ollama_url .. "/v1/messages",
+      api_key = ollama_key,
+      params = {
+        chat = { max_tokens = 16000 },
+        command = { max_tokens = 16000 },
+      },
+      topic = {
+        model = ollama_model,
+        params = { max_tokens = 64 },
+      },
+      headers = function(self)
+        return {
+          ["Content-Type"] = "application/json",
+          ["Authorization"] = "Bearer " .. self.api_key,
+          ["anthropic-version"] = "2023-06-01",
+        }
+      end,
+      models = { ollama_model },
+      preprocess_payload = function(payload)
+        for _, message in ipairs(payload.messages) do
+          message.content = message.content:gsub("^%s*(.-)%s*$", "%1")
+        end
+        if payload.messages[1] and payload.messages[1].role == "system" then
+          payload.system = payload.messages[1].content
+          table.remove(payload.messages, 1)
+        end
+        return payload
+      end,
+    } or nil,
     grok = {
       type = "acp",
       name = "grok",
