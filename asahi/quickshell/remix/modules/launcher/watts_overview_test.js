@@ -40,6 +40,38 @@ const masked = W.maskSleep([5, 3.9, 3.9, 8, -1], [{ t0: 900, t1: 2700 }], 0, 900
 assert(masked.join() === "5,0,0,8,-1", "the rate held through a sleep is not awake draw (got " + masked.join() + ")");
 assert(W.dayDraw(masked).avg === 6.5, "the average counts awake bins only");
 
+// Sleep card: `asahi-idle modes` lines → steps (s2idle, deep, hibernate) + facts (key, value, …).
+const s2 = W.sleepModes("mem_sleep=[s2idle]\nstate=freeze mem\ndisk=\ndeep=N\nuntested_commit=N\ntested=\n"
+  + "kernel=7.3.0-51.fc45.aurora.aarch64\nnext=7.3.0-55.fc45.aurora.aarch64\n");
+assert(s2.steps.map(s => s.state).join() === "on,next" && s2.steps[1].note === "reboot → 7.3.0-55",
+  "s2idle boot: deep is one reboot away, no hibernate row without /sys/power/disk");
+assert(s2.facts.join("|") === "mem_sleep|[s2idle]|sleep-tested|no|state|freeze mem|deep|N|disk|—|untested_commit|N",
+  "every kernel property, key then value");
+const dp = W.sleepModes("mem_sleep=s2idle [deep]\ntested=/proc/device-tree/soc/sleep/apple,sleep-tested\nnext=7.3.0-55.fc45\n");
+assert(dp.steps.map(s => s.state).join() === "offered,on" && dp.facts[3] === "yes", "[deep]: in use, s2idle the fallback");
+assert(W.sleepModes("mem_sleep=[s2idle] deep\n").steps[1].state === "offered", "deep listed without the brackets is offered, not used");
+assert(W.sleepModes("mem_sleep=[s2idle]\n").steps[1].note === "not in this kernel", "no deep and no installed kernel with it");
+assert(W.sleepModes("mem_sleep=[s2idle]\ndisk=[platform] shutdown\n").steps[2].state === "offered", "a disk file is hibernate");
+assert(W.sleepModes("").steps.length === 0, "no mem_sleep, no card");
+const idleM = W.sleepModes("mem_sleep=[s2idle]\nidle_battery=0 150 300\nidle_ac=180 300 600\nsource=battery\n").idle;
+assert(idleM.source === "battery" && idleM.battery.map(s => s.name + " " + s.at).join() === "dim 2:30,lock 5:00,sleep 6:00",
+  "battery idle: no saver, sleep a minute after lock");
+assert(idleM.ac.map(s => s.at).join() === "3:00,5:00,10:00,11:00", "AC idle: saver first");
+
+// Mode tag: "in deep" at the end; untagged lines are s2idle (the only mode before the tag).
+const rows = W.sleepRows("2026-12-10 07:00:00 slept 8h0m, used 3.20 Wh (0.40 W) in deep\n"
+  + "2026-12-08 07:00:00 slept 4h0m, used 8.00 Wh (2.00 W)\n2026-12-07 07:00:00 slept 2h0m, used 2.00 Wh (1.00 W)\n"
+  + "2026-12-06 07:00:00 slept 9h0m on AC, gained 3.00 Wh in s2idle\n2026-12-05 07:00:00 slept 0h10m, used 1.00 Wh (6.00 W)\n");
+assert(rows.length === 5 && rows[0].mode === "deep" && rows[1].mode === "s2idle" && rows[3].mode === "s2idle" && rows[3].ac,
+  "every sleep line parses, with its mode");
+const st = W.modeStats(rows, 50);
+assert(st.s2idle.n === 2 && Math.abs(st.s2idle.w - 10 / 6) < 1e-9 && Math.abs(st.s2idle.pctH - 10 / 6 / 50 * 100) < 1e-9,
+  "s2idle: Wh over hours asleep (2 W for 4 h + 1 W for 2 h = 1.67 W), as % of the full charge per hour");
+assert(st.deep.n === 1 && st.deep.w === 0.4 && st.deep.dots.length === 1, "deep apart; AC and short sleeps left out");
+const hd = W.idleHolds([{ kind: "claude", who: "Claude Code" }, { kind: "window", who: "mpv" },
+  { kind: "inhibitor", who: "tlp", what: "sleep" }, { kind: "inhibitor", who: "vlc", what: "idle" }]);
+assert(hd.sleep.join() === "Claude Code,tlp" && hd.all.join() === "mpv,vlc", "sleep-only holds vs. idle-wide holds");
+
 if (failed) {
   console.log(failed + " failed");
   process.exit(1);

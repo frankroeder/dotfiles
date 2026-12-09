@@ -137,6 +137,9 @@ assert(batQml.indexOf("sleepCaption") !== -1 && batQml.indexOf("sleepBars") !== 
 assert(batQml.indexOf("wattTarget") === -1 && batQml.indexOf("text: \"Draw\"") === -1,
   "no catalog idle band and no second watt chart");
 assert(batQml.indexOf("asahi-temperature") !== -1, "BatteryPane reads asahi-temperature --json");
+assert(batQml.indexOf('"/asahi-idle", "modes"') !== -1 && batQml.indexOf("Watts.sleepModes(text)") !== -1
+  && batQml.indexOf("FileView { id: memSleepFile") === -1 && batQml.indexOf("sleepModeLine") === -1,
+  "the Sleep card reads asahi-idle modes (no sysfs chips, no caption line)");
 
 if (failed > 0) {
   console.log("\n" + failed + " assertion(s) failed");

@@ -66,7 +66,9 @@ relabel filter.
   Test: `asahi/bin/asahi_hdmi_test.sh`.
 - **Sleep drain (AsahiLinux/linux#262)**: s2idle ~3 %/h (`slept …` in `idle.log`) = kernel floor; don't chase it in
   userspace. Gauge stale-high 30–90 s post-resume → logged ~90 s after wake minus awake draw (AC sleeps uncorrected).
-  No S3 / hibernate / RTC `wakealarm`. AOP ALS wakes ~3.6/s (#638): blacklist / PM notifier no help; lid-angle stream
+  Deep sleep (suspend-to-RAM, `mem_sleep` `s2idle [deep]`): Aurora kernel ≥ 7.3.0-55, whose j414s tree has `apple,sleep-tested`
+  (= deep is the default; `apple_sleep.deep` only offers it on an untested chip: leave it N, no `mem_sleep_default=`). Found
+  2026-12-09 on 7.3.0-51 (s2idle only): not booted or measured yet. No hibernate / RTC `wakealarm`. AOP ALS wakes ~3.6/s (#638): blacklist / PM notifier no help; lid-angle stream
   unstoppable. j314s #262 hangs = out-of-tree SEP Touch ID + `fprintd` (SEP is on since Aurora: suspect it if s2idle hangs
   return); ours were DCP.
 - **Failed suspend**: fairydust: `apple-drm … failed to suspend: error -22` ← USB-C unplug with DP-1 on (clear-swap
@@ -1182,7 +1184,7 @@ relabel filter.
   sleep (`sleep_mark`) checks `lock_running`: none = the session slept open → critical "Slept without the lock
   screen" card + `woke without a lock` (idea: omarchy-system-sleep-lock; needs hypridle's after_sleep_cmd). Test
   `asahi/bin/asahi_idle_test.sh` (`ASAHI_PSY_DIR`, `FAKE_LOCKED`). `asahi-idle why --json` feeds the Battery pane's
-  keep-awake chips (his ask: an indicator, not a card — one small amber chip per hold after the key facts in one Flow (a RowLayout widened the pane past the card), beside a "Slept 11h31m · 1.52 W" chip (last ≥ 30 min sleep < 24 h, idle.log);
+  keep-awake chips (his ask: an indicator, not a card — one small amber chip per hold after the key facts in one Flow (a RowLayout widened the pane past the card), the last ≥ 30 min sleep < 24 h (idle.log) heads the Sleep card;
   read on open and after a click, never polled): "<who> · show" focuses an inhibiting window, "· release" closes a
   sender's gtk-portal requests (`asahi-idle release <sender>`), "· turn off" ends stay-awake; logind blocks, Claude Code,
   external display, failed suspend and audio that plays show without an action (idea: serpantinum). A focused real
@@ -1283,7 +1285,20 @@ relabel filter.
   nothing in s2idle: the pre-sleep rate was held across every sleep and the avg read ~4.6 W for ~7.8 W awake, so
   bins inside any logged sleep read 0 (`watts_overview.js` `maskSleep`); 0 W discharging rows are daemon markers.
   Sleep (on battery, ≥ 30 min, last day, `idle.log` used-Wh watts; "on AC" rows are the charger, one read 0.15 W)
-  is a blue mark on that same scale, "slept A–B W", plus the latest as the Slept chip. Running apps: `LauncherWindow.windowCount` / `isActive` over
+  is a blue mark on that same scale, "slept A–B W", plus the latest in the Sleep card's header
+  ("last 7h33m · 1.13 W · ~2 d stand-by"). **Sleep card** (2026-12-09; six sysfs chips, then one caption line under the chips,
+  both read as jammed): SMC Power | Sleep share one row (no extra height; the row needs `Layout.fillHeight: false`, a layout in
+  a layout took half of the facts card). `asahi-idle modes` (key=value, ~25 ms, once per open) → `watts_overview.js`
+  `sleepModes` + `modeStats` / `idleSteps` / `idleHolds`, one grid (his pick of 3 + 3 prototypes, 2026-12-09:
+  C's tick bars + B's ledger + A's raw properties, no column head row): per mode a tick per battery sleep ≥ 30 min on 0–4 W
+  and its mean over the saver + dim columns, W and %/h (Wh asleep / h asleep, all `idle.log`; % of asahi-battery's full
+  Wh) in lock + sleep; no data → the note ("reboot → 7.3.0-55" = another installed kernel's `dtb/apple/<chip>-<board>.dtb`
+  has `apple,sleep-tested`); hibernate only when `/sys/power/disk` exists (Aurora: none). Then Battery / AC × saver, dim,
+  lock, sleep (`asahi-idle`'s `idle_battery` / `idle_ac`, the one place they live; sleep = off + 60 s; source now bold;
+  a sleep-only hold = "held", stay-awake / idle inhibitor = times in orange), then mem_sleep, state, disk | sleep-tested,
+  deep, untested_commit. `slept` lines end "in <mode>" (mem_sleep at `mark`; untagged = s2idle, the only mode before);
+  graph marks blue s2idle / green deep. `find /proc/device-tree/` needs
+  the trailing slash: the path is a symlink (without it "sleep-tested" read "no" on any kernel). Running apps: `LauncherWindow.windowCount` / `isActive` over
   `ToplevelManager.toplevels` app ids → `Menu.MenuRunDots` (a dot per window, max 3; the focused app's first a 16×4
   accent pill + halo, OutBack; idea: shell-ninja/hyprconf dock) in the app grid and launcher app rows.
 - **shell-ninja/hyprconf pass** (2026-11-20, his ask): the polkit card grew out of the notch (IslandCard) over a

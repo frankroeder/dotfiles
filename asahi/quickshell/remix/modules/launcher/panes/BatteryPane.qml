@@ -251,7 +251,8 @@ Item {
   }
 
   // Every logged sleep of the last day (idle.log) masks the draw line; the measured battery ones (≥ 30 min)
-  // are the blue marks. The chip names the latest mark.
+  // are the marks (blue s2idle, green deep). The Sleep card names the latest. The whole log feeds the per-mode watts.
+  property var sleepAll: []
   property var sleepSpans: []
   readonly property var sleeps: Watts.sleepMarks(sleepSpans)
   readonly property string lastSleep: {
@@ -265,16 +266,82 @@ Item {
     const e = quickBatteryRoot.factPairs(quickBatteryRoot.batLines).find(f => f.k === "Energy")
     const hrs = e ? parseFloat(e.v) / last.w : NaN
     const left = !isFinite(hrs) ? "" : " · ~" + (hrs < 48 ? Math.round(hrs) + " h" : Math.round(hrs / 24) + " d") + " stand-by"
-    return "Slept " + h + "h" + (m < 10 ? "0" : "") + m + "m · " + last.w.toFixed(2) + " W" + left
+    return "last " + h + "h" + (m < 10 ? "0" : "") + m + "m · " + last.w.toFixed(2) + " W" + left
   }
   Process {
     id: sleepProc
-    command: ["sh", "-c", "awk -v c=\"$(date -d '26 hours ago' '+%Y-%m-%d %H:%M:%S')\" " +
-      "'$0 ~ / slept [0-9]+h[0-9]+m/ && substr($0, 1, 19) >= c' \"$1\"",
-      "sh", (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi/idle.log"]
+    command: ["grep", "-h", " slept ", (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi/idle.log"]
     stdout: StdioCollector {
-      onStreamFinished: quickBatteryRoot.sleepSpans = Watts.sleepSpans(text, Date.now())
+      onStreamFinished: {
+        quickBatteryRoot.sleepAll = Watts.sleepRows(text)
+        quickBatteryRoot.sleepSpans = Watts.sleepSpans(text, Date.now())
+      }
     }
+  }
+  // How deep this boot can sleep (`asahi-idle modes`, once per open: fixed within a boot) → the Sleep card.
+  property var sleepMode: ({ kernel: "", steps: [], facts: [], idle: { source: "", battery: [], ac: [] } })
+  // One colour per mode everywhere (graph marks, rails, dots): s2idle blue, deep green. Deep listed but not used: orange.
+  function modeColor(name) { return name === "deep" ? Style.green : name === "s2idle" ? Style.blue : Style.m3onSurfaceVariant }
+  function stepColor(s) {
+    if (s.state === "offered" && s.name === "deep") return Style.orange
+    return s.state === "off" ? Style.m3onSurfaceVariant : modeColor(s.name)
+  }
+  // The full charge (asahi-battery "Energy: now / full") is the base of %/h.
+  readonly property real fullWh: {
+    const e = factPairs(batLines).find(f => f.k === "Energy")
+    return e ? parseFloat(e.v.split("/")[1]) : NaN
+  }
+  readonly property var modeStats: Watts.modeStats(sleepAll, fullWh)
+  readonly property string curMode: (sleepMode.steps.find(s => s.state === "on") || {}).name || ""
+  readonly property var idleHold: Watts.idleHolds(holds)
+  function since(t) { return new Date(t * 1000).toLocaleDateString(Qt.locale("en_US"), "MMM d") }
+  // Sleep card rows: what each mode measured ("1.49 W · 2.7 %/h") and the idle steps of the power source now, a hold
+  // marking the step it stops (sleep-only holds: the sleep step; stay-awake / idle inhibitors: all of them).
+  function statLine(name) {
+    const m = quickBatteryRoot.modeStats[name]
+    return m ? m.w.toFixed(2) + " W · " + m.pctH.toFixed(1) + " %/h" : ""
+  }
+  function holdText(list) { return list.length === 1 ? list[0] : list.length + " holds" }
+  readonly property var idleNow: {
+    const idle = sleepMode.idle || {}
+    return idle[idle.source] || []
+  }
+  // Ledger: a row per mode (W, %/h, sleeps measured) and a row per power source (when each idle step fires).
+  readonly property var idleCols: ["saver", "dim", "lock", "sleep"]
+  function idleCell(source, name) {
+    const s = ((sleepMode.idle || {})[source] || []).find(x => x.name === name)
+    if (!s) return "—"
+    const now = (sleepMode.idle || {}).source === source
+    return now && !idleHold.all.length && name === "sleep" && idleHold.sleep.length ? "held" : s.at
+  }
+  function idlePaused(source) { return (sleepMode.idle || {}).source === source && idleHold.all.length > 0 }
+  // Bars: the idle steps of both sources on one time axis (to a bit past the later sleep), each step a segment; the
+  // modes on one watt axis (0–4 W): a tick per measured sleep, the bar to the time-weighted mean.
+  readonly property real idleAxis: {
+    const idle = sleepMode.idle || {}
+    const ends = (idle.battery || []).concat(idle.ac || []).map(s => s.t)
+    return ends.length ? Math.max.apply(null, ends) * 1.15 : 1
+  }
+  readonly property real wattAxis: 4
+  function idleSegments(source) {
+    const steps = ((sleepMode.idle || {})[source] || [])
+    const now = (sleepMode.idle || {}).source === source
+    const out = [{ name: "", at: "", t0: 0, t1: steps.length ? steps[0].t : 0 }]
+    for (let i = 0; i < steps.length; i++)
+      out.push({ name: steps[i].name, at: steps[i].at, t0: steps[i].t, t1: i + 1 < steps.length ? steps[i + 1].t : idleAxis,
+        paused: now && idleHold.all.length > 0, held: now && steps[i].name === "sleep" && idleHold.sleep.length > 0 })
+    return out
+  }
+  function segColor(seg) {
+    if (seg.held) return Qt.alpha(Style.orange, 0.55)
+    if (seg.paused && seg.name) return Qt.alpha(Style.orange, 0.25)
+    return ({ saver: Qt.alpha(Style.mauve, 0.35), dim: Qt.alpha(Style.yellow, 0.35), lock: Qt.alpha(Style.m3onSurfaceVariant, 0.35),
+      sleep: Qt.alpha(modeColor(curMode), 0.75) })[seg.name] || Style.menuMeterTrack
+  }
+  Process {
+    id: sleepModeProc
+    command: [root.binDir + "/asahi-idle", "modes"]
+    stdout: StdioCollector { onStreamFinished: quickBatteryRoot.sleepMode = Watts.sleepModes(text) }
   }
 
   // What keeps the Mac awake (idea: serpantinum's inhibitor list): `asahi-idle why --json` on open and after each
@@ -312,14 +379,18 @@ Item {
     if (!histProc.running) histProc.running = true
     if (!sleepProc.running) sleepProc.running = true
     if (!holdsProc.running) holdsProc.running = true
+    if (!sleepModeProc.running) sleepModeProc.running = true
   }
   Component.onCompleted: {
     root.paneSeed("battery", quickBatteryRoot)
-    if (paneLive) { limitProc.running = true; histProc.running = true; sleepProc.running = true; holdsProc.running = true }
+    if (paneLive) {
+      limitProc.running = true; histProc.running = true; sleepProc.running = true; holdsProc.running = true
+      sleepModeProc.running = true
+    }
   }
   Component.onDestruction: root.paneKeep("battery", quickBatteryRoot, ["batIcon", "batStatus", "batClass", "batLines",
     "batTimeRemaining", "batHolding", "smcPower", "chargerV", "chargerA", "smcLoaded", "history", "rateHistory", "limitEnd", "limitStart",
-    "limitDesired", "holds"])
+    "limitDesired", "holds", "sleepMode"])
 
   Timer {
     interval: 3000
@@ -517,6 +588,7 @@ Item {
                 const b = Math.min(s.t1, now)
                 if (b <= a || !(s.w > 0)) continue
                 bars.push({
+                  mode: s.mode,
                   x: Math.round(plot.width * (a - from) / 86400),
                   w: Math.max(2, Math.round(plot.width * (b - a) / 86400)),
                   y: Math.round(plot.height * (1 - Math.min(s.w, top) / top))
@@ -533,7 +605,7 @@ Item {
                 y: modelData.y
                 width: modelData.w
                 height: 2
-                color: Style.blue
+                color: quickBatteryRoot.modeColor(modelData.mode)
               }
             }
             Rectangle {   // hold limit
@@ -606,11 +678,6 @@ Item {
           bg: nearRef ? Qt.alpha(Style.orange, 0.16) : index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }
       }
-      Chip {
-        visible: quickBatteryRoot.lastSleep !== ""
-        icon: "󰤄"; label: quickBatteryRoot.lastSleep
-        bg: Style.m3secondaryContainer
-      }
       // Kept awake by: one small amber chip per hold after the facts (his ask: an indicator, not a card). A click runs
       // what helps where something can: show the window, release a portal hold, turn stay-awake off.
       Repeater {
@@ -627,63 +694,276 @@ Item {
       }
     }
 
-    Rectangle {
+    // SMC rails | how this boot sleeps, side by side: full width, the watts sat a pane away from their labels, and the
+    // sleep properties as six chips / as a caption line under the chips read as jammed (2026-12-09).
+    RowLayout {
       Layout.fillWidth: true
-      visible: !quickBatteryRoot.smcLoaded || (quickBatteryRoot.smcPower || []).length > 0
-      implicitHeight: smcCol.implicitHeight + 2 * Style.menuCardPad
-      radius: Style.menuRadiusLg
-      color: Style.m3container
-      ColumnLayout {
-        id: smcCol
-        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-        anchors.margins: Style.menuCardPad
-        // 6 between the rows (8 under the title): with the Charger Input row the facts card below scrolled 10 px.
-        spacing: 6
-        RowLayout {
-          Layout.fillWidth: true
-          Layout.bottomMargin: 2
-          spacing: 10
-          Menu.MenuGlyphTile { glyph: "󰓅"; fontScale: root.uiFontScale }
-          Text {
+      Layout.fillHeight: false   // a layout in a layout fills by default: it took half of the facts card's height
+      spacing: 12
+      Rectangle {
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+        visible: !quickBatteryRoot.smcLoaded || (quickBatteryRoot.smcPower || []).length > 0
+        implicitHeight: smcCol.implicitHeight + 2 * Style.menuCardPad
+        radius: Style.menuRadiusLg
+        color: Style.m3container
+        ColumnLayout {
+          id: smcCol
+          anchors.fill: parent
+          anchors.margins: Style.menuCardPad
+          // 6 between the rows (8 under the title): with the Charger Input row the facts card below scrolled 10 px.
+          spacing: 6
+          RowLayout {
             Layout.fillWidth: true
-            text: "SMC Power"
-            color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.DemiBold
+            Layout.bottomMargin: 2
+            spacing: 10
+            Menu.MenuGlyphTile { glyph: "󰓅"; fontScale: root.uiFontScale }
+            Text {
+              Layout.fillWidth: true
+              text: "SMC Power"
+              color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.DemiBold
+            }
           }
-        }
-        Repeater {
-          model: quickBatteryRoot.smcLoaded ? quickBatteryRoot.smcPower : [{ label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }]
-          delegate: RowLayout {
-            required property var modelData
-            Layout.fillWidth: true
+          Repeater {
+            model: quickBatteryRoot.smcLoaded ? quickBatteryRoot.smcPower : [{ label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }]
+            delegate: RowLayout {
+              required property var modelData
+              Layout.fillWidth: true; Layout.fillHeight: true
+              spacing: 12
+              Text {
+                Layout.fillWidth: true
+                text: modelData.label || ""
+                color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
+              }
+              Text {
+                text: isFinite(modelData.value) ? Number(modelData.value).toFixed(2) + " W" : "–"
+                color: /heatpipe/i.test(modelData.label || "") ? Style.orange : Style.m3onSurface
+                font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
+              }
+            }
+          }
+          // Charger input (SMC): the USB-C PD level the adapter negotiated (20 / 15 / 9 V) and what it draws.
+          RowLayout {
+            visible: quickBatteryRoot.smcLoaded && isFinite(quickBatteryRoot.chargerV)
+            Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 12
             Text {
               Layout.fillWidth: true
-              text: modelData.label || ""
+              text: "Charger Input"
               color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
             }
             Text {
-              text: isFinite(modelData.value) ? Number(modelData.value).toFixed(2) + " W" : "–"
-              color: /heatpipe/i.test(modelData.label || "") ? Style.orange : Style.m3onSurface
+              text: quickBatteryRoot.chargerV >= 1
+                ? quickBatteryRoot.chargerV.toFixed(2) + " V · " + (isFinite(quickBatteryRoot.chargerA) ? quickBatteryRoot.chargerA.toFixed(2) : "–") + " A"
+                : "unplugged"
+              color: quickBatteryRoot.chargerV >= 1 ? Style.m3onSurface : Style.m3onSurfaceVariant
               font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
             }
           }
         }
-        // Charger input (SMC): the USB-C PD level the adapter negotiated (20 / 15 / 9 V) and what it draws.
-        RowLayout {
-          visible: quickBatteryRoot.smcLoaded && isFinite(quickBatteryRoot.chargerV)
-          Layout.fillWidth: true
-          spacing: 12
-          Text {
+      }
+
+      // Sleep, one grid: per mode the ticks of its measured battery sleeps (≥ 30 min, 0–4 W) and their time-weighted mean
+      // over the first two columns, W and %/h (units in the cells: no head row) in the last two; the idle table shares those columns; the kernel properties.
+      Rectangle {
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
+        visible: quickBatteryRoot.sleepMode.steps.length > 0
+        implicitHeight: sleepCol.implicitHeight + 2 * Style.menuCardPad
+        radius: Style.menuRadiusLg
+        color: Style.m3container
+        ColumnLayout {
+          id: sleepCol
+          anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+          anchors.margins: Style.menuCardPad
+          spacing: 6
+          readonly property int firstW: Math.round(root.fontPx(11) * 6.2)
+          readonly property int lastW: Math.round(root.fontPx(9) * 9.4)
+          readonly property real colW: (width - firstW - 4 * 12) / 4   // the idle table's columns
+          RowLayout {
             Layout.fillWidth: true
-            text: "Charger Input"
-            color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
+            Layout.bottomMargin: 2
+            spacing: 10
+            Menu.MenuGlyphTile { glyph: "󰤄"; tint: quickBatteryRoot.modeColor(quickBatteryRoot.curMode); fontScale: root.uiFontScale }
+            Text {
+              text: "Sleep"
+              color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.DemiBold
+            }
+            Text {   // the last measured sleep (was a chip beside the holds)
+              Layout.fillWidth: true
+              horizontalAlignment: Text.AlignRight
+              text: quickBatteryRoot.lastSleep
+              color: quickBatteryRoot.modeColor((quickBatteryRoot.sleeps[quickBatteryRoot.sleeps.length - 1] || {}).mode)
+              font.family: root.uiSans; font.pixelSize: root.fontPx(10)
+              elide: Text.ElideRight
+            }
           }
-          Text {
-            text: quickBatteryRoot.chargerV >= 1
-              ? quickBatteryRoot.chargerV.toFixed(2) + " V · " + (isFinite(quickBatteryRoot.chargerA) ? quickBatteryRoot.chargerA.toFixed(2) : "–") + " A"
-              : "unplugged"
-            color: quickBatteryRoot.chargerV >= 1 ? Style.m3onSurface : Style.m3onSurfaceVariant
-            font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
+          Repeater {
+            model: quickBatteryRoot.sleepMode.steps
+            delegate: RowLayout {
+              id: modeRow
+              required property var modelData
+              readonly property var m: quickBatteryRoot.modeStats[modelData.name]
+              readonly property color tint: quickBatteryRoot.stepColor(modelData)
+              Layout.fillWidth: true
+              spacing: 12
+              Row {
+                Layout.preferredWidth: sleepCol.firstW
+                spacing: 7
+                Rectangle {
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: root.fontPx(8); height: width; radius: width / 2
+                  color: modeRow.modelData.state === "on" ? modeRow.tint : "transparent"
+                  border.width: modeRow.modelData.state === "on" ? 0 : 1.5
+                  border.color: Qt.alpha(modeRow.tint, modeRow.modelData.state === "off" ? 0.5 : 1)
+                }
+                Text {
+                  text: modeRow.modelData.name
+                  color: modeRow.modelData.state === "off" ? Style.m3onSurfaceVariant : Style.m3onSurface
+                  font.family: root.uiSans; font.pixelSize: root.fontPx(11)
+                  font.weight: modeRow.modelData.state === "on" ? Font.DemiBold : Font.Medium
+                }
+              }
+              Item {
+                id: wbar
+                Layout.fillWidth: true
+                implicitHeight: root.fontPx(14)
+                Rectangle {
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: parent.width; height: 2; radius: 1
+                  color: Style.menuMeterTrack
+                }
+                Repeater {   // one tick per sleep
+                  model: modeRow.m ? modeRow.m.dots : []
+                  delegate: Rectangle {
+                    required property var modelData
+                    x: Math.min(wbar.width - 2, modelData.w / quickBatteryRoot.wattAxis * wbar.width)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1.5; height: 8
+                    color: Qt.alpha(modeRow.tint, 0.3)
+                  }
+                }
+                Rectangle {   // mean
+                  visible: !!modeRow.m
+                  x: modeRow.m ? Math.min(1, modeRow.m.w / quickBatteryRoot.wattAxis) * wbar.width - 1.5 : 0
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: 3; height: wbar.height; radius: 1.5
+                  color: modeRow.tint
+                }
+              }
+              Repeater {
+                model: modeRow.m ? [modeRow.m.w.toFixed(2) + " W", modeRow.m.pctH.toFixed(1) + " %/h"] : [modeRow.modelData.note]
+                delegate: Text {
+                  required property string modelData
+                  required property int index
+                  Layout.preferredWidth: modeRow.m ? sleepCol.colW : 2 * sleepCol.colW + 12
+                  horizontalAlignment: Text.AlignRight
+                  text: modelData
+                  color: modeRow.m ? Style.m3onSurface : modeRow.tint
+                  font.family: root.uiSans; font.features: Style.fontTabular
+                  font.pixelSize: root.fontPx(modeRow.m ? 11 : 10); font.weight: modeRow.m && index === 0 ? Font.DemiBold : Font.Normal
+                }
+              }
+            }
+          }
+          RowLayout {   // watt axis
+            Layout.fillWidth: true
+            Layout.topMargin: -3
+            spacing: 12
+            Item { Layout.preferredWidth: sleepCol.firstW; implicitHeight: 1 }
+            Item {
+              Layout.fillWidth: true
+              implicitHeight: root.fontPx(8) + 3
+              Repeater {
+                model: [0, 1, 2, 3, 4]
+                delegate: Text {
+                  required property int modelData
+                  x: Math.max(0, Math.min(parent.width - width, modelData / 4 * parent.width - width / 2))
+                  text: modelData + (modelData === 4 ? " W" : "")
+                  color: Style.m3onSurfaceVariant
+                  font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(8)
+                }
+              }
+            }
+            Text {
+              Layout.preferredWidth: 2 * sleepCol.colW + 12
+              horizontalAlignment: Text.AlignRight
+              readonly property var m: quickBatteryRoot.modeStats[quickBatteryRoot.curMode]
+              text: m ? m.n + " sleeps · 8 h ≈ " + Math.round(m.pctH * 8) + " %" : ""
+              color: Style.m3onSurfaceVariant
+              font.family: root.uiSans; font.pixelSize: root.fontPx(8)
+            }
+          }
+          Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.menuHairline }
+          GridLayout {
+            Layout.fillWidth: true
+            columns: 5
+            columnSpacing: 12
+            rowSpacing: 2
+            Item { Layout.preferredWidth: sleepCol.firstW; Layout.maximumWidth: sleepCol.firstW; implicitHeight: 1 }
+            Repeater {
+              model: quickBatteryRoot.idleCols
+              delegate: Menu.MenuCaption {
+                required property string modelData
+                Layout.fillWidth: true; Layout.preferredWidth: 1
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideNone
+                text: modelData
+                font.pixelSize: root.fontPx(8)
+              }
+            }
+            Repeater {
+              model: ["battery", "ac"]
+              delegate: Text {
+                required property string modelData
+                required property int index
+                readonly property bool now: (quickBatteryRoot.sleepMode.idle || {}).source === modelData
+                Layout.row: 1 + index; Layout.column: 0
+                Layout.preferredWidth: sleepCol.firstW; Layout.maximumWidth: sleepCol.firstW
+                text: (modelData === "ac" ? "On AC" : "Battery") + (now ? "  ·  now" : "")
+                color: now ? Style.m3onSurface : Style.m3onSurfaceVariant
+                font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.weight: now ? Font.DemiBold : Font.Normal
+              }
+            }
+            Repeater {
+              model: 8
+              delegate: Text {
+                required property int index
+                readonly property string source: index < 4 ? "battery" : "ac"
+                readonly property bool now: (quickBatteryRoot.sleepMode.idle || {}).source === source
+                readonly property string cell: quickBatteryRoot.idleCell(source, quickBatteryRoot.idleCols[index % 4])
+                Layout.row: 1 + Math.floor(index / 4); Layout.column: 1 + index % 4
+                Layout.fillWidth: true; Layout.preferredWidth: 1
+                horizontalAlignment: Text.AlignRight
+                text: cell
+                color: cell === "held" || quickBatteryRoot.idlePaused(source) ? Style.orange : now ? Style.m3onSurface : Style.m3onSurfaceVariant
+                font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(11)
+                font.weight: now ? Font.Medium : Font.Normal
+              }
+            }
+          }
+          Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Style.menuHairline }
+          // key | value | key | value: the left value takes the slack (and elides), the rest keep their width.
+          GridLayout {
+            Layout.fillWidth: true
+            columns: 4
+            columnSpacing: 8
+            rowSpacing: 3
+            Repeater {
+              model: quickBatteryRoot.sleepMode.facts
+              delegate: Text {
+                required property string modelData
+                required property int index
+                readonly property bool key: index % 2 === 0
+                Layout.fillWidth: index % 4 === 1
+                Layout.leftMargin: index % 4 === 2 ? 20 : 0
+                Layout.alignment: key ? Qt.AlignLeft : Qt.AlignRight
+                horizontalAlignment: Text.AlignRight
+                text: modelData
+                textFormat: Text.PlainText
+                color: key ? Style.m3onSurfaceVariant : Style.m3onSurface
+                font.family: Style.fontData; font.pixelSize: root.fontPx(9); font.weight: key ? Font.Normal : Font.Medium
+                elide: Text.ElideRight
+              }
+            }
           }
         }
       }

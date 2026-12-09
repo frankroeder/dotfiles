@@ -13,8 +13,9 @@
 #   asahi-idle wake   hypridle on-resume / after_sleep: undo every step
 #   asahi-idle keys   30 s keys-off listener on-resume (any input, pointer too): relight the keyboard only
 #   asahi-idle sleep  manual suspend (bind, launcher); refused (exit 1) while an external is on
-#   asahi-idle mark   before_sleep: note time, charge, charger; the first wake after resume logs the drain
+#   asahi-idle mark   before_sleep: note time, charge, sleep mode, charger; the first wake after resume logs the drain
 #   asahi-idle why    what keeps the session awake right now
+#   asahi-idle modes  how deep this boot can sleep (kernel sleep properties, key=value)
 #
 # A step still running when wake fires (saver start takes seconds) re-runs
 # wake afterwards, so nothing lands on an active session.
@@ -42,6 +43,10 @@ locking="$(runtime_dir)/asahi-idle-locking"
 failed_note="$(runtime_dir)/asahi-idle-suspend-failed"
 sleep_mark="$(runtime_dir)/asahi-idle-sleep-mark"
 log_file="${XDG_STATE_HOME:-$HOME/.local/state}/asahi/idle.log"
+sys="${ASAHI_SYS_ROOT:-}"   # fake / for tests
+# Idle thresholds in seconds: saver dim off (saver 0 = none); `off` sleeps a minute later. hypridle.conf fires at each.
+idle_battery=(0 150 300)
+idle_ac=(180 300 600)
 
 log() {
   mkdir -p "${log_file%/*}"
@@ -61,10 +66,11 @@ suspend_failed() {
 # First wake after a suspend: what the sleep cost (s2idle drain; a gain means it charged). The gauge reads
 # stale (too high) for 30-90 s after resume, so the charge is read again 90 s later, in the background
 # (the wake must not wait), minus what the awake system drew meanwhile (|power_now| x 90 s). A sleep
-# that saw the charger, at mark or at wake, is logged "on AC" without that correction.
+# that saw the charger, at mark or at wake, is logged "on AC" without that correction. The line ends in the mode the
+# kernel slept in (mem_sleep at the mark: "in s2idle" / "in deep"; lines before 2026-12-09 have none, all s2idle).
 log_sleep_drain() {
-  local t0 e0 ac t1 e1 dt
-  read -r t0 e0 ac <"$sleep_mark" || true
+  local t0 e0 mode ac t1 e1 dt
+  read -r t0 e0 mode ac <"$sleep_mark" || true
   rm -f "$sleep_mark"
   t1=$(date +%s)
   dt=$((t1 - ${t0:-0}))
@@ -80,7 +86,7 @@ log_sleep_drain() {
     if ((t2 - t1 > 120)); then t2=$t1 e2=$e1; fi
     log "slept $((dt / 3600))h$((dt % 3600 / 60))m${ac:+ on AC}, $(awk -v a="${e0:-0}" -v b="$e2" -v p="$p" -v w=$((t2 - t1)) \
       -v ac="$ac" -v t="$dt" 'BEGIN { if (p < 0) p = -p; d = (a - b - (ac ? 0 : p * w / 3600)) / 1e6
-        if (d > 0) printf "used %.2f Wh (%.2f W)", d, d * 3600 / t; else printf "gained %.2f Wh", -d }')"
+        if (d > 0) printf "used %.2f Wh (%.2f W)", d, d * 3600 / t; else printf "gained %.2f Wh", -d }') in ${mode:-unknown}"
   ) </dev/null >/dev/null 2>&1 &
 }
 
@@ -131,7 +137,8 @@ fi
 if [ "$cmd" = mark ]; then
   ac=""
   if on_ac; then ac=ac; fi
-  echo "$(date +%s) $(battery_uwh) $ac" >"$sleep_mark"
+  mode=$(sed -n 's/.*\[\(.*\)\].*/\1/p' "$sys/sys/power/mem_sleep" 2>/dev/null) || true
+  echo "$(date +%s) $(battery_uwh) ${mode:-unknown} $ac" >"$sleep_mark"
   exit 0
 fi
 
@@ -178,7 +185,7 @@ if [ "$cmd" = why ] && [ "${2:-}" = --json ]; then
     hyprctl clients -j 2>/dev/null \
       | jq -c '.[] | select(.inhibitingIdle) | {kind: "window", who: .class, why: .title, address}' || true
     systemd-inhibit --list --json=short 2>/dev/null \
-      | jq -c '.[] | select(.mode == "block" and (.what | test("idle|sleep"))) | {kind: "inhibitor", who, why}' || true
+      | jq -c '.[] | select(.mode == "block" and (.what | test("idle|sleep"))) | {kind: "inhibitor", who, why, what}' || true
     busctl --user tree --list org.freedesktop.impl.portal.desktop.gtk 2>/dev/null \
       | awk -F/ '$6 == "request" && NF == 9 { print $7 }' | sort -u | while read -r sender; do
         comm=$(busctl --user status ":${sender//_/.}" 2>/dev/null | sed -n 's/^Comm=//p')
@@ -199,6 +206,27 @@ if [ "$cmd" = release ]; then
   busctl --user tree --list org.freedesktop.impl.portal.desktop.gtk 2>/dev/null | grep "/request/$sender/" | while read -r path; do
     busctl --user call org.freedesktop.impl.portal.desktop.gtk "$path" org.freedesktop.impl.portal.Request Close || true
   done
+  exit 0
+fi
+
+# How deep this boot can sleep, key=value lines (Battery pane's Sleep card; fixed within a boot but the source). mem_sleep brackets
+# the mode a suspend uses. tested = the device tree's apple,sleep-tested: deep is the default; apple_sleep's deep only
+# offers it on an untested chip. next = the newest other installed kernel whose tree for this board has the flag.
+if [ "$cmd" = modes ]; then
+  for f in power/mem_sleep power/state power/disk module/apple_sleep/parameters/deep module/apple_sleep/parameters/untested_commit; do
+    echo "${f##*/}=$(cat "$sys/sys/$f" 2>/dev/null)"
+  done
+  # Trailing slash: /proc/device-tree is a symlink, find would stop at it.
+  echo "tested=$(find "$sys/proc/device-tree/" -name apple,sleep-tested -print -quit 2>/dev/null)"
+  echo "kernel=$(uname -r)"
+  # compatible = board, chip, …: apple,j414s + apple,t6020 → t6020-j414s.dtb
+  dtb=$(tr '\0' '\n' 2>/dev/null <"$sys/proc/device-tree/compatible" | sed -n '1h;2{G;s/apple,\(.*\)\napple,\(.*\)/\1-\2.dtb/p}') || true
+  echo "next=$(grep -la apple,sleep-tested "$sys"/usr/lib/modules/*/dtb/apple/"$dtb" 2>/dev/null \
+    | awk -F/ '{ print $(NF - 3) }' | grep -vx "$(uname -r)" | sort -V | sed -n '$p')"
+  # The idle steps (Sleep card timeline) and which set applies now.
+  echo "idle_battery=${idle_battery[*]}"
+  echo "idle_ac=${idle_ac[*]}"
+  if on_ac; then echo source=ac; else echo source=battery; fi
   exit 0
 fi
 
@@ -233,12 +261,12 @@ if [ "$cmd" = sleep ]; then
 fi
 
 if [ "$cmd" != at ] || [[ ! $secs =~ ^[0-9]+$ ]]; then
-  echo "usage: $0 at <idle seconds> | $0 wake | $0 keys | $0 sleep | $0 mark | $0 why" >&2
+  echo "usage: $0 at <idle seconds> | $0 wake | $0 keys | $0 sleep | $0 mark | $0 why | $0 modes" >&2
   exit 2
 fi
 
 # t = (saver dim off) in idle seconds; saver 0 = no screensaver.
-if on_ac; then source=ac; t=(180 300 600); else source=battery; t=(0 150 300); fi
+if on_ac; then source=ac; t=("${idle_ac[@]}"); else source=battery; t=("${idle_battery[@]}"); fi
 if ((secs >= t[2])); then step=off
 elif ((secs >= t[1])); then step=dim
 elif ((t[0] > 0 && secs >= t[0])); then step=saver

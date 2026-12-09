@@ -22,6 +22,9 @@ export CALLS="$tmp/calls" XDG_RUNTIME_DIR="$run" XDG_STATE_HOME="$tmp/state" PAT
 export FAKE_LID=false FAKE_MON="$edp" FAKE_SUSPEND_FAILED=0 WAKE_AFTER=0 ASAHI_PSY_DIR="$tmp/psy" ASAHI_SUSPEND_STATS="$tmp/stats"
 # On AC: thresholds saver 180, dim 300, off 600 (the real /sys would make the test follow the charger).
 mkdir -p "$tmp/psy/ac" "$tmp/psy/macsmc-battery" && echo Mains >"$tmp/psy/ac/type" && echo 1 >"$tmp/psy/ac/online"
+# Fake / for the sleep mode (mark, modes).
+export ASAHI_SYS_ROOT="$tmp/root"
+mkdir -p "$tmp/root/sys/power" && echo "[s2idle] deep" >"$tmp/root/sys/power/mem_sleep"
 
 # Siblings log their call; clamshell / stay-awake status follow flag files.
 for s in asahi-screensaver asahi-dpms asahi-idle-brightness; do
@@ -170,17 +173,17 @@ echo 1007380 >"$run/now"; echo 49800000 >"$bat/energy_now"
 printf '#!/bin/sh\necho 1007470 >%s/now; echo 49000000 >%s/energy_now; echo -6000000 >%s/power_now\n' "$run" "$bat" "$bat" >"$run/on-sleep-90"
 chmod +x "$run/on-sleep-90"
 idle wake
-drained 'slept 2h3m, used 0.85 Wh (0.41 W)' && [ ! -e "$run/asahi-idle-sleep-mark" ] \
+drained 'slept 2h3m, used 0.85 Wh (0.41 W) in s2idle$' && [ ! -e "$run/asahi-idle-sleep-mark" ] \
   && pass "sleep drain: read 90 s after the wake, minus the awake draw" || fail_at "sleep drain: $(tail -n 2 "$idle_log")"
 echo 1 >"$tmp/psy/ac/online"
 echo 2000000 >"$run/now"; echo 40000000 >"$bat/energy_now"
 idle mark
-[ "$(cat "$run/asahi-idle-sleep-mark")" = "2000000 40000000 ac" ] && pass "mark records time, charge and the charger" \
+[ "$(cat "$run/asahi-idle-sleep-mark")" = "2000000 40000000 s2idle ac" ] && pass "mark records time, charge, sleep mode, charger" \
   || fail_at "mark: $(cat "$run/asahi-idle-sleep-mark")"
 echo 2003600 >"$run/now"
 printf '#!/bin/sh\necho 2003690 >%s/now; echo 41000000 >%s/energy_now\n' "$run" "$bat" >"$run/on-sleep-90"
 idle wake
-drained 'slept 1h0m on AC, gained 1.00 Wh' && pass "sleep on the charger: tagged, no awake correction" \
+drained 'slept 1h0m on AC, gained 1.00 Wh in s2idle$' && pass "sleep on the charger: tagged, no awake correction" \
   || fail_at "AC sleep: $(tail -n 2 "$idle_log")"
 grep -q 'Slept without' "$CALLS" && fail_at "woke locked, yet a no-lock card" || pass "wake after a locked sleep: no card"
 # The lock did not come up before sleep (omarchy-system-sleep-lock's report): a critical card at wake.
@@ -201,12 +204,30 @@ SI
 chmod +x "$fake/systemd-inhibit"
 : >"$run/stay-awake"
 json=$(idle why --json)
-if jq -e 'length == 2 and .[0].kind == "stay-awake" and .[1] == {kind: "inhibitor", who: "mpv", why: "Playing video"}' <<<"$json" >/dev/null; then
+if jq -e 'length == 2 and .[0].kind == "stay-awake" and .[1] == {kind: "inhibitor", who: "mpv", why: "Playing video", what: "idle"}' <<<"$json" >/dev/null; then
   pass "why --json: stay-awake and logind blocks as rows (delays left out)"
 else
   fail_at "why --json: $json"
 fi
 rm -f "$run/stay-awake" "$fake/systemd-inhibit"
+# modes (Battery pane's Sleep card) on a fake tree: the device tree sits behind a symlink like /proc/device-tree (find
+# stopped at it: "tested" stayed empty), next = the other installed kernel whose tree for this board has the flag.
+sys="$tmp/root2"
+mkdir -p "$sys/sys/power" "$sys/sys/module/apple_sleep/parameters" "$sys/sys/firmware/dt/soc/sleep" "$sys/proc" \
+  "$sys/usr/lib/modules/9.9.8-old/dtb/apple" "$sys/usr/lib/modules/9.9.9-new/dtb/apple"
+echo "s2idle [deep]" >"$sys/sys/power/mem_sleep"
+echo "freeze mem" >"$sys/sys/power/state"
+echo N >"$sys/sys/module/apple_sleep/parameters/deep"
+printf 'apple,j414s\0apple,t6020\0apple,arm-platform\0' >"$sys/sys/firmware/dt/compatible"
+: >"$sys/sys/firmware/dt/soc/sleep/apple,sleep-tested"
+ln -s ../sys/firmware/dt "$sys/proc/device-tree"
+echo plain >"$sys/usr/lib/modules/9.9.8-old/dtb/apple/t6020-j414s.dtb"
+echo "apple,sleep-tested" >"$sys/usr/lib/modules/9.9.9-new/dtb/apple/t6020-j414s.dtb"
+out=$(ASAHI_SYS_ROOT="$sys" idle modes)
+grep -qx 'mem_sleep=s2idle \[deep\]' <<<"$out" && grep -qx 'state=freeze mem' <<<"$out" && grep -qx 'disk=' <<<"$out" \
+  && grep -qx 'deep=N' <<<"$out" && grep -q '^tested=.*/apple,sleep-tested$' <<<"$out" && grep -qx 'next=9.9.9-new' <<<"$out" \
+  && grep -qx 'idle_battery=0 150 300' <<<"$out" && grep -qx 'idle_ac=180 300 600' <<<"$out" && grep -qx 'source=ac' <<<"$out" \
+  && pass "modes: sleep properties, the tested flag behind the symlink, the kernel that brings it" || fail_at "modes: $out"
 idle release 'x; rm -rf /' 2>/dev/null && fail_at "release took a bad sender" || pass "release refuses anything but a portal sender id"
 
 # Claude Code hooks: one marker per session_id (sanitized), silent, exit 0; a count file for the bar, gone at 0.
