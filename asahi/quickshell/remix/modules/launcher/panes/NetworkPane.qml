@@ -68,9 +68,14 @@ Item {
   property bool passReveal: false
   property string passwordError: ""
   property string connectingSsid: ""
+  // OpenConnect login (TUHH): the passphrase dialog with a username row; vpnPrompt = the profile while it asks. The
+  // password lives here only until the helper's stdin took it.
+  property var vpnPrompt: null
+  property string vpnPromptUser: ""
+  property string vpnPass: ""
 
-  // NetworkManager VPN / WireGuard profiles. TUHH is NM-openconnect
-  // (`tuhhvpn` → `nmcli --ask connection up TUHH-VPN`).
+  // NetworkManager VPN / WireGuard profiles. TUHH is NM-openconnect: its pill opens the login dialog
+  // (`asahi-vpn-openconnect`); `tuhhvpn` (terminal) only while no profile exists, to make one.
   readonly property string vpnTuhhScript: Quickshell.env("HOME") + "/.dotfiles/bin/Linux/tuhhvpn"
   property var vpnProfiles: []
   property var vpnTargets: []
@@ -379,7 +384,7 @@ Item {
       targets = [{
         key: "cli:tuhh",
         label: "TUHH-VPN",
-        detail: "nmcli --ask",
+        detail: "No profile · tuhhvpn sets it up",
         glyph: QuickModels.GLYPH_SHIELD_LOCK,
         gateway: "any1.rz.tuhh.de",
         kind: "openconnect-cli",
@@ -389,12 +394,17 @@ Item {
     quickNetworkRoot.vpnTargets = targets
     quickNetworkRoot.vpnSummary = QuickModels.nmSummary(runnable)
     quickNetworkRoot.maybeFetchPublicIp()
+    // IPC `launcher vpnSignIn <uuid>` (the "VPN dropped" card): that profile's login, once it is listed (the first
+    // calls, from the tool checks, have no profiles yet).
+    const signIn = root.vpnSignInUuid ? targets.find(t => t.uuid === root.vpnSignInUuid) : null
+    if (signIn) {
+      root.vpnSignInUuid = ""
+      if (!signIn.active) quickNetworkRoot.tapVpn(signIn)
+    }
   }
-  function isTuhhTarget(target) {
-    if (!target) return false
-    if (target.kind === "openconnect-cli") return true
-    if (target.label === "TUHH-VPN") return true
-    return (target.gateway || "").indexOf("tuhh.de") !== -1
+  Connections {   // asked while the pane is open: read the list now
+    target: quickNetworkRoot.root
+    function onVpnSignInUuidChanged() { if (quickNetworkRoot.root.vpnSignInUuid) quickNetworkRoot.refreshVpn() }
   }
   function launchTuhhVpn() {
     root.execAndClose([root.binDir + "/asahi-launch-or-focus-tui", quickNetworkRoot.vpnTuhhScript])
@@ -404,15 +414,42 @@ Item {
     vpnListProc.running = true
   }
   function startVpnUp(target) {
-    vpnConnectProc.command = ["nmcli"].concat(target.args || [])
-    quickNetworkRoot.vpnStatus = "Connecting to " + target.label + "…"
+    // OpenConnect: the helper logs in with the dialog's username + password (stdin, written on start; never argv).
+    const login = target.kind === "openconnect"
+    vpnConnectProc.command = login ? [root.binDir + "/asahi-vpn-openconnect", target.uuid, quickNetworkRoot.vpnPromptUser]
+      : ["nmcli"].concat(target.args || [])
+    vpnConnectProc.stdinEnabled = login
+    quickNetworkRoot.vpnStatus = (login ? "Signing in to " : "Connecting to ") + target.label + "…"
     quickNetworkRoot.vpnError = ""
     quickNetworkRoot.vpnBusy = true
     vpnConnectProc.running = true
   }
+  // OpenConnect secrets are agent-only and no GUI secret agent runs (a plain `up` fails): ask here, then the helper
+  // does what `nmcli --ask` did in a terminal. The username comes from the profile (saved there after a login); a
+  // retry after a refused login keeps the one typed.
+  function askVpnLogin(target, why) {
+    quickNetworkRoot.vpnPrompt = target
+    quickNetworkRoot.passwordError = why
+    if (why) { quickNetworkRoot.showPasswordPrompt = true; return }
+    vpnUserProc.command = ["nmcli", "-g", "vpn.user-name", "connection", "show", "uuid", target.uuid]
+    vpnUserProc.running = true
+  }
+  Process {
+    id: vpnUserProc
+    stdout: StdioCollector {
+      onStreamFinished: { quickNetworkRoot.vpnPromptUser = String(text || "").trim(); quickNetworkRoot.showPasswordPrompt = true }
+    }
+  }
+  function submitVpnLogin(user, pass) {
+    const target = quickNetworkRoot.vpnPrompt
+    quickNetworkRoot.vpnPromptUser = user
+    quickNetworkRoot.vpnPass = pass
+    quickNetworkRoot.showPasswordPrompt = false
+    quickNetworkRoot.connectVpn(target)
+  }
   function tapVpn(target) {
     if (!target || quickNetworkRoot.vpnBusy) return
-    if (quickNetworkRoot.isTuhhTarget(target) && !target.active) {
+    if (target.kind === "openconnect-cli") {   // no TUHH profile yet: tuhhvpn makes it (terminal)
       quickNetworkRoot.launchTuhhVpn()
       return
     }
@@ -427,6 +464,10 @@ Item {
       vpnConnectProc.running = true
       return
     }
+    if (target.kind === "openconnect") { quickNetworkRoot.askVpnLogin(target, ""); return }
+    quickNetworkRoot.connectVpn(target)
+  }
+  function connectVpn(target) {
     // Refuse before the handover: a profile without its username used to drop the working VPN first.
     if (QuickModels.needsUsername(target) && target.hasUsername === false) {
       quickNetworkRoot.vpnError = "\"" + target.label + "\" has no username"
@@ -814,19 +855,26 @@ Item {
     command: ["true"]
     stdout: StdioCollector { id: vpnConnOut; waitForEnd: true }
     stderr: StdioCollector { id: vpnConnErr; waitForEnd: true }
+    // asahi-vpn-openconnect: the password, then stdin closes (its read ends).
+    onStarted: if (stdinEnabled) { write(quickNetworkRoot.vpnPass + "\n"); quickNetworkRoot.vpnPass = ""; stdinEnabled = false }
     onExited: function(code) {
       if (quickNetworkRoot.vpnStage === "handover") {
         quickNetworkRoot.vpnStage = ""
         vpnHandover.restart()
         return
       }
+      const target = quickNetworkRoot.vpnPending
       quickNetworkRoot.vpnStage = ""
       quickNetworkRoot.vpnBusy = false
       quickNetworkRoot.vpnPending = null
+      quickNetworkRoot.vpnPass = ""
       if (code !== 0) {
         const output = String(vpnConnErr.text || "") + "\n" + String(vpnConnOut.text || "")
-        quickNetworkRoot.vpnError = output.replace(/\s+/g, " ").trim().slice(0, 140) || "VPN command failed"
+        const why = output.replace(/\s+/g, " ").trim().slice(0, 140)
         quickNetworkRoot.vpnStatus = ""
+        // The helper's 2 = the server refused the login: ask again, with its words.
+        if (code === 2 && target && target.kind === "openconnect") quickNetworkRoot.askVpnLogin(target, why || "Login failed")
+        else quickNetworkRoot.vpnError = why || "VPN command failed"
       } else {
         quickNetworkRoot.vpnError = ""
         quickNetworkRoot.vpnStatus = ""
@@ -1758,8 +1806,10 @@ Item {
     open: quickNetworkRoot.detailOpen
   }
 
-  // Passphrase dialog (scrim + M3 card).
+  // Passphrase dialog (scrim + M3 card); for an OpenConnect login (vpnPrompt) it adds a username row.
   Rectangle {
+    id: passDialog
+    readonly property bool vpnMode: quickNetworkRoot.vpnPrompt !== null
     anchors.fill: parent
     radius: Style.menuRadiusLg
     color: Style.menuDim
@@ -1767,9 +1817,10 @@ Item {
     // Clear the field and hand focus back on hide; otherwise keystrokes go into the invisible input.
     onVisibleChanged: {
       netPassInput.text = ""
+      netUserInput.text = visible ? quickNetworkRoot.vpnPromptUser : ""
       quickNetworkRoot.passReveal = false
-      if (visible) netPassInput.forceActiveFocus()
-      else root.focusLauncherInput()
+      if (visible) (vpnMode && netUserInput.text === "" ? netUserInput : netPassInput).forceActiveFocus()
+      else { quickNetworkRoot.vpnPrompt = null; root.focusLauncherInput() }
     }
     z: 20
     MouseArea { anchors.fill: parent; onClicked: if (netPassInput.text === "") quickNetworkRoot.showPasswordPrompt = false }
@@ -1782,7 +1833,13 @@ Item {
       MouseArea { anchors.fill: parent }
       ColumnLayout {
         id: passCol
-        readonly property bool passOk: QuickModels.passphraseOk(quickNetworkRoot.pendingSec, netPassInput.text)
+        readonly property bool passOk: passDialog.vpnMode ? netUserInput.text.trim() !== "" && netPassInput.text !== ""
+          : QuickModels.passphraseOk(quickNetworkRoot.pendingSec, netPassInput.text)
+        function submit() {
+          if (!passOk) return
+          if (passDialog.vpnMode) quickNetworkRoot.submitVpnLogin(netUserInput.text.trim(), netPassInput.text)
+          else quickNetworkRoot.doConnect(quickNetworkRoot.pendingSsid, netPassInput.text)
+        }
         anchors.fill: parent
         anchors.margins: 20
         spacing: 10
@@ -1793,18 +1850,55 @@ Item {
           Text {
             Layout.fillWidth: true
             textFormat: Text.PlainText
-            text: quickNetworkRoot.pendingSsid
+            text: passDialog.vpnMode ? quickNetworkRoot.vpnPrompt.label : quickNetworkRoot.pendingSsid
             color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(14); font.weight: Font.DemiBold; elide: Text.ElideRight
           }
         }
         Secondary {
-          readonly property bool bad: netPassInput.text !== "" && !passCol.passOk
+          readonly property bool bad: !passDialog.vpnMode && netPassInput.text !== "" && !passCol.passOk
           Layout.fillWidth: true
           text: quickNetworkRoot.passwordError && netPassInput.text === "" ? quickNetworkRoot.passwordError
+            : passDialog.vpnMode ? "Sign in to " + (quickNetworkRoot.vpnPrompt.gateway || quickNetworkRoot.vpnPrompt.label)
             : bad ? (QuickModels.wifiSecurityLabel(quickNetworkRoot.pendingSec) === "WEP" ? "WEP key: 5 or 13 characters, or 10 or 26 hex digits"
               : "8–63 characters, or 64 hex digits")
             : "Enter the network passphrase"
           color: quickNetworkRoot.passwordError && netPassInput.text === "" ? Style.red : bad ? Style.orange : Style.m3onSurfaceVariant
+        }
+        Rectangle {   // username (OpenConnect login only)
+          visible: passDialog.vpnMode
+          Layout.fillWidth: true
+          Layout.preferredHeight: root.fieldH
+          radius: Style.menuRadiusFull
+          color: Style.m3containerHigh
+          border.width: netUserInput.activeFocus ? Style.focusRingWidth : 0
+          border.color: Style.focusRing
+          Text {
+            anchors.fill: netUserInput
+            verticalAlignment: Text.AlignVCenter
+            visible: netUserInput.text === ""
+            text: "Username"
+            color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(12)
+          }
+          TextInput {
+            id: netUserInput
+            anchors.fill: parent
+            anchors.leftMargin: 16; anchors.rightMargin: 16
+            color: Style.m3onSurface
+            font.family: root.uiSans
+            font.pixelSize: root.fontPx(12)
+            verticalAlignment: TextInput.AlignVCenter
+            // Same rule as the password field: no key leaves the dialog. Return / Tab go on to the password.
+            Keys.onPressed: event => {
+              if (event.key === Qt.Key_Escape) { quickNetworkRoot.showPasswordPrompt = false; event.accepted = true }
+              else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Tab) {
+                netPassInput.forceActiveFocus(); event.accepted = true
+              }
+              else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Backtab)
+                event.accepted = true
+              else if ((event.key === Qt.Key_Left && cursorPosition === 0)
+                       || (event.key === Qt.Key_Right && cursorPosition === text.length)) event.accepted = true
+            }
+          }
         }
         Rectangle {
           Layout.fillWidth: true
@@ -1813,6 +1907,13 @@ Item {
           color: Style.m3containerHigh
           border.width: netPassInput.activeFocus ? Style.focusRingWidth : 0
           border.color: Style.focusRing
+          Text {
+            anchors.fill: netPassInput
+            verticalAlignment: Text.AlignVCenter
+            visible: passDialog.vpnMode && netPassInput.text === ""
+            text: "Password"
+            color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(12)
+          }
           TextInput {
             id: netPassInput
             anchors.fill: parent
@@ -1828,9 +1929,10 @@ Item {
               if (event.key === Qt.Key_Escape) { quickNetworkRoot.showPasswordPrompt = false; event.accepted = true }
               // Not onAccepted: Return would still bubble on.
               else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (passCol.passOk) quickNetworkRoot.doConnect(quickNetworkRoot.pendingSsid, text)
+                passCol.submit()
                 event.accepted = true
               }
+              else if (event.key === Qt.Key_Backtab && passDialog.vpnMode) { netUserInput.forceActiveFocus(); event.accepted = true }
               // Tab would move focus to the launcher: the rest of the passphrase landed, readable, in its search field.
               else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
                 event.accepted = true
@@ -1853,7 +1955,7 @@ Item {
           Pill {
             icon: "󰌷"; label: "Connect"; bg: Style.m3primary; fg: Style.m3onPrimary
             enabled: passCol.passOk; opacity: enabled ? 1 : 0.4
-            onClicked: quickNetworkRoot.doConnect(quickNetworkRoot.pendingSsid, netPassInput.text)
+            onClicked: passCol.submit()
           }
         }
       }

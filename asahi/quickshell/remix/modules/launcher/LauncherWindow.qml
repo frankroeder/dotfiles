@@ -1520,6 +1520,13 @@ Scope {
     root.backupStartPath = path
     if (!(root.shouldShow && root.quickMode && root.quickPaneKey === "backup")) root.openQuick("backup")
   }
+  // Network pane with the OpenConnect login of a profile (IPC `launcher vpnSignIn <uuid>`: the "VPN dropped" card's
+  // Reconnect); the pane takes the uuid once its VPN list is read.
+  property string vpnSignInUuid: ""
+  function openVpnSignIn(uuid) {
+    root.vpnSignInUuid = uuid
+    if (!(root.shouldShow && root.quickMode && root.quickPaneKey === "network")) root.openQuick("network")
+  }
 
   function closeLauncher() {
     shouldShow = false

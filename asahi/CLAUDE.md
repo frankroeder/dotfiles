@@ -230,6 +230,10 @@ relabel filter.
   session; state in `/var/lib/upower/charging-threshold-status`); on = sysfs 75/80 (hwdb `CHARGE_LIMIT`), off = 100/100.
   Read on open / after a change, never polled. Another end = udev `ENV{CHARGE_LIMIT}="start,end"` on `macsmc-battery`
   (see `/usr/libexec/aurora/upower-charge-limit-migrate`); no stepper. SMC is CHLS (end 10–99 holds, start = end − 5).
+  CHLS only stops charging: above the end it stays ("Not charging" at 99 % for hours, 2026-12-10). Hold also writes
+  `charge_behaviour` `auto-discharge` (Aurora macsmc, out of tree: drains on the charger to the end, then holds), Full
+  `auto`; the pane reads the mode on open ("Draining to 80% on the charger"). Root-only on add:
+  `asahi/udev/99-asahi-charge-behaviour.rules` (`./install.sh asahi-charge-limit`, sudo) gives wheel write; doctor checks it.
 - **Keyboard / display brightness**: kbd `XF86Search` / `XF86LaunchA`, display `XF86MonBrightness*` (Shift = fine).
   Display % is perceptual, `(level / max)^(1/2)` (`BRIGHTNESS_EXP` in `lib/common.sh`; `brightnessctl -e2` in the Displays
   slider; level 79 of 500 = 40 %): keys `perceptual_step` from the shown % and move ≥ 1 level per press (level 1 = 4 %;
@@ -374,7 +378,11 @@ relabel filter.
   TrayPanel's menu button (TrayPanel pauses its grab until `menuClosed`). One `QsMenuOpener` per level (three):
   re-pointing a single opener at a submenu released the parent menu and with it the submenu entry (empty list).
   `entry.triggered()` clicks. Tested on a private bus with a fake SNI + dbusmenu (check, separator, submenu, disabled). `HyprlandFocusGrab` dies on `focusable: false`. Attention dot static (pulse = per-frame redraw).
-  Menu positions are window coords (`mapToItem(null, …)`).
+  Menu positions are window coords (`mapToItem(null, …)`). Icons = `TrayIcon.qml`: Papirus panel / symbolic icons are
+  white / grey for a dark panel (Telegram, Nextcloud, Grok Bot) and Qt never recolours them, so
+  `shaders/tray_mono.frag` (`.qsb`: `qsb --glsl 300es,330 --hlsl 50 --msl 12`) inks an icon whose coloured share of its
+  12×12 samples is ≤ 0.5 with the bar's ink (red badges stay); colourful icons are untouched. No layer: the Image is the
+  texture. Offscreen QPA renders no ShaderEffect: check in a nested Hyprland.
 - **Bar = click to act, event-driven**: chips answer a press at once (`HoverTint { down: …pressed }`,
   `Style.barStripPress`); CPU / RAM / temp / mic / volume / battery values carry a 2 px level bar (his pick from the
   2026-11-20 variants Terminal / Dots / Levels: Levels only, layout kept; renders in
@@ -1391,7 +1399,7 @@ relabel filter.
   `aurora-power-modes` (`/etc/aurora/power-modes.conf`: `low_power_mode = never | always | battery | adapter`, default
   never; `/usr/share/doc/aurora-power-budget`); `tuned` installed but inactive, schedutil, global `cpufreq/boost` 1.
   Measured here 12-10 (kernel `apple-clpc`): Saver caps the P cores at 2.4 of 3.5 GHz (1 thread −30 %, 12 threads −24 %),
-  Performance = Balanced (no difference) → one "Low Power" chip in the facts row, Charge = Hold / Full pills in the hero (a segmented control: rejected) (his call; also `Style.reduceMotion` + compositor saver),
+  Performance = Balanced (no difference) → one "Low Power" pill beside Hold / Full in the hero (12-10: as a facts-row chip it read as no button) (a segmented control: rejected) (his call; also `Style.reduceMotion` + compositor saver),
   hover = summary in the hint line. Before: Saver / Balanced / Performance pills in the Battery pane hero (`powerprofilesctl get` on open, `set` on click,
   no polkit prompt for the active session; hidden without the daemon); nothing switches by itself (`low_power_mode` stays `never`:
   his call 12-10); the Low battery card (20 %) asks "Low Power / Not now" (`BatteryAlerts.qml`, `notify-send -A`; the
@@ -1448,8 +1456,11 @@ relabel filter.
   (`BarModel.vpnDropped` on BarData's net samples: NM profile gone, same link still up; silent for his own off — the
   pane's or `tuhhvpn down` (touches `$XDG_RUNTIME_DIR/asahi-vpn-off`), stamped `vpnOffAt` no earlier than 15 s before the
   last sample that saw the VPN up (not 15 s of clock: a late sample toasted) — or 30 s of a wake; external tunnels
-  never). Reconnect on an OpenConnect profile (TUHH) opens `nmcli --ask connection up` in a terminal: its secrets are
-  agent-only and no GUI agent runs (a plain `up` always failed).
+  never). OpenConnect (TUHH): secrets are agent-only and no GUI agent runs (a plain `up` always fails) → the pane's pill
+  and the toast's Reconnect (IPC `launcher vpnSignIn <uuid>`) open the Wi-Fi passphrase card in VPN mode (username +
+  password) → `asahi-vpn-openconnect` (`openconnect --authenticate`, password on stdin, then `nmcli … passwd-file`
+  on a pipe; exit 2 = refused → the card again with the server's line; username saved as `vpn.user-name`). `tuhhvpn`
+  in a terminal only while no profile exists. Test `asahi/bin/asahi_vpn_openconnect_test.sh`.
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).

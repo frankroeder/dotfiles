@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# OpenConnect VPN up without a terminal: the Network pane's sign-in card runs it (username in argv, password on stdin).
+# openconnect --authenticate logs in, as `nmcli --ask` does; NetworkManager gets the session (cookie, gateway, gwcert,
+# resolve: agent-owned secrets, flags 2) from nmcli's passwd-file on a pipe. Only the username is kept (vpn.user-name).
+# Only gateway / protocol / useragent of vpn.data are passed on (TUHH needs no more).
+# Exit 2 = the server refused the login (the pane asks again), 1 = anything else.
+#
+# Usage: printf '%s\n' "$PASS" | asahi-vpn-openconnect <uuid> <username>
+
+set -euo pipefail
+
+uuid="${1:?usage: asahi-vpn-openconnect <uuid> <username>}"
+user="${2:?usage: asahi-vpn-openconnect <uuid> <username>}"
+
+# vpn.data = "key = value, key = value"; -g escapes ':' as '\:'.
+data=$(nmcli -g vpn.data connection show uuid "$uuid")
+opt() { printf '%s\n' "$data" | sed 's/, /\n/g; s/\\:/:/g' | awk -F ' = ' -v k="$1" '$1 == k { print $2; exit }'; }
+gw=$(opt gateway)
+[ -n "$gw" ] || { echo "No gateway in this VPN profile" >&2; exit 1; }
+proto=$(opt protocol)
+ua=$(opt useragent)
+args=(--authenticate --non-inter --passwd-on-stdin --user="$user" --protocol="${proto:-anyconnect}")
+[ -z "$ua" ] || args+=(--useragent="$ua")
+
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
+if ! out=$(openconnect "${args[@]}" "$gw" 2>"$err"); then
+  # The server's own words ("Login failed."), not openconnect's connection chatter. No form = never reached the server.
+  msg=$(grep -v -E '^(POST |GET |Connected |SSL negotiation|XML POST|Please enter|Username:|Password:|User input required|Failed to complete authentication)' "$err" | tail -n 2 || true)
+  if grep -q '^Please enter' "$err"; then
+    echo "${msg:-Login failed}" >&2
+    exit 2
+  fi
+  echo "${msg:-$(tail -n 1 "$err")}" >&2
+  exit 1
+fi
+
+val() { printf '%s\n' "$out" | sed -n "s/^$1='\(.*\)'\$/\1/p"; }
+cookie=$(val COOKIE)
+gateway=$(val CONNECT_URL)
+[ -n "$gateway" ] || gateway=$(val HOST)
+[ -n "$cookie" ] || { echo "openconnect returned no session cookie" >&2; exit 1; }
+
+[ "$(nmcli -g vpn.user-name connection show uuid "$uuid")" = "$user" ] || nmcli connection modify uuid "$uuid" vpn.user-name "$user"
+# The secrets go through a pipe (printf is a builtin): never argv, never a file.
+nmcli connection up uuid "$uuid" passwd-file <(
+  printf 'vpn.secrets.cookie:%s\nvpn.secrets.gateway:%s\nvpn.secrets.gwcert:%s\n' "$cookie" "$gateway" "$(val FINGERPRINT)"
+  resolve=$(val RESOLVE)
+  [ -z "$resolve" ] || printf 'vpn.secrets.resolve:%s\n' "$resolve"
+) || exit 1  # nmcli exits 2 on bad input: not a refused login

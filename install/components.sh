@@ -815,11 +815,21 @@ comp_asahi_touchid() {
   print_ok "$(aurora-fido status 2>/dev/null | head -n 1)"   # its first line names itself ("Touch ID security key: ON …")
 }
 
-# The charge limit is UPower's (Aurora: the only writer; Battery pane → EnableChargeThreshold, 75-80 %). Remove our old
-# helper (udev rule + boot oneshot + saved limit); a saved hold is handed to UPower once.
+# The charge limit is UPower's (Aurora: the only threshold writer; Battery pane → EnableChargeThreshold, 75-80 %) plus our
+# charge_behaviour rule (wheel may write it). Remove our old helper (udev rule + boot oneshot + saved limit); a saved hold
+# is handed to UPower once.
 comp_asahi_charge_limit() {
   require_linux
-  [ -z "$NOSUDO" ] && [ -e /etc/systemd/system/asahi-charge-limit.service ] || return 0
+  [ -z "$NOSUDO" ] || return 0
+  # charge_behaviour stays ours (UPower writes only the thresholds): the Battery pane's Hold sets auto-discharge (drain
+  # to the limit on the charger), Full auto. The rule lets wheel write it from the next boot; chgrp / chmod for now.
+  local rule=/etc/udev/rules.d/99-asahi-charge-behaviour.rules beh=/sys/class/power_supply/macsmc-battery/charge_behaviour
+  if [ -e "$beh" ]; then
+    cmp -s "$DOTFILES/asahi/udev/99-asahi-charge-behaviour.rules" "$rule" ||
+      sudo_install "$DOTFILES/asahi/udev/99-asahi-charge-behaviour.rules" "$rule"
+    sudo chgrp wheel "$beh" && sudo chmod g+w "$beh" || { print_error "charge_behaviour not writable for wheel"; exit 1; }
+  fi
+  [ -e /etc/systemd/system/asahi-charge-limit.service ] || return 0
   print_step "Handing the charge limit to UPower (removing asahi-charge-limit)"
   local old bat
   old=$(cat /var/lib/asahi/charge-limit 2>/dev/null || echo 100)
@@ -1266,6 +1276,9 @@ comp_doctor() {
       print_ok "launcher has no Hibernate action"
     fi
     report_check "charge limit is UPower's (no asahi-charge-limit)" test ! -e /etc/systemd/system/asahi-charge-limit.service
+    if [ -e /sys/class/power_supply/macsmc-battery/charge_behaviour ]; then
+      report_check "charge_behaviour writable for wheel (Hold drains to the limit)" test -w /sys/class/power_supply/macsmc-battery/charge_behaviour
+    fi
     report_check "asahi-logitech-access libexec" test -x /usr/local/libexec/asahi-logitech-access
     if grep -q '^VARIANT_ID=aurora' /etc/os-release; then
       report_check "ALS keyboard backlight (aurora-kbd-light)" systemctl is-enabled --quiet aurora-kbd-light.service

@@ -273,15 +273,16 @@ Singleton {
   }
   function vpnDropToast(name, uuid) {
     // notify-send waits, detached, for the click or the card closing; a failed reconnect says why. OpenConnect (TUHH)
-    // asks for its secrets on a terminal (no GUI secret agent: a plain `up` always failed with "Secrets were required").
+    // needs a login (no GUI secret agent: a plain `up` always failed with "Secrets were required"): the Network pane's
+    // login dialog opens for it (IPC `launcher vpnSignIn`).
     Quickshell.execDetached(["sh", "-c",
       "nmcli connection show uuid \"$2\" >/dev/null 2>&1 || exit 0; " +
       "a=$(notify-send -a Network -A reconnect=Reconnect 'VPN dropped' \"$1 went down, the network is still up\"); " +
       "[ \"$a\" = reconnect ] || exit 0; " +
       "case $(nmcli -g vpn.service-type connection show uuid \"$2\" 2>/dev/null) in " +
-      "*openconnect*) exec \"$3/asahi-launch-or-focus-tui\" nmcli --ask connection up uuid \"$2\" ;; esac; " +
+      "*openconnect*) exec qs -c remix ipc --any-display call launcher vpnSignIn \"$2\" ;; esac; " +
       "e=$(nmcli -w 30 connection up uuid \"$2\" 2>&1) || notify-send -a Network 'VPN reconnect failed' \"$e\"",
-      "sh", name, uuid, root.binDir])
+      "sh", name, uuid])
   }
   // A refresh asked for during a run runs once after it (dropped, the change waited for the 30 s poll).
   property bool netAgain: false

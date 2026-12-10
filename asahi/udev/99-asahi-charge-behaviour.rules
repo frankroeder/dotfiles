@@ -1,0 +1,5 @@
+# UPower owns the charge limit (thresholds), not charge_behaviour: the Battery pane's Hold writes `auto-discharge` (Aurora
+# macsmc: drain on the charger down to the limit, then hold; without it a battery above the limit stays there) and Full
+# writes `auto`. Root-only on add: wheel may write it. Not in the initramfs (dracut hostonly copies /etc/udev/rules.d).
+ACTION=="add", SUBSYSTEM=="power_supply", KERNEL=="macsmc-battery", TEST!="/etc/initrd-release", \
+  RUN+="/usr/bin/chgrp wheel /sys%p/charge_behaviour", RUN+="/usr/bin/chmod g+w /sys%p/charge_behaviour"

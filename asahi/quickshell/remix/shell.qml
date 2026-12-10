@@ -176,6 +176,10 @@ ShellRoot {
       const l = launcherLoader.item
       if (l && l.openBackupAt) l.openBackupAt(path || "")
     }
+    function vpnSignIn(uuid: string) {   // the "VPN dropped" card's Reconnect on an OpenConnect profile
+      const l = launcherLoader.item
+      if (l && l.openVpnSignIn) l.openVpnSignIn(uuid || "")
+    }
     function apps() {   // Launchpad grid (Super+Alt+Space)
       if (!appGrid.shown) {   // like the launcher: a sheet's focus grab would keep the grid's keys
         shell.calendarOpen = false

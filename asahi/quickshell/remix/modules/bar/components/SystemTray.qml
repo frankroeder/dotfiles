@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Services.SystemTray
-import "../BarModel.js" as BarModel
 import "../../../"
 
 // System tray with a capped width. Any app can add a tray icon, and on the notched
@@ -56,22 +55,20 @@ Item {
 
         HoverTint { down: iconMouse.pressed; lit: iconMouse.containsMouse }
 
-        Image {
+        TrayIcon {
           id: iconImage
           anchors.centerIn: parent
           // 18 px: the bar's glyphs are ~14 px of ink; app icons fill their square.
           width: 18
           height: 18
-          source: BarModel.trayIcon(slot.modelData.icon)
-          visible: status === Image.Ready
-          fillMode: Image.PreserveAspectFit
-          smooth: true
+          icon: slot.modelData.icon
+          ink: root.barHost ? root.barHost.barForeground : Style.barStripText
         }
 
         // Here the icon is the only identifier, so a broken one falls back to an initial.
         Text {
           anchors.centerIn: parent
-          visible: iconImage.status !== Image.Ready
+          visible: !iconImage.ready
           text: String(slot.modelData.title || slot.modelData.id || "?").charAt(0).toUpperCase()
           font.family: Style.fontFamily
           font.pixelSize: Style.barFontBody

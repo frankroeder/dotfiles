@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import "../../menu" as Menu
 import "../../../"
 import "../watts_overview.js" as Watts
@@ -34,7 +35,8 @@ Item {
   property var unplug: null   // { t, v }: when and at what level the battery took over (UPower history, read on open)
   readonly property string sinceUnplug: {
     const u = quickBatteryRoot.unplug
-    if (!u || quickBatteryRoot.batCharging || quickBatteryRoot.batPercentage < 0) return ""
+    // onBattery: a drain to the limit discharges on the charger (UPower logs that as discharging too).
+    if (!u || !UPower.onBattery || quickBatteryRoot.batCharging || quickBatteryRoot.batPercentage < 0) return ""
     const m = Math.max(0, Math.round((Date.now() / 1000 - u.t) / 60))
     const drop = Math.round(u.v - quickBatteryRoot.batPercentage)
     return "On battery " + (m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m") + (drop > 0 ? " · used " + drop + "%" : "")
@@ -169,6 +171,11 @@ Item {
   property int limitStart: -1
   property int limitHold: 80
   property string limitMsg: ""
+  // The SMC hold only stops charging: above the limit the battery stayed there on the charger (99 % for hours). Aurora's
+  // macsmc offers charge_behaviour `auto-discharge` (drain on the charger down to the limit, then hold; not in UPower):
+  // Hold sets it, Full sets `auto`. Wheel writes it (udev rule, `./install.sh asahi-charge-limit`). "" = no such mode.
+  readonly property string behaviourPath: "/sys/class/power_supply/macsmc-battery/charge_behaviour"
+  property string limitMode: ""
   readonly property bool limitBusy: limitApply.running || limitProc.running
   readonly property string limitHint: {
     if (limitEnd < 0) return " "
@@ -176,26 +183,36 @@ Item {
     // instead (idea: omarchy power panel usage, f3efe08).
     if (sinceUnplug !== "") return sinceUnplug
     if (limitEnd >= 100) return "No limit · charges to 100%"
+    if (limitMode !== "" && batPercentage > limitEnd) return limitMode === "auto-discharge"
+      ? "Draining to " + limitEnd + "% on the charger" : "Above the limit, not draining · Hold drains to " + limitEnd + "%"
     return (batHolding ? "Holding at " : "Stops at ") + limitEnd + "% · recharges below " + limitStart + "%"
   }
   readonly property string upowerBat: "d=$(upower -e | grep -m1 /battery_) || exit 1; busctl --system --json=short "
   function setLimit(on) {
-    if (limitBusy || limitEnd < 0 || on === (limitEnd < 100)) return
+    // Hold again while the mode is not auto-discharge yet = only the drain is missing.
+    if (limitBusy || limitEnd < 0 || on === (limitEnd < 100) && (!on || limitMode === "" || limitMode === "auto-discharge")) return
     limitMsg = ""
-    limitApply.command = ["sh", "-c", upowerBat + 'call org.freedesktop.UPower "$d" org.freedesktop.UPower.Device EnableChargeThreshold b ' + on]
+    limitApply.command = ["sh", "-c", upowerBat + 'call org.freedesktop.UPower "$d" org.freedesktop.UPower.Device EnableChargeThreshold b ' + on
+      + ' && { ! grep -q auto-discharge "$1" || { echo ' + (on ? "auto-discharge" : "auto") + ' >"$1"; } 2>/dev/null'
+      + ' || { echo "Limit set, but charge_behaviour is not writable: ./install.sh asahi-charge-limit" >&2; exit 1; }; }', "sh", behaviourPath]
     limitApply.running = true
   }
   Process {
     id: limitProc
     command: ["sh", "-c", quickBatteryRoot.upowerBat + 'get-property org.freedesktop.UPower "$d" org.freedesktop.UPower.Device '
-      + "ChargeThresholdEnabled ChargeEndThreshold ChargeStartThreshold | jq -sc 'map(.data)'"]
+      + "ChargeThresholdEnabled ChargeEndThreshold ChargeStartThreshold | jq -sc 'map(.data)'; cat \"$1\" 2>/dev/null || true",
+      "sh", quickBatteryRoot.behaviourPath]
     stdout: StdioCollector {
       onStreamFinished: {
         try {
-          const d = JSON.parse(String(text || "").trim())   // [enabled, end, start]
+          const lines = String(text || "").trim().split("\n")
+          const d = JSON.parse(lines[0])   // [enabled, end, start]
           quickBatteryRoot.limitHold = Number(d[1])
           quickBatteryRoot.limitEnd = d[0] ? Number(d[1]) : 100
           quickBatteryRoot.limitStart = d[0] ? Number(d[2]) : 100
+          // "[auto] inhibit-charge force-discharge auto-discharge": the bracketed one is active.
+          const m = /auto-discharge/.test(lines[1] || "") ? /\[([^\]]+)\]/.exec(lines[1]) : null
+          quickBatteryRoot.limitMode = m ? m[1] : ""
         } catch (_) {}
       }
     }
@@ -465,7 +482,8 @@ Item {
             text: quickBatteryRoot.profileTip || quickBatteryRoot.limitHint
             color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
           }
-          // Charge limit (UPower: hold or full). Low Power is a chip in the facts row (his pick 2026-12-10).
+          // Charge limit (UPower: hold or full), then Low Power: a pill like them (as a facts-row chip it did not read as a
+          // button, his call 2026-12-10).
           Flow {
             Layout.fillWidth: true
             Layout.topMargin: 8
@@ -480,6 +498,18 @@ Item {
               icon: "󰁹"; label: "Full 100%"; selected: quickBatteryRoot.limitEnd >= 100
               enabled: !quickBatteryRoot.limitBusy && quickBatteryRoot.limitEnd >= 0
               onClicked: quickBatteryRoot.setLimit(false)
+            }
+            // Low Power: click toggles, yellow while on (the bar's dot); hover = what it does, in the hint line above.
+            Pill {
+              readonly property bool on: quickBatteryRoot.profile === "power-saver"
+              visible: quickBatteryRoot.profile !== ""
+              icon: "󰌪"; label: "Low Power"
+              bg: on ? Qt.alpha(Style.yellow, 0.3) : Style.m3containerHigh
+              border.width: on ? 1 : 0
+              border.color: Qt.alpha(Style.yellow, 0.6)
+              enabled: !profApply.running
+              onClicked: quickBatteryRoot.setProfile(on ? "balanced" : "power-saver")
+              HoverHandler { onHoveredChanged: quickBatteryRoot.profileTip = hovered ? quickBatteryRoot.profileHint : "" }
             }
           }
           Text {
@@ -647,16 +677,6 @@ Item {
           fg: nearRef ? Style.orange : Style.m3onSurface
           bg: nearRef ? Qt.alpha(Style.orange, 0.16) : index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }
-      }
-      // Low Power: click toggles, yellow while on (the bar's dot); hover = what it does, in the hero's hint line.
-      Chip {
-        readonly property bool on: quickBatteryRoot.profile === "power-saver"
-        visible: quickBatteryRoot.profile !== ""
-        icon: "󰌪"; label: "Low Power " + (on ? "on" : "off")
-        bg: on ? Qt.alpha(Style.yellow, 0.3) : Style.m3secondaryContainer
-        clickable: true
-        onClicked: quickBatteryRoot.setProfile(on ? "balanced" : "power-saver")
-        HoverHandler { onHoveredChanged: quickBatteryRoot.profileTip = hovered ? quickBatteryRoot.profileHint : "" }
       }
       // Kept awake by: one small amber chip per hold after the facts (his ask: an indicator, not a card). A click runs
       // what helps where something can: show the window, release a portal hold, turn stay-awake off.

@@ -105,16 +105,14 @@ PanelWindow {
 
           readonly property string detail: BarModel.trayDetail(row.modelData.title, row.modelData.tooltipTitle)
 
-          Image {
+          TrayIcon {
             id: rowIcon
             anchors.left: parent.left
             anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             width: 22
             height: 22
-            source: BarModel.trayIcon(row.modelData.icon)
-            fillMode: Image.PreserveAspectFit
-            smooth: true
+            icon: row.modelData.icon
           }
 
           Column {
