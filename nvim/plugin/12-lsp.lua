@@ -114,7 +114,7 @@ vim.lsp.enable {
   "lua_ls",
   "svelte_ls",
   "ts_ls",
-  "basedpyright",
+  "ty",
   "typst_ls",
 }
 

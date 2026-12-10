@@ -20,7 +20,6 @@ local opts = {
     "lua-language-server",
     "svelte-language-server",
     "typescript-language-server",
-    "basedpyright",
     "stylua",
     "tinymist",
   },
