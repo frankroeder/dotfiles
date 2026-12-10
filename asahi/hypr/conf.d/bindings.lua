@@ -96,7 +96,7 @@ hl.bind(mod .. " + SHIFT + P", hl.dsp.exec_cmd(scripts .. "/asahi-window-gesture
 hl.bind(mod .. " + BackSpace", hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" }), { desc = "Toggle window opaque" })
 hl.bind(mod .. " + W", hl.dsp.group.toggle(), { desc = "Toggle group" })
 hl.bind(mod .. " + ALT + W", hl.dsp.window.move { out_of_group = true }, { desc = "Move window out of group" })
-hl.bind(mod .. " + ALT + SHIFT + W", hl.dsp.group.lock_active(), { desc = "Lock active group" })
+hl.bind(mod .. " + ALT + SHIFT + W", hl.dsp.group.lock(), { desc = "Lock active group" })
 hl.bind(mod .. " + ALT + TAB", hl.dsp.group.next(), { desc = "Next window in group" })
 hl.bind(mod .. " + ALT + SHIFT + TAB", hl.dsp.group.prev(), { desc = "Previous window in group" })
 hl.bind(mod .. " + O", hl.dsp.exec_cmd(scripts .. "/asahi-window-pop"), { desc = "Pop window (float + center + pin)" })

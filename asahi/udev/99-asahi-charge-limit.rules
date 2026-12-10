@@ -1,4 +1,5 @@
 # macsmc charge thresholds are root-only on add. The helper chgrps them to
 # wheel so asahi-charge-limit can write without pkexec.
-ACTION=="add", SUBSYSTEM=="power_supply", KERNEL=="macsmc-battery", \
+# Not in the initramfs (dracut hostonly copies /etc/udev/rules.d; the helper is not there).
+ACTION=="add", SUBSYSTEM=="power_supply", KERNEL=="macsmc-battery", TEST!="/etc/initrd-release", \
   RUN+="/usr/local/libexec/asahi-charge-limit udev"

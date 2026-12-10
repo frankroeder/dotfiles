@@ -37,6 +37,7 @@ dnf_install_user \
   cliphist \
   cascadia-mono-nf-fonts \
   cava \
+  bsdtar \
   chromium \
   cmake \
   cups \
@@ -86,10 +87,12 @@ dnf_install_user \
   restic \
   ripgrep \
   slurp \
+  squashfs-tools \
   swappy \
   tesseract \
   tesseract-langpack-eng \
   zbar \
+  zip \
   qrencode \
   texlive-scheme-full \
   terminus-fonts-console \
@@ -164,7 +167,7 @@ systemctl --user import-environment XDG_DATA_DIRS || true
 
 sudo systemctl enable --now cups cups-browsed
 
-# Skip: power-profiles-daemon / tuned-ppd (Aurora runs tuned "balanced" = schedutil; profiles gain nothing), seahorse/gdm,
+# Skip: tuned-ppd (Aurora brings its own power-profiles-daemon + aurora-power-budget; tuned stays inactive), seahorse/gdm,
 # NetworkManager-vpnc, NetworkManager-openconnect-gnome (nmcli --ask is enough).
 
 # Speaker protection: Aurora's speakerguardd-v2 (its package enables it; it obsoletes speakersafetyd, which the repo no

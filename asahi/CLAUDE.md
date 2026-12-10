@@ -33,8 +33,9 @@ relabel filter.
   `de`/`mac_nodeadkeys`), `FONT="ter-v32n"`. xkb-converted maps (`/usr/lib/kbd/keymaps/xkb/`) fail
   (`lk_add_key … keycode -1`); `mac-*` = ADB keycodes, scramble `hid_apple`. Check
   `loadkeys --mktable <name> >/dev/null`. Font here, not a setfont unit (loses to `systemd-vconsole-setup`).
-- **Sleep / lid / HDMI**: s2idle only (zram is no resume image): no Hibernate row, drop-ins ignore hibernate keys;
-  `systemctl suspend`. Power key (= Touch ID) = Aurora's `/usr/lib/systemd/logind.conf.d/50-aurora-sep.conf`: press =
+- **Sleep / lid / HDMI**: no hibernate (zram is no resume image, no `/sys/power/disk`): no Hibernate row, drop-ins ignore
+  hibernate keys; `systemctl suspend` = `mem` in the kernel's mode (Aurora `20-aurora-suspend.conf`; deep on 7.3.0-57+,
+  else s2idle — never set `MemorySleepMode`). Power key (= Touch ID) = Aurora's `/usr/lib/systemd/logind.conf.d/50-aurora-sep.conf`: press =
   suspend, 5 s = poweroff, ~10 s = SMC force-reset (was `ignore` until 2026-11-09; Aurora suspend tested OK). It
   bypasses `asahi-idle`'s guards (external display, audio); touching the sensor is no press. Our
   `asahi/systemd/logind.conf.d/90-asahi-sleep.conf` sorts after it (the old `10-` name lost). Critical battery:
@@ -43,8 +44,11 @@ relabel filter.
   idle guards): `autostart.lua` holds a session `systemd-inhibit --what=handle-suspend-key` (polkit, no root); `XF86Sleep` → Do Not Disturb.
   `./install.sh asahi-logind` also installs udev rules (HDMI lid inhibit, BT wake) + inhibit unit; HUP logind, never
   restart it; never `udevadm trigger` drm (hotplugs HDMI). `InhibitDelayMaxSec=15` = the lock's time on lid close.
-  Lid = `Apple SMC power/lid events` (`locked = true` in `monitors.lua`). Never set `HandleLidSwitch` (laptop-only =
-  logind `suspend`); docked = `HandleLidSwitchDocked=ignore` + `asahi-clamshell` turns eDP-1 off. Without a lit
+  Lid = `Apple SMC power/lid events` (`locked = true` in `monitors.lua`). Never set `HandleLidSwitch*` (laptop-only =
+  logind `suspend`). Docked: on a deep-sleep kernel Aurora's `aurora-m5-sleep-policy.service` writes
+  `/run/systemd/logind.conf.d/90-aurora-m5-lid.conf` (all three = `suspend`, Docked too; sorts after ours), so a docked
+  lid close stays awake only through the `handle-lid-switch` block inhibitors (`asahi-hdmi-lid-inhibit`,
+  `asahi-clamshell`, which also turns eDP-1 off). Without a lit
   external (`external_up`: Hyprland-enabled **and** DRM `enabled` or DPMS-off — 2026-11-02 an unmodeset DP-1 hotplug
   under lock left zero lit outputs; `asahi/bin/asahi_clamshell_test.sh`) close only starts `asahi-lock` (2026-11-22, omarchy-system-lid-close: a lid sleep locks even without hypridle's
   before_sleep_cmd; with it, `inhibit_sleep = 3` releases at once for an already locked session — lid close → suspend
@@ -67,8 +71,10 @@ relabel filter.
 - **Sleep drain (AsahiLinux/linux#262)**: s2idle ~3 %/h (`slept …` in `idle.log`) = kernel floor; don't chase it in
   userspace. Gauge stale-high 30–90 s post-resume → logged ~90 s after wake minus awake draw (AC sleeps uncorrected).
   Deep sleep (suspend-to-RAM, `mem_sleep` `s2idle [deep]`): Aurora kernel ≥ 7.3.0-55, whose j414s tree has `apple,sleep-tested`
-  (= deep is the default; `apple_sleep.deep` only offers it on an untested chip: leave it N, no `mem_sleep_default=`). Found
-  2026-12-09 on 7.3.0-51 (s2idle only): not booted or measured yet. No hibernate / RTC `wakealarm`. AOP ALS wakes ~3.6/s (#638): blacklist / PM notifier no help; lid-angle stream
+  (= deep is the default; `apple_sleep.deep` only offers it on an untested chip: leave it N, no `mem_sleep_default=`). Default
+  since the 2026-12-09 reinstall (7.3.0-57 / -58: `s2idle [deep]`); no sleep taken on it yet (2026-12-10:
+  `suspend_stats/success` 0), drain unmeasured. No hibernate; `rtc0` has a `wakealarm` (unused).
+  AOP ALS wakes ~3.6/s (#638): blacklist / PM notifier no help; lid-angle stream
   unstoppable. j314s #262 hangs = out-of-tree SEP Touch ID + `fprintd` (SEP is on since Aurora: suspect it if s2idle hangs
   return); ours were DCP.
 - **Failed suspend**: fairydust: `apple-drm … failed to suspend: error -22` ← USB-C unplug with DP-1 on (clear-swap
@@ -206,8 +212,17 @@ relabel filter.
   pane's) or `on_hdmi`, waits for it; the others only from extend (the card runs extend first): mirror / laptop need
   eDP-1 enabled (never zero outputs), external waits ≤ 6 s for DRM `enabled` then `asahi-clamshell close` (an unlit
   external takes close's lid-shut lock path). Test: `asahi_hdmi_test.sh` (fake `qs` / clamshell: never the live shell).
-- **Notch / fnmode**: `comp_asahi_system` writes `asahi-notch.conf` (`show_notch=1`) + `hid_apple fnmode=1`, then
-  `dracut -f`; reboot. Live: `/sys/module/hid_apple/parameters/fnmode`.
+- **Notch / fnmode**: `comp_asahi_system` writes `hid_apple fnmode=1`, then `dracut -f`; reboot. Live:
+  `/sys/module/hid_apple/parameters/fnmode`. `asahi-notch.conf` (`show_notch=1`) only where appledrm has that
+  parameter (Fedora Asahi); Aurora's has none (full 3024x1964 panel by default; the option logged "unknown parameter"
+  at boot): the installer removes it there. dracut hostonly copies every `/etc/udev/rules.d` rule into the initramfs:
+  a rule calling a unit / script that lives only on the root needs `TEST!="/etc/initrd-release"` (lid-inhibit,
+  charge-limit: "Failed to find and pin callout binary" at boot). `comp_asahi_system` rebuilds the initramfs while one of
+  its listed files is newer than the image: install those with `cmp -s … ||` (a plain reinstall = dracut on every run).
+- **Fresh Aurora install**: speakerguardd v2 needs `sudo aurora-speaker-upgrade` once (no
+  `/var/lib/speakerguardd/provision.json` = gate skips the daemon, speakers quiet on the kernel limit; `asahi-system` runs
+  it). Time zone defaults to UTC (`sudo timedatectl set-timezone Europe/Berlin`). A restic restore leaves uv tool links
+  but not their envs (`CACHEDIR.TAG` → `--exclude-caches`): `comp_python` force-reinstalls tools that do not run.
 - **Charge limit**: SMC is CHLS (90 reads back 90; CHWA would read 80): end 10–99 holds, start = end − 5 (start writes
   ignored), end < 100 sets the force-discharge bit (battctl: drains on AC; not seen). `asahi-charge-limit` clamps
   60–100; 100 = no limit, ≤ 99 = hold (also `asahi-battery`). One saved copy `/var/lib/asahi/charge-limit` (dir
@@ -990,7 +1005,9 @@ relabel filter.
   add becomes the GRUB default and Stage 2's DTB source — `bootchain.py` `becomes_default`, 20-grub `NEWDEFAULT`), then
   `update-m1n1`. `asahi-scripts` stays (update-m1n1
   mounts the ESP with it). Stock Stage 1 = no `aura-try` trial: boot.bin replaced directly, `boot.bin.old` kept
-  (conversion copy `boot.bin.pre-aurora`); worst case swap them on the ESP from macOS. Check:
+  (conversion copy `boot.bin.pre-aurora`); worst case swap them on the ESP from macOS. Fresh Aurora install (Aurora
+  Stage 1): a new Stage 2 boots once as a trial (`boot.bin.next`), is committed after a good boot, backup =
+  `boot.bin.prev` (journal: "committed m1n1/boot.bin.next …; backup boot.bin.prev"). Check:
   `/proc/device-tree/aliases/sep` (`asahi-debug` `stage2-dtb`). Converted, still on a pre-Aurora kernel: `update-m1n1` refuses and `make aurora`
   stops there → boot an Aurora kernel (GRUB) and rerun; if none has a `/boot` image (its `kernel-install add` aborted),
   `sudo M1N1_UPDATE_DISABLED=1 kernel-install add <v> /usr/lib/modules/<v>/vmlinuz` first (update-m1n1 honours the
@@ -1210,15 +1227,16 @@ relabel filter.
   Quick pane `backup` (Super+Ctrl+R): browse (`ls` exit 4 = not in snapshot); restore →
   `~/Restored/<date>-<id>[-HHMMSS]/<abs path>` (new folder each: restic `--overwrite always`); real path in
   `.last_restore` (transient unit runs **without** `--pipe`: a dead client would SIGPIPE it). Old rsync copies = tars
-  tagged `legacy-rsync` (`restic dump <id> /<name>.tar | tar -x <path>`); `forget` only `--tag asahi`. No sleep
+  tagged `legacy-rsync` (`restic dump <id> /<name>.tar | tar -x <path>`); `forget` only `--tag asahi`, `--keep-tag keep` pins
+  (2026-12-09: the first backup after a reinstall forgot + pruned the same-day pre-wipe snapshot it was restored from). No sleep
   inhibitor (lid close must suspend). Setup `asahi-timemachine init`. Test `asahi/bin/asahi_timemachine_test.sh`.
 - **Snapper**: AsahiLocker's stock configs (`root`, `home`) used plain-number limits → `FREE_LIMIT` never freed
-  (`snapper cleanup` prints "quota not working (qgroup not set)" per config: no btrfs qgroups by design, so
-  `SPACE_LIMIT` is ignored; `FREE_LIMIT` (statvfs) and the ranges still apply. Expected in every `make aurora`.)
-  anything (acts on **ranges** only). `./install.sh asahi-snapper`: short ranged retention, no monthly/yearly (restic
-  keeps history), `home` `ALLOW_USERS`. Nested subvolumes (not snapshotted) only for restic-excluded dirs (caches,
-  Flatpak, Nextcloud): restic's `--one-file-system` skips them. Never stage big temp files in `~` or `/`: hourly
-  snapshots pin them.
+  anything (acts on **ranges** only). `snapper cleanup` prints "quota not working (qgroup not set)" per config: no
+  btrfs qgroups by design, so `SPACE_LIMIT` is ignored; `FREE_LIMIT` (statvfs) and the ranges still apply (expected in
+  every `make aurora`). `./install.sh asahi-snapper` (fresh Aurora: no snapper → installs it, `create-config` root +
+  home, timers on): short ranged retention, no monthly/yearly (restic keeps history), `home` `ALLOW_USERS`. Nested
+  subvolumes (not snapshotted) only for restic-excluded dirs (caches, Flatpak, Nextcloud): restic's
+  `--one-file-system` skips them. Never stage big temp files in `~` or `/`: hourly snapshots pin them.
 - **Writing tools**: Super+Shift+E → `modules/writing/WritingTools.qml` (GlobalShortcut `writing-tools`).
   `asahi-writing-tools capture`: `send_shortcut` Ctrl+C behind a `--sensitive` marker, old clipboard restored
   **always** `--sensitive` (browser passwords carry no hint → cliphist); `; printf .` keeps a trailing newline. Not
@@ -1362,11 +1380,17 @@ relabel filter.
   waits); a boost-aware power profile → selector in the Battery pane;
   DCP `-22` suspend
   with a lit USB-C display (untested on Aurora); `agx_stats` `temperature_raw` documented → GPU °C in the Hardware pane.
-- **Power profiles**: Aurora requires `tuned` (active, profile `balanced`: schedutil; `tuned-adm active` says "not running"
-  without D-Bus, e.g. sandboxed). Its per-policy `boost=1` gets EINVAL: global `cpufreq/boost` is 0 (mainline default since
-  6.15), so the P-cores' top states (3360–3504 MHz) never run. No PPD / tuned-ppd / selector (decided 2026-11-09): every
-  profile keeps schedutil, power-saver only turns Wi-Fi power save on + 15 s writeback, performance (`aurora-performance`)
-  only dirty-ratio / readahead; omarchy's PPD boost toggle had "no effect" on an M2 Pro (#17609). Measured 2026-11-09
+- **Power profiles**: fresh Aurora (2026-12-10, 7.3.0-58) = Aurora's `power-profiles-daemon` (active, `balanced`,
+  `platform_profile` driver) + `aurora-power-budget` (Power Saver = a real CPU power cap, like macOS Low Power Mode) +
+  `aurora-power-modes` (`/etc/aurora/power-modes.conf`: `low_power_mode = never | always | battery | adapter`, default
+  never; `/usr/share/doc/aurora-power-budget`); `tuned` installed but inactive, schedutil, global `cpufreq/boost` 1.
+  Nothing of ours sets a profile (`powerprofilesctl set power-saver` by hand; no selector); not measured yet. The rest of
+  this note = the converted system before the reinstall: Aurora required `tuned` (active, profile `balanced`: schedutil;
+  `tuned-adm active` says "not running" without D-Bus, e.g. sandboxed). Its per-policy `boost=1` gets EINVAL: global
+  `cpufreq/boost` is 0 (mainline default since 6.15), so the P-cores' top states (3360–3504 MHz) never run. No PPD /
+  tuned-ppd / selector (decided 2026-11-09): every profile keeps schedutil, power-saver only turns Wi-Fi power save on
+  + 15 s writeback, performance (`aurora-performance`) only dirty-ratio / readahead; omarchy's PPD boost toggle had
+  "no effect" on an M2 Pro (#17609). Measured 2026-11-09
   (`tuned-adm profile`, no auth for the active session): SHA-256 single-thread 3.2–3.3 GB/s and system power equal
   within noise in balanced / powersave / aurora-performance; under load (2 rounds each, power sampled during the run)
   12-thread 24.7–25.8 GB/s at 42–46 W in every profile. Boost states 3360/3408/3504 MHz exist

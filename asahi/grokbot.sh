@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Grok Bot from Cursor's update API.
 # The feed is an AppImage. Running it needs libfuse.so.2, which this host does
-# not have, so the payload is extracted and launched directly.
+# not have, so the payload is extracted (unsquashfs) and launched directly.
 set -euo pipefail
 
 if [ "$(uname -m)" != "aarch64" ]; then
@@ -48,8 +48,16 @@ install_appimage() {
     echo "Downloading Grok Bot ${ver}"
     curl -fL -A "Mozilla/5.0" -o "${work}/Grok_Bot.AppImage" "$url"
     printf '%s  %s\n' "$sha" "${work}/Grok_Bot.AppImage" | sha256sum -c --status
-    chmod 755 "${work}/Grok_Bot.AppImage"
-    ( cd "$work" && ./Grok_Bot.AppImage --appimage-extract >/dev/null )
+    # unsquashfs, not --appimage-extract: the AppImage runtime dlopens the unversioned libz.so (zlib-ng-compat-devel
+    # only) and fails on a fresh install. The squashfs starts where the runtime's ELF ends (section headers last).
+    off="$(python3 -c '
+import struct, sys
+h = open(sys.argv[1], "rb").read(64)
+shoff, = struct.unpack_from("<Q", h, 0x28)
+shentsize, shnum = struct.unpack_from("<HH", h, 0x3A)
+print(shoff + shentsize * shnum)
+' "${work}/Grok_Bot.AppImage")"
+    unsquashfs -q -n -o "$off" -d "${work}/squashfs-root" "${work}/Grok_Bot.AppImage" >/dev/null
     rm -rf "$app_dir"
     mv "$work/squashfs-root" "$app_dir"
     printf '%s\n' "$ver" > "${root}/version"

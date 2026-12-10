@@ -4,5 +4,6 @@
 # USB-C DP too. Hotplug uevents arrive on the card (HOTPLUG=1), never on the connectors, and
 # sysfs status stays stale until Hyprland re-probes (after RUN): re-check 3 s later.
 # start/stop, never restart: the gap would let logind suspend the closed lid.
-ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", \
+# Not in the initramfs (dracut hostonly copies /etc/udev/rules.d; the unit is not there).
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", TEST!="/etc/initrd-release", \
   RUN+="/usr/bin/systemd-run --no-block --collect --on-active=3 /bin/sh -c 'if grep -qsx connected /sys/class/drm/card*-HDMI-A-*/status /sys/class/drm/card*-DP-*/status; then systemctl --no-block start asahi-hdmi-lid-inhibit.service; else systemctl --no-block stop asahi-hdmi-lid-inhibit.service; fi'"

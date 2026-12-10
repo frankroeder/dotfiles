@@ -306,6 +306,9 @@ check_audio() {
 
   if systemctl is-active --quiet "$guard" 2>/dev/null; then
     record PASS "$guard" "speaker protection service is active"
+  elif [[ $guard == speakerguardd-v2 && ! -e /var/lib/speakerguardd/provision.json ]]; then
+    # Fresh Aurora install: the gate skips v2 until the Mac's tuning is collected (from Apple's restore image).
+    record FAIL "$guard" "not provisioned — speakers on the kernel limit; sudo aurora-speaker-upgrade, then reboot"
   else
     record FAIL "$guard" "not active — speakers locked; sudo systemctl reset-failed $guard && sudo systemctl start $guard"
   fi
@@ -479,7 +482,7 @@ check_notch() {
   elif [[ -n $notch ]]; then
     record WARN notch "appledrm show_notch=$notch (full panel needs 1 / reboot after asahi-notch.conf)"
   else
-    record SKIP notch "appledrm is not loaded"
+    record SKIP notch "no appledrm show_notch parameter (Aurora: full panel by default)"
   fi
 }
 

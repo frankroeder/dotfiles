@@ -229,8 +229,10 @@ $(hms "$(jq -r '.total_duration // 0' <<<"$summary")") → $(where)$( (( unreada
   # Housekeeping; the snapshot is already saved, so failures here only get logged.
   # Prune (repacks, slow over SFTP) at most weekly.
   due last_prune 7 && prune=(--prune)
-  # --tag asahi: the imported old rsync copies (tag legacy-rsync) never expire.
-  if r forget --tag asahi --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-yearly 3 "${prune[@]}" >&2 \
+  # --tag asahi: the imported old rsync copies (tag legacy-rsync) never expire. --keep-tag keep pins a snapshot
+  # (`restic tag --add keep <id>`): keep-daily holds one per day, so the first backup after a reinstall dropped the
+  # same day's pre-wipe snapshot it was restored from.
+  if r forget --tag asahi --keep-tag keep --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-yearly 3 "${prune[@]}" >&2 \
     && (( ${#prune[@]} )); then
     put '.last_prune = (now | todate)'
   fi

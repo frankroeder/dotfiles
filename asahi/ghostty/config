@@ -11,7 +11,7 @@ background-opacity = 0.9
 # cursor-style = block
 
 # Scrollback in bytes
-scrollback-limit = 104857600
+scrollback-limit-bytes = 104857600
 
 # Terminal features
 mouse-hide-while-typing = true

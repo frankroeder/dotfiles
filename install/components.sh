@@ -62,8 +62,10 @@ comp_python() {
     curl -LsSf https://astral.sh/uv/install.sh | sh
   fi
   if have uv; then
-    if have ty; then print_ok "ty already installed"; else uv tool install ty@latest; fi
-    if have ipython; then print_ok "ipython already installed"; else uv tool install ipython --with matplotlib --with numpy; fi
+    # Run, not `have`: a restic restore leaves the links but not the envs (CACHEDIR.TAG → --exclude-caches); --force replaces them.
+    if ty --version >/dev/null 2>&1; then print_ok "ty already installed"; else uv tool install --force ty@latest; fi
+    if ipython --version >/dev/null 2>&1; then print_ok "ipython already installed"
+    else uv tool install --force ipython --with matplotlib --with numpy; fi
   else
     print_warning "uv not available for Python tool installation"
   fi
@@ -482,7 +484,9 @@ comp_asahi_logind() {
   # UPower reads it at start (next boot): PowerOff instead of Auto's s2idle at 2 %.
   sudo_install "$DOTFILES/asahi/upower/90-asahi-critical.conf" /etc/UPower/UPower.conf.d/90-asahi-critical.conf
   sudo_install "$src_sleep" /etc/systemd/sleep.conf.d/10-asahi-no-hibernate.conf
-  sudo_install "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules
+  # cmp first: an unchanged rule keeps its mtime (comp_asahi_system rebuilds the initramfs while it is newer).
+  cmp -s "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules \
+    || sudo_install "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules
   sudo_install "$src_btwake" /etc/udev/rules.d/99-asahi-bt-wake.rules
   sudo_install "$src_unit" /etc/systemd/system/asahi-hdmi-lid-inhibit.service
   sudo_install "$src_failed" /etc/systemd/system/asahi-suspend-failed.service
@@ -533,10 +537,14 @@ comp_asahi_system() {
   if grep -q '^VARIANT_ID=aurora' /etc/os-release; then
     print_step "Aurora boot chain: m1n1 DTBs follow the default kernel"
     sudo rm -rf /boot/dtbs
-    sudo sed -i 's|^DTBS=.*|DTBS="/boot/dtb"|' /etc/sysconfig/update-m1n1
+    # Converted installs keep asahi-scripts' /etc/sysconfig/update-m1n1 (update-aura still sources it, before its own
+    # /etc/sysconfig/update-aura): drop the old fairydust pin there. A fresh Aurora install has no such file and
+    # update-aura defaults to DTBS=/boot/dtb.
+    if [ -f /etc/sysconfig/update-m1n1 ]; then
+      sudo sed -i 's|^DTBS=.*|DTBS="/boot/dtb"|' /etc/sysconfig/update-m1n1
+    fi
     sudo sed -i 's/^UPDATEDEFAULT=.*/UPDATEDEFAULT=yes/; s/^DEFAULTKERNEL=.*/DEFAULTKERNEL=kernel-aurora-core/' /etc/sysconfig/kernel
     # A key the file lacks (fresh image) is appended: sed only rewrites existing lines.
-    grep -q '^DTBS=' /etc/sysconfig/update-m1n1 || echo 'DTBS="/boot/dtb"' | sudo tee -a /etc/sysconfig/update-m1n1 >/dev/null
     grep -q '^UPDATEDEFAULT=' /etc/sysconfig/kernel || echo UPDATEDEFAULT=yes | sudo tee -a /etc/sysconfig/kernel >/dev/null
     grep -q '^DEFAULTKERNEL=' /etc/sysconfig/kernel || echo DEFAULTKERNEL=kernel-aurora-core | sudo tee -a /etc/sysconfig/kernel >/dev/null
     # aurora-userpages' default (per-process 4K pages, FEX); a manual kernel-install add drops what /etc/kernel/cmdline lacks.
@@ -595,6 +603,12 @@ comp_asahi_system() {
     if [ "$kbd_new" = 1 ] && ! sudo systemctl restart aurora-kbd-light.service; then
       print_error "failed to restart aurora-kbd-light.service"
       exit 1
+    fi
+    # Speakers: a fresh install has no speakerguardd v2 provisioning (its gate skips the daemon, the kernel's limit holds
+    # them quiet). aurora-speaker-upgrade collects this Mac's tuning from Apple's restore image (~26 MB), once; reboot after.
+    if have aurora-speaker-upgrade && [ ! -e /var/lib/speakerguardd/provision.json ]; then
+      print_step "Provisioning speaker protection (aurora-speaker-upgrade)"
+      sudo aurora-speaker-upgrade || print_warning "aurora-speaker-upgrade failed (offline?): rerun it, then reboot"
     fi
   fi
   bash "$DOTFILES/asahi/dnf.sh" || { print_error "asahi/dnf.sh failed (packages, flatpaks or services)"; exit 1; }
@@ -682,14 +696,19 @@ comp_asahi_system() {
     exit 1
   fi
   sudo systemctl daemon-reload
+  comp_asahi_charge_limit   # before the initramfs check: its udev rule is copied into the image too
   local rebuild_initramfs=0
-  # Full panel height beside the notch (appledrm). No-op without that driver.
-  if modinfo appledrm >/dev/null 2>&1; then
+  # Full panel height beside the notch (appledrm show_notch, Fedora Asahi kernel). Aurora's appledrm has no such
+  # parameter (full panel by default; the option only logs "unknown parameter" at boot): drop a leftover conf.
+  if modinfo -p appledrm 2>/dev/null | grep -q '^show_notch:'; then
     if [ ! -f /etc/modprobe.d/asahi-notch.conf ] || ! cmp -s "$DOTFILES/asahi/modprobe.d/asahi-notch.conf" /etc/modprobe.d/asahi-notch.conf; then
       print_step "Enabling Asahi notch area (full display height)"
       sudo_install "$DOTFILES/asahi/modprobe.d/asahi-notch.conf" /etc/modprobe.d/asahi-notch.conf
       rebuild_initramfs=1
     fi
+  elif [ -f /etc/modprobe.d/asahi-notch.conf ]; then
+    sudo rm -f /etc/modprobe.d/asahi-notch.conf
+    rebuild_initramfs=1
   fi
   # Apple Silicon: media keys on the top row (hid_apple fnmode=1).
   if [ "$(uname -m)" = "aarch64" ] && grep -qi apple /proc/device-tree/compatible 2>/dev/null; then
@@ -720,10 +739,12 @@ comp_asahi_system() {
     fi
   fi
   # A dracut run that failed or was interrupted left these files installed (cmp is clean on the rerun):
-  # rebuild while one is newer than the running kernel's image.
+  # rebuild while one is newer than the running kernel's image. dracut (hostonly) copies every /etc/udev/rules.d rule,
+  # so the lid-inhibit (comp_asahi_logind) and charge-limit rules count too.
   local f
   for f in /etc/modprobe.d/asahi-notch.conf /etc/modprobe.d/hid_apple.conf /etc/dracut.conf.d/10-asahi-hid.conf \
-    /etc/udev/rules.d/90-asahi-kbd-backlight.rules; do
+    /etc/udev/rules.d/90-asahi-kbd-backlight.rules /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules \
+    /etc/udev/rules.d/99-asahi-charge-limit.rules; do
     if [ "$f" -nt "/boot/initramfs-$(uname -r).img" ]; then rebuild_initramfs=1; fi
   done
   if [ "$rebuild_initramfs" -eq 1 ]; then
@@ -735,7 +756,6 @@ comp_asahi_system() {
     sudo dracut -f --regenerate-all || { print_error "dracut failed; initramfs not rebuilt for notch/fnmode/HID"; exit 1; }
     print_ok "initramfs rebuilt; reboot required for notch/fnmode/HID"
   fi
-  comp_asahi_charge_limit
 }
 
 # Fedora enables sshd; nothing logs in remotely here, so mask both units.
@@ -825,7 +845,8 @@ comp_asahi_charge_limit() {
     print_warning "asahi-charge-limit needs /etc/udev and /var/lib/asahi; skipping"
     return 0
   fi
-  sudo_install "$DOTFILES/asahi/udev/99-asahi-charge-limit.rules" /etc/udev/rules.d/99-asahi-charge-limit.rules
+  cmp -s "$DOTFILES/asahi/udev/99-asahi-charge-limit.rules" /etc/udev/rules.d/99-asahi-charge-limit.rules \
+    || sudo_install "$DOTFILES/asahi/udev/99-asahi-charge-limit.rules" /etc/udev/rules.d/99-asahi-charge-limit.rules
   sudo_install "$DOTFILES/asahi/bin/asahi-charge-limit" /usr/local/libexec/asahi-charge-limit 755
   sudo_install "$DOTFILES/asahi/systemd/system/asahi-charge-limit.service" /etc/systemd/system/asahi-charge-limit.service
   sudo install -d -m 2775 -o root -g wheel /var/lib/asahi || { print_error "failed to create /var/lib/asahi"; exit 1; }
@@ -859,13 +880,23 @@ subvol_dir() {
 comp_asahi_snapper() {
   require_linux
   print_step "Tuning snapper (short retention, free-space cleanup, no caches in snapshots of ~)"
-  if [ ! -f /etc/snapper/configs/root ]; then
-    print_ok "no snapper configs; nothing to tune"
-    return 0
-  fi
   if [ -n "$NOSUDO" ]; then
     print_warning "asahi-snapper changes snapper configs; skipping"
     return 0
+  fi
+  # A fresh Aurora install has no snapper: root (subvol root) + home (subvol /home) on the btrfs root.
+  if [ ! -f /etc/snapper/configs/root ]; then
+    if [ "$(findmnt -no FSTYPE /)" != btrfs ]; then
+      print_ok "/ is not btrfs; no snapper"
+      return 0
+    fi
+    sudo dnf install -y snapper || { print_error "snapper install failed"; exit 1; }
+    sudo snapper -c root create-config / || { print_error "snapper create-config root failed"; exit 1; }
+    if [ "$(findmnt -no FSTYPE /home)" = btrfs ] && [ ! -f /etc/snapper/configs/home ]; then
+      sudo snapper -c home create-config /home || { print_error "snapper create-config home failed"; exit 1; }
+    fi
+    sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer \
+      || { print_error "failed to enable snapper timers"; exit 1; }
   fi
   sudo snapper -c root set-config TIMELINE_LIMIT_HOURLY=2-6 TIMELINE_LIMIT_DAILY=2-7 TIMELINE_LIMIT_WEEKLY=0-4 \
     TIMELINE_LIMIT_MONTHLY=0 TIMELINE_LIMIT_QUARTERLY=0 TIMELINE_LIMIT_YEARLY=0 NUMBER_LIMIT=2-10 FREE_LIMIT=0.2 \
@@ -1211,7 +1242,9 @@ comp_doctor() {
       fi
     fi
     print_step "Checking Asahi hardware/session"
-    report_check "asahi-notch.conf" test -f /etc/modprobe.d/asahi-notch.conf
+    if modinfo -p appledrm 2>/dev/null | grep -q '^show_notch:'; then
+      report_check "asahi-notch.conf" test -f /etc/modprobe.d/asahi-notch.conf
+    fi
     report_check "hid_apple fnmode=1" grep -q 'fnmode=1' /etc/modprobe.d/hid_apple.conf
     check_bin hyprpicker || true
     if [ -f /etc/systemd/system/getty@tty1.service.d/10-asahi-autologin.conf ]; then
