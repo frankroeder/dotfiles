@@ -400,7 +400,7 @@ media_bind(
 )
 
 media_bind("XF86AudioMute", "output-volume mute-toggle", { desc = "Mute" })
--- F6 (moon) sends XF86Sleep; logind leaves it alone (handle-suspend-key lock in autostart.lua): Do Not Disturb.
+-- F6 (moon) sends XF86Sleep; logind leaves it alone (HandleSuspendKey=ignore, 90-asahi-sleep.conf): Do Not Disturb.
 hl.bind("XF86Sleep", hl.dsp.exec_cmd "qs -c remix ipc call notifications toggleDnd", { submap_universal = true, desc = "Do not disturb" })
 media_bind("SHIFT + XF86AudioMute", "output-switch", { desc = "Switch audio output" })
 media_bind("XF86AudioMicMute", "input-volume mute-toggle", { desc = "Mic mute" })

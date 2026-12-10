@@ -168,9 +168,10 @@ Singleton {
   readonly property int menuCardPad: 12
   // Anim: M3 expressive spatial spring + effects curve; exits are short (150 ms) on M3 standard: half gone in ~30 ms
   // (the emphasized accelerate held a closing surface still for ~75 ms), so it gets out of the way at once.
-  // Reduced motion on a low battery (on battery below 20 %): the spring and the decorative one-shots (bell swing,
+  // Reduced motion on a low battery (on battery below 20 %) and in Low Power (Power Saver): the spring and the decorative one-shots (bell swing,
   // usage chip roll) drop out, fades shorten. Bound to UPower: no polling.
-  readonly property bool reduceMotion: UPower.onBattery && UPower.displayDevice.ready && UPower.displayDevice.percentage < 0.2
+  readonly property bool reduceMotion: PowerProfiles.profile === PowerProfile.PowerSaver
+    || UPower.onBattery && UPower.displayDevice.ready && UPower.displayDevice.percentage < 0.2
   readonly property int menuAnimMs: Math.round((reduceMotion ? 100 : 200) * motionScale)
   readonly property int menuSpringMs: Math.round((reduceMotion ? 0 : 500) * motionScale)
   readonly property int menuSpringFastMs: Math.round((reduceMotion ? 0 : 350) * motionScale)   // switch, chips, badges

@@ -16,7 +16,7 @@ let s = A.initial();
 let r = A.next(s, 50, false, 0);
 check(r.card === null, "50 % on battery: nothing");
 r = A.next(r.state, 20, false, 1000);
-check(r.card && r.card[0] === "Low battery" && r.card[3] === "normal" && r.card[2] === 10000, "20 %: one Low battery card");
+check(r.card && r.card[0] === "Low battery" && r.card[3] === "normal" && r.card[2] === 30000, "20 %: one Low battery card");
 r = A.next(r.state, 18, false, 2000);
 check(r.card === null, "still low: no second card");
 r = A.next(r.state, 10, false, 3000);

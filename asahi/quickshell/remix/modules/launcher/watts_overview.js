@@ -98,22 +98,20 @@ function modeStats(rows, fullWh) {
 
 function clock(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
 
-// asahi-idle's thresholds "saver dim off" (s, saver 0 = none) → the steps idle takes; sleep = off + its minute.
+// asahi-idle's thresholds "saver dim lock off" (s, 0 = none) → the steps idle takes (idle never sleeps).
 function idleSteps(text) {
   const v = String(text || "").trim().split(/\s+/).map(Number)
-  if (v.length !== 3 || v.some(x => !isFinite(x))) return []
-  const steps = v[0] > 0 ? [{ name: "saver", t: v[0] }] : []
-  steps.push({ name: "dim", t: v[1] }, { name: "lock", t: v[2] }, { name: "sleep", t: v[2] + 60 })
+  if (v.length !== 4 || v.some(x => !isFinite(x))) return []
+  const steps = ["saver", "dim", "lock", "off"].map((name, i) => ({ name: name, t: v[i] })).filter(s => s.t > 0)
   return steps.map(s => ({ name: s.name, t: s.t, at: clock(s.t) }))
 }
 
-// Holds (asahi-idle why --json) that stop the sleep step only vs. every idle step (stay-awake, idle inhibitors).
-var SLEEP_ONLY = ["claude", "external", "audio", "suspend-failed"]
+// Holds (asahi-idle why --json): every idle step (stay-awake, idle inhibitors) vs. sleep only (logind sleep blocks).
 function idleHolds(holds) {
   const out = { all: [], sleep: [] }
   for (let i = 0; i < (holds || []).length; i++) {
     const h = holds[i]
-    const sleepOnly = SLEEP_ONLY.indexOf(h.kind) >= 0 || (h.kind === "inhibitor" && !/idle/.test(h.what || ""))
+    const sleepOnly = h.kind === "inhibitor" && !/idle/.test(h.what || "")
     out[sleepOnly ? "sleep" : "all"].push(h.who)
   }
   return out

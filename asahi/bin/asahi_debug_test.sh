@@ -55,15 +55,12 @@ PRETTY_NAME="Fedora Asahi Remix 44 (Forty Four)"
 VARIANT="Asahi Remix"
 EOF
 printf 'wifi.powersave = 2\n' >"$diag/etc/NetworkManager/conf.d/asahi-wifi-powersave.conf"
-printf '[Sleep]\nAllowHibernation=no\n' >"$diag/etc/systemd/sleep.conf.d/10-asahi-no-hibernate.conf"
 printf '[Login]\nLidSwitchIgnoreInhibited=no\n' \
   >"$diag/etc/systemd/logind.conf.d/90-asahi-sleep.conf"
 mkdir -p "$diag/etc/pam.d"
 printf '%s\n' 'auth       optional     pam_gnome_keyring.so' 'session    optional     pam_gnome_keyring.so auto_start' \
   >"$diag/etc/pam.d/login"
-: >"$diag/etc/udev/rules.d/99-asahi-charge-limit.rules"
 : >"$diag/etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules"
-: >"$diag/etc/systemd/system/asahi-charge-limit.service"
 : >"$diag/etc/systemd/system/asahi-hdmi-lid-inhibit.service"
 : >"$diag/dev/dri/card0"
 : >"$diag/dev/dri/renderD128"

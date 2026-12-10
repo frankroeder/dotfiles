@@ -33,15 +33,15 @@ relabel filter.
   `de`/`mac_nodeadkeys`), `FONT="ter-v32n"`. xkb-converted maps (`/usr/lib/kbd/keymaps/xkb/`) fail
   (`lk_add_key … keycode -1`); `mac-*` = ADB keycodes, scramble `hid_apple`. Check
   `loadkeys --mktable <name> >/dev/null`. Font here, not a setfont unit (loses to `systemd-vconsole-setup`).
-- **Sleep / lid / HDMI**: no hibernate (zram is no resume image, no `/sys/power/disk`): no Hibernate row, drop-ins ignore
-  hibernate keys; `systemctl suspend` = `mem` in the kernel's mode (Aurora `20-aurora-suspend.conf`; deep on 7.3.0-57+,
+- **Sleep / lid / HDMI**: no hibernate (zram is no resume image, no `/sys/power/disk`): no Hibernate row, no
+  drop-ins (kernel has none); `systemctl suspend` = `mem` in the kernel's mode (Aurora `20-aurora-suspend.conf`; deep on 7.3.0-57+,
   else s2idle — never set `MemorySleepMode`). Power key (= Touch ID) = Aurora's `/usr/lib/systemd/logind.conf.d/50-aurora-sep.conf`: press =
   suspend, 5 s = poweroff, ~10 s = SMC force-reset (was `ignore` until 2026-11-09; Aurora suspend tested OK). It
   bypasses `asahi-idle`'s guards (external display, audio); touching the sensor is no press. Our
-  `asahi/systemd/logind.conf.d/90-asahi-sleep.conf` sorts after it (the old `10-` name lost). Critical battery:
-  `asahi/upower/90-asahi-critical.conf` → `CriticalPowerAction=PowerOff` at 2 % (UPower `Auto` = s2idle, drains ~48 min
-  to the SMC cutoff; only acts while awake). gsettings `power-button-action` is a no-op. F6 = KEY_SLEEP (tap bypassed
-  idle guards): `autostart.lua` holds a session `systemd-inhibit --what=handle-suspend-key` (polkit, no root); `XF86Sleep` → Do Not Disturb.
+  `asahi/systemd/logind.conf.d/90-asahi-sleep.conf` sorts after it (the old `10-` name lost). Critical battery = UPower's default
+  (`CriticalPowerAction=Auto` at 2 % = logind `Sleep()` = suspend; our `PowerOff` override retired 2026-12-10, his call;
+  only acts while awake). gsettings `power-button-action` is a no-op. F6 = KEY_SLEEP (tap bypassed
+  idle guards): `HandleSuspendKey=ignore` in our logind drop-in (idea: omarchy-mac; was a session `systemd-inhibit`); `XF86Sleep` → Do Not Disturb.
   `./install.sh asahi-logind` also installs udev rules (HDMI lid inhibit, BT wake) + inhibit unit; HUP logind, never
   restart it; never `udevadm trigger` drm (hotplugs HDMI). `InhibitDelayMaxSec=15` = the lock's time on lid close.
   Lid = `Apple SMC power/lid events` (`locked = true` in `monitors.lua`). Never set `HandleLidSwitch*` (laptop-only =
@@ -72,8 +72,9 @@ relabel filter.
   userspace. Gauge stale-high 30–90 s post-resume → logged ~90 s after wake minus awake draw (AC sleeps uncorrected).
   Deep sleep (suspend-to-RAM, `mem_sleep` `s2idle [deep]`): Aurora kernel ≥ 7.3.0-55, whose j414s tree has `apple,sleep-tested`
   (= deep is the default; `apple_sleep.deep` only offers it on an untested chip: leave it N, no `mem_sleep_default=`). Default
-  since the 2026-12-09 reinstall (7.3.0-57 / -58: `s2idle [deep]`); no sleep taken on it yet (2026-12-10:
-  `suspend_stats/success` 0), drain unmeasured. No hibernate; `rtc0` has a `wakealarm` (unused).
+  since the 2026-12-09 reinstall (7.3.0-57 / -58: `s2idle [deep]`). First deep sleep 2026-12-10: 5 h on battery at
+  0.36 W (s2idle before: ~1.1 W), resume clean; one sample. No hibernate (kernel without `CONFIG_HIBERNATION`); `rtc0`
+  has a `wakealarm` (unused).
   AOP ALS wakes ~3.6/s (#638): blacklist / PM notifier no help; lid-angle stream
   unstoppable. j314s #262 hangs = out-of-tree SEP Touch ID + `fprintd` (SEP is on since Aurora: suspect it if s2idle hangs
   return); ours were DCP.
@@ -81,10 +82,9 @@ relabel filter.
   timeout set `dcp->crashed`). Aurora: the timeout only warns (`iomfb_poweroff_*: clear swap timed out`), the -22 path
   is untested there; Aurora's `thunderbolt_apple` also refuses sleep with a display on a TB tunnel. A key press /
   trackpad click while suspending aborts the entry with `-16` (EBUSY, `/sys/power/suspend_stats/last_failed_errno`):
-  no fault — `asahi-idle` (`suspend_failed`) and `asahi-suspend-failed` (`ExecCondition`) ignore it.
-  logind re-suspends every `HoldoffTimeoutSec` → `systemd-suspend.service` `OnFailure=asahi-suspend-failed.service`
-  blocks `handle-lid-switch` until lid open; `asahi-idle` skips sleep while it's failed (one critical "Sleep disabled"
-  notification per boot, else SoC silently awake). `asahi-idle wake` (after_sleep) keeps panel dark under a closed lid
+  no fault. The failed-suspend guard (`asahi-suspend-failed.service`, `asahi-idle` `suspend_failed`) was removed
+  2026-12-10 (his call: new kernel): after a refused suspend logind retries every `HoldoffTimeoutSec` (30 s) while the lid is shut.
+  `asahi-idle wake` (after_sleep) keeps panel dark under a closed lid
   (outside clamshell; `asahi-clamshell open` relights). Stay-awake doesn't gate lid suspend.
 - **Locker = the Quickshell lock**, the only one (2026-11-20 his pick after a nested prototype; Touch ID and password
   unlocks verified live; **hyprlock removed 2026-11-22**, his call — omarchy quattro dropped it too: no fallback, no
@@ -212,25 +212,24 @@ relabel filter.
   pane's) or `on_hdmi`, waits for it; the others only from extend (the card runs extend first): mirror / laptop need
   eDP-1 enabled (never zero outputs), external waits ≤ 6 s for DRM `enabled` then `asahi-clamshell close` (an unlit
   external takes close's lid-shut lock path). Test: `asahi_hdmi_test.sh` (fake `qs` / clamshell: never the live shell).
-- **Notch / fnmode**: `comp_asahi_system` writes `hid_apple fnmode=1`, then `dracut -f`; reboot. Live:
+- **Notch / fnmode**: kernel default `fnmode=3` (auto = media keys first on Apple keyboards); our `fnmode=1` conf retired
+  12-10 (`comp_asahi_system` removes it, `dracut -f`). Live:
   `/sys/module/hid_apple/parameters/fnmode`. `asahi-notch.conf` (`show_notch=1`) only where appledrm has that
   parameter (Fedora Asahi); Aurora's has none (full 3024x1964 panel by default; the option logged "unknown parameter"
   at boot): the installer removes it there. dracut hostonly copies every `/etc/udev/rules.d` rule into the initramfs:
-  a rule calling a unit / script that lives only on the root needs `TEST!="/etc/initrd-release"` (lid-inhibit,
-  charge-limit: "Failed to find and pin callout binary" at boot). `comp_asahi_system` rebuilds the initramfs while one of
+  a rule calling a unit / script that lives only on the root needs `TEST!="/etc/initrd-release"` (lid-inhibit:
+  "Failed to find and pin callout binary" at boot). `comp_asahi_system` rebuilds the initramfs while one of
   its listed files is newer than the image: install those with `cmp -s … ||` (a plain reinstall = dracut on every run).
 - **Fresh Aurora install**: speakerguardd v2 needs `sudo aurora-speaker-upgrade` once (no
   `/var/lib/speakerguardd/provision.json` = gate skips the daemon, speakers quiet on the kernel limit; `asahi-system` runs
   it). Time zone defaults to UTC (`sudo timedatectl set-timezone Europe/Berlin`). A restic restore leaves uv tool links
   but not their envs (`CACHEDIR.TAG` → `--exclude-caches`): `comp_python` force-reinstalls tools that do not run.
-- **Charge limit**: SMC is CHLS (90 reads back 90; CHWA would read 80): end 10–99 holds, start = end − 5 (start writes
-  ignored), end < 100 sets the force-discharge bit (battctl: drains on AC; not seen). `asahi-charge-limit` clamps
-  60–100; 100 = no limit, ≤ 99 = hold (also `asahi-battery`). One saved copy `/var/lib/asahi/charge-limit` (dir
-  root:wheel 2775, temp + rename), written only after the SMC took it; boot applies it. Battery pane (Super+Ctrl+P,
-  Reapply on mismatch) reads it on open / after change, never polls. SMC keeps it across unplug + s2idle: no AC-plug /
-  resume re-apply unless a replug drops it. An apply takes ~60 ms: its "Applying N%…" line and the dimmed steppers show only after 400 ms
-  (`limitSlow`; as a row that came and went for two frames it moved the whole hero). Never read the limit from UPower (1.91.5 reads sysfs once at start, hwdb
-  75/80 when it reads 100) nor toggle its `EnableChargeThreshold` (off writes 0/100: drops ours until boot).
+- **Charge limit**: UPower's (Aurora: the only writer; his call 2026-12-10, `asahi-charge-limit` + udev rule + oneshot
+  retired, `comp_asahi_charge_limit` removes them and hands a saved hold over). Battery pane pills Hold 80% / Full 100% =
+  `EnableChargeThreshold b true|false` on the battery's `org.freedesktop.UPower.Device` (no password in the active
+  session; state in `/var/lib/upower/charging-threshold-status`); on = sysfs 75/80 (hwdb `CHARGE_LIMIT`), off = 100/100.
+  Read on open / after a change, never polled. Another end = udev `ENV{CHARGE_LIMIT}="start,end"` on `macsmc-battery`
+  (see `/usr/libexec/aurora/upower-charge-limit-migrate`); no stepper. SMC is CHLS (end 10–99 holds, start = end − 5).
 - **Keyboard / display brightness**: kbd `XF86Search` / `XF86LaunchA`, display `XF86MonBrightness*` (Shift = fine).
   Display % is perceptual, `(level / max)^(1/2)` (`BRIGHTNESS_EXP` in `lib/common.sh`; `brightnessctl -e2` in the Displays
   slider; level 79 of 500 = 40 %): keys `perceptual_step` from the shown % and move ≥ 1 level per press (level 1 = 4 %;
@@ -809,7 +808,7 @@ relabel filter.
   `busctl --user tree org.freedesktop.impl.portal.desktop.gtk` (`request/<sender>/t/*`; owner
   `busctl --user status :1.N`), release `busctl --user call … org.freedesktop.impl.portal.Request Close`. Verify:
   `MOZ_LOG=LinuxWakeLock:5,sync`.
-- **sshd**: Fedora enables it; disable + mask `sshd.service` + `sshd.socket` + systemd-ssh-generator's
+- **sshd**: Aurora's preset disables `sshd.service` / `.socket`; we still mask `sshd.service` + `sshd.socket` + systemd-ssh-generator's
   `sshd-unix-local.socket` (`/run/ssh-unix-local/socket` is 0666), drop firewalld's `ssh` service (`asahi-sshd`).
   Re-check after a release upgrade. Kernel hardening sysctls (`asahi/sysctl.d/99-asahi-hardening.conf`): Fedora's
   defaults the Aurora kernel lacks (unprivileged BPF off, `legacy_tiocsti` 0). `90-asahi-inotify.conf`:
@@ -997,7 +996,7 @@ relabel filter.
   `15-update-m1n1.install`) refuses while a kernel without `/usr/lib/modules/<v>/dtb-abi` (generation 0: fairydust,
   `kernel-16k`) is installed — and that aborts `kernel-install add` of new kernels (no `/boot/vmlinuz-*`).
   `asahi-system` (before dnf) resets `DTBS="/boot/dtb"`, `UPDATEDEFAULT=yes`, `DEFAULTKERNEL=kernel-aurora-core` (else
-  20-grub.install never makes an `.aurora.` kernel the default), adds `user4k=on` to `/etc/kernel/cmdline` + grubby,
+  20-grub.install never makes an `.aurora.` kernel the default), 
   and — only when booted into an Aurora kernel (the fallback) — `dnf remove --no-autoremove 'kernel-16k*'`,
   `kernel-install remove` + `rm` of `*fairydust*` (+ `fairydust-typec.conf`), Fedora Asahi leftovers
   (`asahi-platform-metapackage-*`, `asahi-battery`: second charge-limit store), re-runs `kernel-install add` for
@@ -1137,7 +1136,14 @@ relabel filter.
   `status` drops a flag that ran out; the bar's `expire` at the end also restarts hypridle (each listener fires once per
   idle period: the ones skipped under the flag stayed spent, an away Mac never locked); launcher
   `:awake 30m | 2h | 18:00 | off` (`ArgCommands.parseAwake`), the cup
-  counts down (test `asahi_stay_awake_test.sh`). **Claude Code at work** holds only idle sleep (his ask 2026-11-24: saver,
+  counts down (test `asahi_stay_awake_test.sh`).
+  **Idle since 2026-12-10** (his calls, omarchy timings; `idle_*` = saver dim lock off): battery dim 150 s, lock + off
+  300 s; AC saver 150 s, dim 300 s, lock + off 900 s (the saver keeps the GPU busy). Fullscreen (focused, unlocked): dim
+  600 s, lock + off 900 s, no saver; with an external display on: no step (projecting). Saver / dim fire at their own
+  threshold only (a later listener must not dim twice). Text below that says otherwise is older.
+  **No idle sleep** (`off` = lock + display off, then waits for input; sleep = lid,
+  power key, menu / bind; the audio / external / Claude sleep holds below are gone with it).
+  **Claude Code at work** held only idle sleep (his ask 2026-11-24: saver,
   lock, display off as usual, the agent runs on behind the lock, the lid still sleeps): Claude Code hooks in
   `~/.claude/settings.json` (shared with macOS: each guarded `[ -x …/asahi-claude-activity ] && … || true`) run
   `asahi-claude-activity` — UserPromptSubmit / Pre- / PostToolUse touch `$XDG_RUNTIME_DIR/claude-activity/<session_id>`,
@@ -1384,7 +1390,13 @@ relabel filter.
   `platform_profile` driver) + `aurora-power-budget` (Power Saver = a real CPU power cap, like macOS Low Power Mode) +
   `aurora-power-modes` (`/etc/aurora/power-modes.conf`: `low_power_mode = never | always | battery | adapter`, default
   never; `/usr/share/doc/aurora-power-budget`); `tuned` installed but inactive, schedutil, global `cpufreq/boost` 1.
-  Nothing of ours sets a profile (`powerprofilesctl set power-saver` by hand; no selector); not measured yet. The rest of
+  Measured here 12-10 (kernel `apple-clpc`): Saver caps the P cores at 2.4 of 3.5 GHz (1 thread −30 %, 12 threads −24 %),
+  Performance = Balanced (no difference) → one "Low Power" chip in the facts row, Charge = Hold / Full pills in the hero (a segmented control: rejected) (his call; also `Style.reduceMotion` + compositor saver),
+  hover = summary in the hint line. Before: Saver / Balanced / Performance pills in the Battery pane hero (`powerprofilesctl get` on open, `set` on click,
+  no polkit prompt for the active session; hidden without the daemon); nothing switches by itself (`low_power_mode` stays `never`:
+  his call 12-10); the Low battery card (20 %) asks "Low Power / Not now" (`BatteryAlerts.qml`, `notify-send -A`; the
+  charger restores the profile from before). Bar: yellow dot on the battery glyph = Low Power
+  (`PowerProfiles`, D-Bus, no poll); not measured yet. The rest of
   this note = the converted system before the reinstall: Aurora required `tuned` (active, profile `balanced`: schedutil;
   `tuned-adm active` says "not running" without D-Bus, e.g. sandboxed). Its per-policy `boost=1` gets EINVAL: global
   `cpufreq/boost` is 0 (mainline default since 6.15), so the P-cores' top states (3360–3504 MHz) never run. No PPD /

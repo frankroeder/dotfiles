@@ -23,7 +23,7 @@ ShellRoot {
     notifCenter.historyVisible = false
     appGrid.shown = false
   }
-  // Low battery (Style.reduceMotion): Hyprland's blur, animations and inactive translucency go off too
+  // Low battery or Low Power (Style.reduceMotion): Hyprland's blur, animations and inactive translucency go off too
   // (asahi-compositor-saver; measured nested with a redrawing window: −1.3–1.7 W, idle no change). The start runs
   // the current state once: a saver left on by a restart is turned off.
   readonly property bool compositorSaver: Style.reduceMotion

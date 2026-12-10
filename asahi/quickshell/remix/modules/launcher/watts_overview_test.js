@@ -53,10 +53,10 @@ assert(W.sleepModes("mem_sleep=[s2idle] deep\n").steps[1].state === "offered", "
 assert(W.sleepModes("mem_sleep=[s2idle]\n").steps[1].note === "not in this kernel", "no deep and no installed kernel with it");
 assert(W.sleepModes("mem_sleep=[s2idle]\ndisk=[platform] shutdown\n").steps[2].state === "offered", "a disk file is hibernate");
 assert(W.sleepModes("").steps.length === 0, "no mem_sleep, no card");
-const idleM = W.sleepModes("mem_sleep=[s2idle]\nidle_battery=0 150 300\nidle_ac=180 300 600\nsource=battery\n").idle;
-assert(idleM.source === "battery" && idleM.battery.map(s => s.name + " " + s.at).join() === "dim 2:30,lock 5:00,sleep 6:00",
-  "battery idle: no saver, sleep a minute after lock");
-assert(idleM.ac.map(s => s.at).join() === "3:00,5:00,10:00,11:00", "AC idle: saver first");
+const idleM = W.sleepModes("mem_sleep=[s2idle]\nidle_battery=0 150 300 300\nidle_ac=150 300 900 900\nsource=battery\n").idle;
+assert(idleM.source === "battery" && idleM.battery.map(s => s.name + " " + s.at).join() === "dim 2:30,lock 5:00,off 5:00",
+  "battery idle: no saver, no idle sleep");
+assert(idleM.ac.map(s => s.name + " " + s.at).join() === "saver 2:30,dim 5:00,lock 15:00,off 15:00", "AC idle: saver, dim, lock + off");
 
 // Mode tag: "in deep" at the end; untagged lines are s2idle (the only mode before the tag).
 const rows = W.sleepRows("2026-12-10 07:00:00 slept 8h0m, used 3.20 Wh (0.40 W) in deep\n"
@@ -68,9 +68,9 @@ const st = W.modeStats(rows, 50);
 assert(st.s2idle.n === 2 && Math.abs(st.s2idle.w - 10 / 6) < 1e-9 && Math.abs(st.s2idle.pctH - 10 / 6 / 50 * 100) < 1e-9,
   "s2idle: Wh over hours asleep (2 W for 4 h + 1 W for 2 h = 1.67 W), as % of the full charge per hour");
 assert(st.deep.n === 1 && st.deep.w === 0.4 && st.deep.dots.length === 1, "deep apart; AC and short sleeps left out");
-const hd = W.idleHolds([{ kind: "claude", who: "Claude Code" }, { kind: "window", who: "mpv" },
+const hd = W.idleHolds([{ kind: "window", who: "mpv" },
   { kind: "inhibitor", who: "tlp", what: "sleep" }, { kind: "inhibitor", who: "vlc", what: "idle" }]);
-assert(hd.sleep.join() === "Claude Code,tlp" && hd.all.join() === "mpv,vlc", "sleep-only holds vs. idle-wide holds");
+assert(hd.sleep.join() === "tlp" && hd.all.join() === "mpv,vlc", "sleep-only holds vs. idle-wide holds");
 
 if (failed) {
   console.log(failed + " failed");

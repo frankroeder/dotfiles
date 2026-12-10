@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# hypridle steps shaped like macOS: dim at half the display-off time, lock with display off,
-# sleep a minute later, no screensaver on battery. Battery display-off is 5 min by choice
-# (macOS: 2). The step comes from the power source when a threshold fires (`asahi-idle at <s>`).
+# hypridle steps (timings as omarchy: 2.5 min, 5 min). Battery: dim, then lock with the display off. AC: the
+# screensaver, dim under it, lock with the display off after 15 min (the saver keeps the GPU busy). A fullscreen
+# window: dim at 10 min, lock + off at 15. Idle never sleeps the Mac (his call 2026-12-10): sleep = lid, power key,
+# Sleep in the menu / bind. The step comes from the power source when a threshold fires (`asahi-idle at <s>`).
 #
-#   battery: dim 150 s, off 300 s     AC: saver 180 s, dim 300 s, off 600 s
+#   battery: dim 150 s, lock + off 300 s     AC: saver 150 s, dim 300 s, lock + off 900 s
 #
 #   saver   start the shader screensaver
-#   dim     half-dim display (saver keeps running), lower keyboard backlight; already locked
-#           (Super+Escape, then away): off instead, the lock screen does not stay lit until off
-#   off     stop saver, lock, display (DPMS) + keyboard backlight off,
-#           s2idle a minute later unless input brings the display back
+#   dim     half-dim display, lower keyboard backlight
+#   locked by hand (Super+Escape, then away): the first step is off instead, the lock screen does not stay lit
+#   off     stop saver, lock, display (DPMS) + keyboard backlight off until input brings the display back
 #   asahi-idle wake   hypridle on-resume / after_sleep: undo every step
 #   asahi-idle keys   30 s keys-off listener on-resume (any input, pointer too): relight the keyboard only
 #   asahi-idle sleep  manual suspend (bind, launcher); refused (exit 1) while an external is on
@@ -23,13 +23,9 @@
 # The lock surface mapping is fake pointer motion to Hyprland: it fires
 # hypridle on-resume and restarts every listener. `off` therefore ignores
 # wakes while it locks, then owns the rest itself — key_press_enables_dpms
-# relights the panel on real input (off watches for that and runs wake),
-# otherwise it suspends. Aurora's kernel: a key or trackpad click wakes s2idle
-# (touches don't), like lid and power button.
+# relights the panel on real input (off watches for that and runs wake).
 #
-# The stay-awake chip (asahi-stay-awake) skips every step. A Claude Code session at work (asahi-claude-activity)
-# holds only the sleep: saver, lock and display off run; the off loop's retry sleeps within a minute of the last
-# one ending (or its marker going stale), no input needed. The lid never asks: logind suspends it.
+# The stay-awake chip (asahi-stay-awake) skips every step.
 
 set -euo pipefail
 
@@ -40,13 +36,13 @@ secs="${2:-}"
 step=""
 stamp="$(runtime_dir)/asahi-idle-wake"
 locking="$(runtime_dir)/asahi-idle-locking"
-failed_note="$(runtime_dir)/asahi-idle-suspend-failed"
 sleep_mark="$(runtime_dir)/asahi-idle-sleep-mark"
 log_file="${XDG_STATE_HOME:-$HOME/.local/state}/asahi/idle.log"
 sys="${ASAHI_SYS_ROOT:-}"   # fake / for tests
-# Idle thresholds in seconds: saver dim off (saver 0 = none); `off` sleeps a minute later. hypridle.conf fires at each.
-idle_battery=(0 150 300)
-idle_ac=(180 300 600)
+# Idle thresholds in seconds: saver dim lock off (0 = none; off locks first where lock > 0). hypridle.conf fires at each.
+idle_battery=(0 150 300 300)
+idle_ac=(150 300 900 900)
+idle_fullscreen=(0 600 900 900)
 
 log() {
   mkdir -p "${log_file%/*}"
@@ -55,13 +51,6 @@ log() {
 
 bat="${ASAHI_PSY_DIR:-/sys/class/power_supply}/macsmc-battery"
 battery_uwh() { cat "$bat/energy_now" 2>/dev/null || echo 0; }
-
-# Last suspend refused by a driver (apple-drm -22). -16 (EBUSY) = a wake event aborted the entry
-# (Aurora: a key press while suspending): no fault, sleep stays on.
-suspend_failed() {
-  systemctl is-failed --quiet systemd-suspend.service &&
-    ! grep -qsx -- -16 "${ASAHI_SUSPEND_STATS:-/sys/power/suspend_stats}/last_failed_errno"
-}
 
 # First wake after a suspend: what the sleep cost (s2idle drain; a gain means it charged). The gauge reads
 # stale (too high) for 30-90 s after resume, so the charge is read again 90 s later, in the background
@@ -142,46 +131,11 @@ if [ "$cmd" = mark ]; then
   exit 0
 fi
 
-# "1 session" / "N sessions" while Claude Code works (asahi-claude-activity markers, stale ones pruned); else exit 1.
-# Claude's hold gives way on a low battery (discharging, < 20 %): the 2 % power-off would end the run anyway.
-battery_low() {
-  local b="${ASAHI_BATTERY_DIR:-/sys/class/power_supply/macsmc-battery}"
-  [ "$(cat "$b/status" 2>/dev/null)" = Discharging ] && [ "$(cat "$b/capacity" 2>/dev/null || echo 100)" -lt 20 ]
-}
-
-claude_sessions() {
-  local n
-  n=$("$bin/asahi-claude-activity" status) || return 1
-  if ((n == 1)); then echo "1 session"; else echo "$n sessions"; fi
-}
-
-# Browser tabs keep silent streams RUNNING for hours, so RUNNING is not playback: record ~1 s of
-# each running sink's monitor and look for signal (stream.capture.sink, else pw-record takes the
-# mic). The monitor is pre-volume: muted playback still blocks sleep, like macOS.
-playing() {
-  local sink samples
-  for sink in $(pactl list sinks short 2>/dev/null | awk '$NF == "RUNNING" { print $2 }'); do
-    samples=$(timeout 1.2 pw-record -P '{ stream.capture.sink = true }' --target "$sink" \
-      --rate 8000 --channels 1 --format s16 --raw - 2>/dev/null | od -An -v -td2 -w2) || true
-    if awk '{ v = $1 < 0 ? -$1 : $1; if (v > 16) { found = 1; exit } } END { exit !found }' <<<"$samples"; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-stream_apps() {
-  pactl -f json list sink-inputs 2>/dev/null \
-    | jq -r '[.[] | select(.corked | not) | .properties["application.name"] // empty] | unique | join(", ")' 2>/dev/null || true
-}
-
-# The same as JSON rows {kind, who, why, …} for the Battery pane's "Kept awake by" card (idea: serpantinum's
-# inhibitor list). Audio only while it carries sound (`playing`, ≤ 1.2 s per running sink): an open, silent stream
-# holds nothing. Read-only; the pane runs it on open and after each of its actions.
+# What holds the idle steps, as JSON rows {kind, who, why, …} for the Battery pane's "Kept awake by" chips (idea: serpantinum's
+# inhibitor list). Read-only; the pane runs it on open and after each of its actions.
 if [ "$cmd" = why ] && [ "${2:-}" = --json ]; then
   {
     if "$bin/asahi-stay-awake" status; then jq -nc '{kind: "stay-awake", who: "Stay awake", why: "every idle step skips"}'; fi
-    if n=$(claude_sessions); then jq -nc --arg n "$n" '{kind: "claude", who: "Claude Code", why: "working (\($n)): sleep waits"}'; fi
     hyprctl clients -j 2>/dev/null \
       | jq -c '.[] | select(.inhibitingIdle) | {kind: "window", who: .class, why: .title, address}' || true
     systemd-inhibit --list --json=short 2>/dev/null \
@@ -192,9 +146,6 @@ if [ "$cmd" = why ] && [ "${2:-}" = --json ]; then
         jq -nc --arg who "${comm:-:${sender//_/.}}" --arg sender "$sender" \
           '{kind: "portal", who: $who, why: "idle inhibit through the portal", sender: $sender}'
       done || true
-    if external_on; then jq -nc '{kind: "external", who: "External display", why: "no idle sleep (display controller hang path)"}'; fi
-    if suspend_failed; then jq -nc '{kind: "suspend-failed", who: "Last suspend failed", why: "idle sleep off until reboot"}'; fi
-    if playing; then jq -nc --arg who "$(stream_apps)" '{kind: "audio", who: (if $who == "" then "Audio" else $who end), why: "sleep waits while sound plays"}'; fi
   } | jq -sc .
   exit 0
 fi
@@ -230,11 +181,9 @@ if [ "$cmd" = modes ]; then
   exit 0
 fi
 
-# What keeps the session awake: idle steps (stay-awake, inhibitors) and sleep (Claude Code, external, failed
-# suspend, audio). Read-only (but for pruning stale Claude Code markers).
+# What holds the idle steps (stay-awake, inhibitors). Read-only.
 if [ "$cmd" = why ]; then
   if "$bin/asahi-stay-awake" status; then echo "stay-awake is on (Super+Ctrl+I): every idle step skips"; fi
-  if n=$(claude_sessions); then echo "Claude Code working ($n): idle sleep waits (saver, lock, display off still run)"; fi
   hyprctl clients -j 2>/dev/null | jq -r '.[] | select(.inhibitingIdle) | "window inhibits idle: \(.class) — \(.title)"' || true
   systemd-inhibit --list --no-legend 2>/dev/null | awk '$NF == "block" && /idle|sleep/ { print "inhibitor: " $0 }' || true
   # Portal Inhibit calls end up on hypridle's ScreenSaver.Inhibit, in neither list above (Firefox kept
@@ -243,9 +192,6 @@ if [ "$cmd" = why ]; then
     | awk -F/ '$6 == "request" && NF == 9 { print $7 }' | sort -u | while read -r sender; do
       echo "portal inhibit request held by $(busctl --user status ":${sender//_/.}" 2>/dev/null | sed -n 's/^Comm=//p') (:${sender//_/.})"
     done || true
-  if external_on; then echo "external display on: no idle sleep (DCP hang path)"; fi
-  if suspend_failed; then echo "last suspend failed: idle sleep off until reboot"; fi
-  if pactl list sink-inputs short 2>/dev/null | grep -q .; then echo "audio streams open: sleep waits while they carry sound"; fi
   exit 0
 fi
 
@@ -265,57 +211,33 @@ if [ "$cmd" != at ] || [[ ! $secs =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
-# t = (saver dim off) in idle seconds; saver 0 = no screensaver.
+# t = (saver dim lock off) in idle seconds; 0 = that step never runs.
 if on_ac; then source=ac; t=("${idle_ac[@]}"); else source=battery; t=("${idle_battery[@]}"); fi
-if ((secs >= t[2])); then step=off
-elif ((secs >= t[1])); then step=dim
-elif ((t[0] > 0 && secs >= t[0])); then step=saver
+# A fullscreen window (slides, a PDF, a paused film; a playing video inhibits idle itself; idea: Gren-95): he may be
+# watching, so the steps come late and without the saver. Shown on an external display (projecting): no step at all.
+if fullscreen_focused && ! lock_running; then
+  if external_on; then exit 0; fi
+  source="$source fullscreen"; t=("${idle_fullscreen[@]}")
+fi
+# saver and dim fire at their own threshold only (a later one must not dim twice).
+if ((t[3] > 0 && secs >= t[3])); then step=off
+elif ((t[1] > 0 && secs == t[1])); then step=dim
+elif ((t[0] > 0 && secs == t[0])); then step=saver
 else exit 0
 fi
 
 if "$bin/asahi-stay-awake" status; then log "$source $step skipped: stay-awake"; exit 0; fi
-# A fullscreen window keeps the screen on (slides, a PDF; video players inhibit idle themselves; idea: Gren-95): no
-# saver, dim or off. On battery the off step still runs (lock, display off, sleep: his call). Not while locked.
-if fullscreen_focused && ! lock_running && ! { [ "$source" = battery ] && [ "$step" = off ]; }; then
-  log "$source $step skipped: fullscreen"
-  exit 0
-fi
 log "$source $step (${secs}s)"
 
 started="$(mktemp)"
 trap 'rm -f "$started"; [ "$step" = off ] && rm -f "$locking" || true' EXIT
 woke() { [ "$stamp" -nt "$started" ]; }
 
-if [ "$step" = dim ] && lock_running; then step=off; log "locked: dim goes dark (off)"; fi
+if [ "$step" != off ] && lock_running; then log "locked: $step goes dark (off)"; step=off; fi
 display_lit() { hyprctl monitors -j 2>/dev/null | jq -e 'any(.[]; .dpmsStatus)' >/dev/null; }
-
-# `can_sleep quiet` (the off loop's retries) skips the log line.
-can_sleep() {
-  local why="" n
-  # Claude Code at work: the agent keeps running behind the lock (dark display); the lid still sleeps (logind's own).
-  if ! battery_low && n=$(claude_sessions); then why="Claude Code working ($n)"
-  # macOS holds system sleep while audio plays (power assertion).
-  elif playing; then why="audio ($(stream_apps))"
-  # Docked / HDMI: s2idle with an external output is the DCP hang path.
-  elif external_on; then why=external
-  # Last suspend refused by the kernel: retrying only churns the DCP. A good lid suspend clears it.
-  # Say so once per boot: this kept the SoC awake on battery for ~33 h without a word.
-  elif suspend_failed; then
-    why="last suspend failed"
-    if [ ! -e "$failed_note" ]; then
-      : >"$failed_note"
-      notify-send -a idle -u critical "Sleep disabled" "Suspend is failing — reboot to restore sleep" || true
-    fi
-  fi
-  [ -z "$why" ] && return 0
-  [ "${1:-}" = quiet ] || log "sleep skipped: $why"
-  return 1
-}
 
 case "$step" in
   saver)
-    # The lock restarts hypridle's listeners; nothing to show under it.
-    if lock_running; then log "saver skipped: locked"; exit 0; fi
     "$bin/asahi-screensaver" start
     if woke; then log "$step raced a wake"; wake; fi
     ;;
@@ -324,7 +246,7 @@ case "$step" in
     if woke; then log "$step raced a wake"; wake; fi
     ;;
   off)
-    # One off loop at a time: on battery 300 and 600 s both map to off, and the lock surface's
+    # One off loop at a time: the lock surface's
     # fake motion restarts the listeners while the first loop still waits to sleep.
     exec {off_lock}>"$(runtime_dir)/asahi-idle-off.lock"
     # A losing off swaps the EXIT trap: it must not delete the winner's locking flag.
@@ -332,7 +254,7 @@ case "$step" in
     # Stopping the saver unmaps a surface, which also reads as pointer motion: flag first.
     touch "$locking"
     "$bin/asahi-screensaver" stop || true
-    if ! lock_running; then
+    if ((t[2] > 0)) && ! lock_running; then
       loginctl lock-session
       for _ in $(seq 1 20); do if lock_running; then break; fi; sleep 0.25; done
     fi
@@ -348,14 +270,9 @@ case "$step" in
       if display_lit; then log "input relit display"; wake; exit 0; fi
       sleep 1
     done
-    # A refused suspend (another block inhibitor, polkit) falls through to the retry loop.
-    if can_sleep; then log sleep; systemctl suspend && exit 0; log "suspend refused"; fi
-    # Not asleep yet: keep watching for input, retry sleep once a minute.
-    tries=0
+    # No idle sleep: keep watching for input until the display is back.
     while ! woke; do
       if display_lit; then log "input relit display"; wake; exit 0; fi
-      tries=$((tries + 1))
-      if ((tries % 12 == 0)) && can_sleep quiet; then log "sleep (retry)"; systemctl suspend && exit 0; log "suspend refused"; fi
       sleep 5
     done
     ;;

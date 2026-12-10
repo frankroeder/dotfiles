@@ -24,10 +24,6 @@ hl.on("hyprland.start", function()
   hl.exec_cmd "systemctl --user restart xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service xdg-desktop-portal.service"
   hl.exec_cmd "~/.dotfiles/asahi/bin/asahi-ssh-keychain"
   hl.exec_cmd "playerctld"
-  -- F6 (moon) is KEY_SLEEP: logind suspended on a tap, past every asahi-idle guard (external display,
-  -- audio). This block lock makes logind leave the key to Hyprland (XF86Sleep = Do Not Disturb) for the
-  -- session only; active sessions may take it without root (polkit inhibit-handle-suspend-key).
-  hl.exec_cmd "setpriv --pdeathsig TERM systemd-inhibit --what=handle-suspend-key --who=Hyprland --why=F6-is-Do-Not-Disturb --mode=block sleep infinity"
   hl.exec_cmd "~/.dotfiles/asahi/bin/asahi-cliphist watch"
   hl.exec_cmd "hyprpaper"
   hl.exec_cmd "~/.dotfiles/asahi/bin/asahi-start-quickshell"

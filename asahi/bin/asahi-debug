@@ -465,10 +465,10 @@ check_hid() {
     record WARN hid-magicmouse "hid_magicmouse is neither builtin nor bound"
   fi
   fnmode=$(cat "$sys_root/module/hid_apple/parameters/fnmode" 2>/dev/null || true)
-  if [[ $fnmode == "1" ]]; then
-    record PASS hid-fnmode "fnmode=1 (media keys on the top row)"
+  if [[ $fnmode == [13] ]]; then
+    record PASS hid-fnmode "fnmode=$fnmode (media keys on the top row; 3 = auto, the kernel default)"
   elif [[ -n $fnmode ]]; then
-    record WARN hid-fnmode "fnmode=$fnmode (expected 1)"
+    record WARN hid-fnmode "fnmode=$fnmode (expected 3 = auto)"
   else
     record SKIP hid-fnmode "hid_apple fnmode sysfs is missing"
   fi
@@ -523,17 +523,7 @@ check_sshd() {
   elif [[ -z $enabled ]]; then
     record SKIP sshd "systemctl did not report sshd.service"
   else
-    record FAIL sshd "sshd.service is $enabled (Fedora enables it; ./install.sh asahi-sshd masks it)"
-  fi
-}
-
-check_hibernate() {
-  local conf
-  conf=$(diag_path /etc/systemd/sleep.conf.d/10-asahi-no-hibernate.conf)
-  if [[ -r $conf ]] && grep -q '^AllowHibernation=no' "$conf"; then
-    record PASS hibernate "sleep drop-in forbids hibernate"
-  else
-    record WARN hibernate "no 10-asahi-no-hibernate.conf with AllowHibernation=no"
+    record FAIL sshd "sshd.service is $enabled (./install.sh asahi-sshd masks it)"
   fi
 }
 
@@ -546,17 +536,6 @@ check_logind() {
     record PASS logind-lid "HDMI lid-inhibit installed"
   else
     record WARN logind-lid "HDMI lid-inhibit missing (./install.sh asahi-logind)"
-  fi
-}
-
-check_charge_limit() {
-  local udev unit
-  udev=$(diag_path /etc/udev/rules.d/99-asahi-charge-limit.rules)
-  unit=$(diag_path /etc/systemd/system/asahi-charge-limit.service)
-  if [[ -f $udev && -f $unit ]]; then
-    record PASS charge-limit "udev rule and oneshot are installed"
-  else
-    record WARN charge-limit "charge-limit udev/oneshot missing (./install.sh asahi-system)"
   fi
 }
 
@@ -678,9 +657,7 @@ check_notch
 check_sshd
 check_getty
 check_keyring
-check_hibernate
 check_logind
-check_charge_limit
 check_camera
 check_coredumps
 check_upkeep

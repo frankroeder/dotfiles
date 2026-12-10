@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.UPower
 import "battery_alerts.js" as Alerts
 
@@ -19,8 +20,25 @@ Scope {
     if (!root.dev.ready) return
     const r = Alerts.next(root.alertState, root.pct, root.plugged, Date.now())
     root.alertState = r.state
-    if (r.card) Quickshell.execDetached(["notify-send", "-a", "Asahi Battery", "-u", r.card[3], "-t", String(r.card[2]),
-      "-i", "battery-alert", r.card[0], r.card[1]])
+    if (!r.card) return
+    const send = ["notify-send", "-a", "Asahi Battery", "-u", r.card[3], "-t", String(r.card[2]), "-i", "battery-alert"]
+    if (r.card[0] === "Low battery" && PowerProfiles.profile !== PowerProfile.PowerSaver && !saverAsk.running) {
+      saverAsk.command = send.concat(["-A", "saver=Low Power", "-A", "no=Not now", r.card[0], r.card[1] + " Switch to Low Power?"])
+      saverAsk.running = true
+    } else Quickshell.execDetached(send.concat([r.card[0], r.card[1]]))
+  }
+  // The low card's buttons (notify-send waits and prints the pick): Low Power until the charger is back.
+  // No pick (timeout, dismissed, Not now) changes nothing.
+  property bool saverByCard: false
+  Process {
+    id: saverAsk
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (String(text || "").trim() !== "saver") return
+        root.saverByCard = true
+        PowerProfiles.profile = PowerProfile.PowerSaver
+      }
+    }
   }
   onPctChanged: root.check()
   // The charger's chime (macOS MagSafe feel; ideas: Ryoku, end-4). UPower's first readings after a start only set the
@@ -28,6 +46,10 @@ Scope {
   property bool seenPlug: false
   onPluggedChanged: {
     root.check()
+    if (root.plugged && root.saverByCard) {
+      PowerProfiles.profile = PowerProfile.Balanced
+      root.saverByCard = false
+    }
     if (root.dev.ready && root.seenPlug)
       Quickshell.execDetached(["paplay", "/usr/share/sounds/freedesktop/stereo/" + (root.plugged ? "power-plug" : "power-unplug") + ".oga"])
   }

@@ -65,6 +65,15 @@ Item {
         border.width: 2; border.color: Style.green
         opacity: 0
       }
+      // Low Power (power-profiles-daemon's Power Saver, live over D-Bus): a yellow badge on the glyph's upper right
+      // corner (the Text box is taller than the glyph: top + 6), ringed in the bar's colour so it reads on the glyph.
+      Rectangle {
+        visible: PowerProfiles.profile === PowerProfile.PowerSaver
+        anchors { right: parent.right; top: parent.top; topMargin: 6 }
+        width: 7; height: 7; radius: 3.5
+        color: Style.yellow
+        border.width: 1; border.color: root.barHost ? root.barHost.barBackground : Style.barStripBg
+      }
       font.family: Style.fontFamily
       font.pixelSize: Style.barFontGlyphTall
       color: root.levelColor

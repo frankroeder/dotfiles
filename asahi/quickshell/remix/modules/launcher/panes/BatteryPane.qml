@@ -162,51 +162,40 @@ Item {
       }
     }
   }
-  // Charge limit: firmware end/start thresholds + the saved value boot applies (asahi-charge-limit).
-  // This Mac's SMC is CHLS: any end 10-99 holds, charging resumes at end - 5.
-  // Read once per open (each open builds a new pane) and after a change — not polled: only this
-  // script (or an SMC reset at boot) moves it. Busy through that read, so a quick second click
-  // steps from the new value.
+  // Charge limit = UPower's (Aurora: the only writer of the SMC thresholds; 75-80 % from its hwdb, state kept by UPower).
+  // EnableChargeThreshold needs no password in the active session. Read once per open and after a change, not polled.
+  // limitEnd / limitStart = what holds now (100 = no limit), limitHold = the end UPower would hold at.
   property int limitEnd: -1
   property int limitStart: -1
-  property int limitDesired: -1
+  property int limitHold: 80
   property string limitMsg: ""
-  property bool limitErr: false
   readonly property bool limitBusy: limitApply.running || limitProc.running
-  // An apply takes ~60 ms: its "Applying…" line and the dimmed steppers flashed for two frames and moved the column.
-  // Both show only once it has run for 400 ms.
-  property bool limitSlow: false
-  onLimitBusyChanged: if (limitBusy) limitSlowT.restart(); else { limitSlowT.stop(); limitSlow = false }
-  readonly property bool limitDrift: limitEnd >= 0 && limitDesired >= 0 && limitDesired !== limitEnd
   readonly property string limitHint: {
     if (limitEnd < 0) return " "
-    // On battery the limit waits for the charger (stepper and pills still show it): this line says how today is going
+    // On battery the limit waits for the charger (the pills still show it): this line says how today is going
     // instead (idea: omarchy power panel usage, f3efe08).
     if (sinceUnplug !== "") return sinceUnplug
     if (limitEnd >= 100) return "No limit · charges to 100%"
     return (batHolding ? "Holding at " : "Stops at ") + limitEnd + "% · recharges below " + limitStart + "%"
   }
-  function runLimit(args, msg) {
-    if (limitApply.running) return
-    limitMsg = msg
-    limitErr = false
-    limitApply.command = [root.binDir + "/asahi-charge-limit"].concat(args)
+  readonly property string upowerBat: "d=$(upower -e | grep -m1 /battery_) || exit 1; busctl --system --json=short "
+  function setLimit(on) {
+    if (limitBusy || limitEnd < 0 || on === (limitEnd < 100)) return
+    limitMsg = ""
+    limitApply.command = ["sh", "-c", upowerBat + 'call org.freedesktop.UPower "$d" org.freedesktop.UPower.Device EnableChargeThreshold b ' + on]
     limitApply.running = true
-  }
-  function setLimit(value) {
-    const next = Math.max(60, Math.min(100, Math.round(value / 5) * 5))
-    if (next !== limitEnd || limitDrift) runLimit([String(next)], "Applying " + next + "%…")
   }
   Process {
     id: limitProc
-    command: [root.binDir + "/asahi-charge-limit", "status", "--json"]
+    command: ["sh", "-c", quickBatteryRoot.upowerBat + 'get-property org.freedesktop.UPower "$d" org.freedesktop.UPower.Device '
+      + "ChargeThresholdEnabled ChargeEndThreshold ChargeStartThreshold | jq -sc 'map(.data)'"]
     stdout: StdioCollector {
       onStreamFinished: {
         try {
-          const d = JSON.parse(String(text || "").trim())
-          quickBatteryRoot.limitEnd = Number(d.end)
-          quickBatteryRoot.limitStart = Number(d.start)
-          quickBatteryRoot.limitDesired = Number(d.desired)
+          const d = JSON.parse(String(text || "").trim())   // [enabled, end, start]
+          quickBatteryRoot.limitHold = Number(d[1])
+          quickBatteryRoot.limitEnd = d[0] ? Number(d[1]) : 100
+          quickBatteryRoot.limitStart = d[0] ? Number(d[2]) : 100
         } catch (_) {}
       }
     }
@@ -215,15 +204,30 @@ Item {
     id: limitApply
     stderr: StdioCollector { id: limitErrOut }
     onExited: function(code) {
-      quickBatteryRoot.limitErr = code !== 0
       quickBatteryRoot.limitMsg = code === 0 ? "" : (String(limitErrOut.text || "").trim() || ("Failed (exit " + code + ")"))
       if (code !== 0) limitMsgClear.restart()
       if (!limitProc.running) limitProc.running = true
       if (!batProc.running) batProc.running = true
     }
   }
+  // Low Power = the Power Saver profile (Aurora's power-profiles-daemon; the kernel caps the performance cores); off =
+  // Balanced. Performance is not offered: measured the same as Balanced on this Mac (2026-12-10). "" = no daemon: no pill.
+  property string profile: ""
+  Process {
+    id: profProc
+    command: ["powerprofilesctl", "get"]
+    stdout: StdioCollector { onStreamFinished: quickBatteryRoot.profile = String(text || "").trim() }
+  }
+  Process { id: profApply; onExited: if (!profProc.running) profProc.running = true }
+  function setProfile(p) {
+    if (profApply.running || p === profile) return
+    profApply.command = ["powerprofilesctl", "set", p]
+    profApply.running = true
+  }
+  // Shown in the hint line while the pill is hovered.
+  readonly property string profileHint: "CPU capped at 2.4 of 3.5 GHz · fewer animations"
+  property string profileTip: ""
   Timer { id: limitMsgClear; interval: 8000; onTriggered: quickBatteryRoot.limitMsg = "" }
-  Timer { id: limitSlowT; interval: 400; onTriggered: quickBatteryRoot.limitSlow = quickBatteryRoot.limitBusy }
 
   Process {
     id: histProc
@@ -295,8 +299,8 @@ Item {
   readonly property string curMode: (sleepMode.steps.find(s => s.state === "on") || {}).name || ""
   readonly property var idleHold: Watts.idleHolds(holds)
   function since(t) { return new Date(t * 1000).toLocaleDateString(Qt.locale("en_US"), "MMM d") }
-  // Sleep card rows: what each mode measured ("1.49 W · 2.7 %/h") and the idle steps of the power source now, a hold
-  // marking the step it stops (sleep-only holds: the sleep step; stay-awake / idle inhibitors: all of them).
+  // Sleep card rows: what each mode measured ("1.49 W · 2.7 %/h") and the idle steps of the power source now (idle never
+  // sleeps), paused by a hold (stay-awake / idle inhibitors).
   function statLine(name) {
     const m = quickBatteryRoot.modeStats[name]
     return m ? m.w.toFixed(2) + " W · " + m.pctH.toFixed(1) + " %/h" : ""
@@ -307,15 +311,13 @@ Item {
     return idle[idle.source] || []
   }
   // Ledger: a row per mode (W, %/h, sleeps measured) and a row per power source (when each idle step fires).
-  readonly property var idleCols: ["saver", "dim", "lock", "sleep"]
+  readonly property var idleCols: ["saver", "dim", "lock", "off"]
   function idleCell(source, name) {
     const s = ((sleepMode.idle || {})[source] || []).find(x => x.name === name)
-    if (!s) return "—"
-    const now = (sleepMode.idle || {}).source === source
-    return now && !idleHold.all.length && name === "sleep" && idleHold.sleep.length ? "held" : s.at
+    return s ? s.at : "—"
   }
   function idlePaused(source) { return (sleepMode.idle || {}).source === source && idleHold.all.length > 0 }
-  // Bars: the idle steps of both sources on one time axis (to a bit past the later sleep), each step a segment; the
+  // Bars: the idle steps of both sources on one time axis (to a bit past the later lock), each step a segment; the
   // modes on one watt axis (0–4 W): a tick per measured sleep, the bar to the time-weighted mean.
   readonly property real idleAxis: {
     const idle = sleepMode.idle || {}
@@ -329,14 +331,13 @@ Item {
     const out = [{ name: "", at: "", t0: 0, t1: steps.length ? steps[0].t : 0 }]
     for (let i = 0; i < steps.length; i++)
       out.push({ name: steps[i].name, at: steps[i].at, t0: steps[i].t, t1: i + 1 < steps.length ? steps[i + 1].t : idleAxis,
-        paused: now && idleHold.all.length > 0, held: now && steps[i].name === "sleep" && idleHold.sleep.length > 0 })
+        paused: now && idleHold.all.length > 0 })
     return out
   }
   function segColor(seg) {
-    if (seg.held) return Qt.alpha(Style.orange, 0.55)
     if (seg.paused && seg.name) return Qt.alpha(Style.orange, 0.25)
     return ({ saver: Qt.alpha(Style.mauve, 0.35), dim: Qt.alpha(Style.yellow, 0.35), lock: Qt.alpha(Style.m3onSurfaceVariant, 0.35),
-      sleep: Qt.alpha(modeColor(curMode), 0.75) })[seg.name] || Style.menuMeterTrack
+      off: Qt.alpha(Style.m3onSurfaceVariant, 0.35) })[seg.name] || Style.menuMeterTrack
   }
   Process {
     id: sleepModeProc
@@ -346,7 +347,7 @@ Item {
 
   // What keeps the Mac awake (idea: serpantinum's inhibitor list): `asahi-idle why --json` on open and after each
   // chip click, never polled. Holds: stay-awake, windows inhibiting idle, logind blocks, portal holds (Firefox kept
-  // three for hours), external display, failed suspend, audio that plays (chips beside the key facts).
+  // three for hours) (chips beside the key facts).
   property var holds: []
   Process {
     id: holdsProc
@@ -376,6 +377,7 @@ Item {
   readonly property bool paneLive: root.shouldShow && root.quickMode && root.quickPaneKey === "battery"
   onPaneLiveChanged: if (paneLive) {
     if (!limitProc.running) limitProc.running = true
+    if (!profProc.running) profProc.running = true
     if (!histProc.running) histProc.running = true
     if (!sleepProc.running) sleepProc.running = true
     if (!holdsProc.running) holdsProc.running = true
@@ -385,12 +387,13 @@ Item {
     root.paneSeed("battery", quickBatteryRoot)
     if (paneLive) {
       limitProc.running = true; histProc.running = true; sleepProc.running = true; holdsProc.running = true
+      profProc.running = true
       sleepModeProc.running = true
     }
   }
-  Component.onDestruction: root.paneKeep("battery", quickBatteryRoot, ["batIcon", "batStatus", "batClass", "batLines",
+  Component.onDestruction: root.paneKeep("battery", quickBatteryRoot, ["profile", "batIcon", "batStatus", "batClass", "batLines",
     "batTimeRemaining", "batHolding", "smcPower", "chargerV", "chargerA", "smcLoaded", "history", "rateHistory", "limitEnd", "limitStart",
-    "limitDesired", "holds", "sleepMode"])
+    "limitHold", "holds", "sleepMode"])
 
   Timer {
     interval: 3000
@@ -457,68 +460,35 @@ Item {
             color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(12)
           }
           Text {
-            text: quickBatteryRoot.limitSlow && !quickBatteryRoot.limitErr && quickBatteryRoot.limitMsg !== ""
-              ? quickBatteryRoot.limitMsg : quickBatteryRoot.limitHint
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            text: quickBatteryRoot.profileTip || quickBatteryRoot.limitHint
             color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
           }
-          // Charge limit: 60-100 in 5% steps, plus the 80 / 100 presets.
+          // Charge limit (UPower: hold or full). Low Power is a chip in the facts row (his pick 2026-12-10).
           Flow {
             Layout.fillWidth: true
             Layout.topMargin: 8
             spacing: 8
-            Row {
-              spacing: 4
-              Pill {
-                label: "−"
-                enabled: !quickBatteryRoot.limitBusy && quickBatteryRoot.limitEnd > 60
-                opacity: quickBatteryRoot.limitEnd > 60 && !quickBatteryRoot.limitSlow ? 1 : 0.4
-                onClicked: quickBatteryRoot.setLimit(quickBatteryRoot.limitEnd - 5)
-              }
-              Text {
-                width: Math.round(root.fontPx(13) * 3.4)
-                anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignHCenter
-                text: quickBatteryRoot.limitEnd < 0 ? "—" : quickBatteryRoot.limitEnd + "%"
-                color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.DemiBold
-              }
-              Pill {
-                label: "+"
-                enabled: !quickBatteryRoot.limitBusy && quickBatteryRoot.limitEnd >= 0 && quickBatteryRoot.limitEnd < 100
-                opacity: quickBatteryRoot.limitEnd >= 0 && quickBatteryRoot.limitEnd < 100 && !quickBatteryRoot.limitSlow ? 1 : 0.4
-                onClicked: quickBatteryRoot.setLimit(quickBatteryRoot.limitEnd + 5)
-              }
-            }
             Pill {
-              icon: "󰁾"; label: "Hold 80%"; selected: quickBatteryRoot.limitEnd === 80
+              icon: "󰁾"; label: "Hold " + quickBatteryRoot.limitHold + "%"
+              selected: quickBatteryRoot.limitEnd >= 0 && quickBatteryRoot.limitEnd < 100
               enabled: !quickBatteryRoot.limitBusy && quickBatteryRoot.limitEnd >= 0
-              onClicked: quickBatteryRoot.setLimit(80)
+              onClicked: quickBatteryRoot.setLimit(true)
             }
             Pill {
               icon: "󰁹"; label: "Full 100%"; selected: quickBatteryRoot.limitEnd >= 100
               enabled: !quickBatteryRoot.limitBusy && quickBatteryRoot.limitEnd >= 0
-              onClicked: quickBatteryRoot.setLimit(100)
-            }
-          }
-          // Saved value (boot applies it) differs from the firmware, e.g. after an SMC reset.
-          RowLayout {
-            visible: quickBatteryRoot.limitDrift && !quickBatteryRoot.limitBusy
-            spacing: 8
-            Text {
-              text: "Saved " + quickBatteryRoot.limitDesired + "%, battery has " + quickBatteryRoot.limitEnd + "%"
-              color: Style.orange; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
-            }
-            Pill {
-              label: "Reapply"
-              onClicked: quickBatteryRoot.runLimit(["apply"], "Applying " + quickBatteryRoot.limitDesired + "%…")
+              onClicked: quickBatteryRoot.setLimit(false)
             }
           }
           Text {
             Layout.fillWidth: true
-            visible: quickBatteryRoot.limitErr && quickBatteryRoot.limitMsg !== ""   // errors only: a row that comes and goes moves the hero
+            visible: quickBatteryRoot.limitMsg !== ""   // errors only: a row that comes and goes moves the hero
             text: quickBatteryRoot.limitMsg
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: quickBatteryRoot.limitErr ? Style.red : Style.m3onSurfaceVariant
+            color: Style.red
             font.family: root.uiSans; font.pixelSize: root.fontPx(10)
           }
         }
@@ -677,6 +647,16 @@ Item {
           fg: nearRef ? Style.orange : Style.m3onSurface
           bg: nearRef ? Qt.alpha(Style.orange, 0.16) : index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }
+      }
+      // Low Power: click toggles, yellow while on (the bar's dot); hover = what it does, in the hero's hint line.
+      Chip {
+        readonly property bool on: quickBatteryRoot.profile === "power-saver"
+        visible: quickBatteryRoot.profile !== ""
+        icon: "󰌪"; label: "Low Power " + (on ? "on" : "off")
+        bg: on ? Qt.alpha(Style.yellow, 0.3) : Style.m3secondaryContainer
+        clickable: true
+        onClicked: quickBatteryRoot.setProfile(on ? "balanced" : "power-saver")
+        HoverHandler { onHoveredChanged: quickBatteryRoot.profileTip = hovered ? quickBatteryRoot.profileHint : "" }
       }
       // Kept awake by: one small amber chip per hold after the facts (his ask: an indicator, not a card). A click runs
       // what helps where something can: show the window, release a portal hold, turn stay-awake off.
@@ -934,7 +914,7 @@ Item {
                 Layout.fillWidth: true; Layout.preferredWidth: 1
                 horizontalAlignment: Text.AlignRight
                 text: cell
-                color: cell === "held" || quickBatteryRoot.idlePaused(source) ? Style.orange : now ? Style.m3onSurface : Style.m3onSurfaceVariant
+                color: quickBatteryRoot.idlePaused(source) ? Style.orange : now ? Style.m3onSurface : Style.m3onSurfaceVariant
                 font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(11)
                 font.weight: now ? Font.Medium : Font.Normal
               }

@@ -2,7 +2,7 @@
 
 // Low / critical battery cards (BatteryAlerts.qml; was asahi-battery-alertd). `next(state, pct, plugged, now)` →
 // { state, card }: card = [title, body, timeout ms, urgency] or null. Low once at ≤ 20 %, critical at ≤ 10 % again every
-// minute, and after an alert the charger gets one short low-urgency "Charging" card (the shell keeps one "Asahi
+// minute; the low card asks for Power Saver (BatteryAlerts adds the buttons), and after an alert the charger gets one short low-urgency "Charging" card (the shell keeps one "Asahi
 // Battery" card and never times a critical one out).
 var LOW = 20
 var CRITICAL = 10
@@ -22,7 +22,7 @@ function next(s, pct, plugged, now) {
       card: ["Critical battery", "Battery at " + pct + "%. Connect charger.", 30000, "critical"] }
   }
   if (s.warned) return { state: s, card: null }
-  return { state: { warned: true, criticalAt: s.criticalAt }, card: ["Low battery", "Battery at " + pct + "%.", 10000, "normal"] }
+  return { state: { warned: true, criticalAt: s.criticalAt }, card: ["Low battery", "Battery at " + pct + "%.", 30000, "normal"] }
 }
 
 if (typeof module !== "undefined" && module.exports) module.exports = { next: next, initial: initial, LOW: LOW, CRITICAL: CRITICAL }

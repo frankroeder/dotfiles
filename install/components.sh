@@ -454,46 +454,39 @@ comp_asahi_getty() {
   print_ok "tty1 getty has no --autologin and no kmscon (password required on next boot)"
 }
 
-# No hibernate + HDMI lid inhibit + Bluetooth wake on AC + clean poweroff at critical battery. Safe to rerun
+# Lid / sleep-key drop-in + HDMI lid inhibit + Bluetooth wake on AC. Safe to rerun
 # on a live Hyprland session: SIGHUP reloads logind.conf.d; do not restart
 # systemd-logind. Do not udevadm trigger drm (that hotplugs HDMI).
 comp_asahi_logind() {
   require_linux
-  print_step "Installing Asahi logind drop-ins (no hibernate, HDMI lid inhibit, Bluetooth wake on AC, critical battery)"
+  print_step "Installing Asahi logind drop-ins (lid, sleep key, HDMI lid inhibit, Bluetooth wake on AC)"
   if [ -n "$NOSUDO" ]; then
     print_error "asahi-logind writes /etc/systemd; rerun without --no-sudo"
     exit 1
   fi
-  local src_login src_sleep src_udev src_btwake src_unit src_failed src_onfail
+  local src_login src_udev src_btwake src_unit
   src_login="$DOTFILES/asahi/systemd/logind.conf.d/90-asahi-sleep.conf"
-  src_sleep="$DOTFILES/asahi/systemd/sleep.conf.d/10-asahi-no-hibernate.conf"
   src_udev="$DOTFILES/asahi/udev/99-asahi-hdmi-lid-inhibit.rules"
   src_btwake="$DOTFILES/asahi/udev/99-asahi-bt-wake.rules"
   src_unit="$DOTFILES/asahi/systemd/system/asahi-hdmi-lid-inhibit.service"
-  # Failed suspend (apple-drm -22): stop logind's lid retry loop until lid opens.
-  src_failed="$DOTFILES/asahi/systemd/system/asahi-suspend-failed.service"
-  src_onfail="$DOTFILES/asahi/systemd/system/systemd-suspend.service.d/10-asahi-onfailure.conf"
-  [ -f "$src_login" ] && [ -f "$src_sleep" ] && [ -f "$src_udev" ] && [ -f "$src_btwake" ] && [ -f "$src_unit" ] &&
-    [ -f "$src_failed" ] && [ -f "$src_onfail" ] || {
+  [ -f "$src_login" ] && [ -f "$src_udev" ] && [ -f "$src_btwake" ] && [ -f "$src_unit" ] || {
     print_error "missing Asahi systemd drop-ins under $DOTFILES/asahi/systemd"
     exit 1
   }
   sudo_install "$src_login" /etc/systemd/logind.conf.d/90-asahi-sleep.conf
   # Old name (10-): sorted before Aurora's 50-aurora-sep.conf, which then won.
   sudo rm -f /etc/systemd/logind.conf.d/10-asahi-sleep.conf
-  # UPower reads it at start (next boot): PowerOff instead of Auto's s2idle at 2 %.
-  sudo_install "$DOTFILES/asahi/upower/90-asahi-critical.conf" /etc/UPower/UPower.conf.d/90-asahi-critical.conf
-  sudo_install "$src_sleep" /etc/systemd/sleep.conf.d/10-asahi-no-hibernate.conf
+  # Retired 2026-12-10, Aurora's defaults instead: hibernate off (the kernel has none), critical battery (UPower Auto,
+  # read at its next start), failed-suspend guard (fairydust's apple-drm -22).
+  sudo rm -f /etc/systemd/sleep.conf.d/10-asahi-no-hibernate.conf /etc/UPower/UPower.conf.d/90-asahi-critical.conf \
+    /etc/systemd/system/asahi-suspend-failed.service /etc/systemd/system/systemd-suspend.service.d/10-asahi-onfailure.conf
   # cmp first: an unchanged rule keeps its mtime (comp_asahi_system rebuilds the initramfs while it is newer).
   cmp -s "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules \
     || sudo_install "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules
   sudo_install "$src_btwake" /etc/udev/rules.d/99-asahi-bt-wake.rules
   sudo_install "$src_unit" /etc/systemd/system/asahi-hdmi-lid-inhibit.service
-  sudo_install "$src_failed" /etc/systemd/system/asahi-suspend-failed.service
-  sudo_install "$src_onfail" /etc/systemd/system/systemd-suspend.service.d/10-asahi-onfailure.conf
-  if ! cmp -s "$src_login" /etc/systemd/logind.conf.d/90-asahi-sleep.conf ||
-    ! cmp -s "$DOTFILES/asahi/upower/90-asahi-critical.conf" /etc/UPower/UPower.conf.d/90-asahi-critical.conf; then
-    print_error "installed logind / UPower drop-in does not match the repo"
+  if ! cmp -s "$src_login" /etc/systemd/logind.conf.d/90-asahi-sleep.conf; then
+    print_error "installed logind drop-in does not match the repo"
     exit 1
   fi
   sudo udevadm control --reload-rules
@@ -547,13 +540,6 @@ comp_asahi_system() {
     # A key the file lacks (fresh image) is appended: sed only rewrites existing lines.
     grep -q '^UPDATEDEFAULT=' /etc/sysconfig/kernel || echo UPDATEDEFAULT=yes | sudo tee -a /etc/sysconfig/kernel >/dev/null
     grep -q '^DEFAULTKERNEL=' /etc/sysconfig/kernel || echo DEFAULTKERNEL=kernel-aurora-core | sudo tee -a /etc/sysconfig/kernel >/dev/null
-    # aurora-userpages' default (per-process 4K pages, FEX); a manual kernel-install add drops what /etc/kernel/cmdline lacks.
-    if [ -f /etc/kernel/cmdline ] && ! grep -qw 'user4k=on' /etc/kernel/cmdline; then
-      sudo sed -i '1s/$/ user4k=on/' /etc/kernel/cmdline && sudo grubby --update-kernel=ALL --args=user4k=on || {
-        print_error "failed to add user4k=on to the kernel command line"
-        exit 1
-      }
-    fi
     # Converted Fedora Asahi installs: pre-Aurora kernels (no dtb-abi = DT generation 0) make update-m1n1 refuse every
     # kernel install. Only once an Aurora kernel booted (the working fallback) do kernel-16k and fairydust go.
     if [[ $(uname -r) == *aurora* ]]; then
@@ -569,7 +555,7 @@ comp_asahi_system() {
       # Hand-made for fairydust's DP alt mode; Aurora autoloads typec_displayport / typec_thunderbolt.
       sudo rm -f /etc/modules-load.d/fairydust-typec.conf
       # Fedora Asahi leftovers: orphaned COPR metapackages (they pull asahi-battery back) and asahi-battery, a second
-      # charge-limit store rewritten on every battery uevent (ours: asahi-charge-limit).
+      # charge-limit store rewritten on every battery uevent (the limit is UPower's).
       local pkg old=()
       for pkg in asahi-platform-metapackage-desktop asahi-platform-metapackage-mesa asahi-battery; do
         rpm -q "$pkg" >/dev/null 2>&1 && old+=("$pkg")
@@ -696,7 +682,7 @@ comp_asahi_system() {
     exit 1
   fi
   sudo systemctl daemon-reload
-  comp_asahi_charge_limit   # before the initramfs check: its udev rule is copied into the image too
+  comp_asahi_charge_limit
   local rebuild_initramfs=0
   # Full panel height beside the notch (appledrm show_notch, Fedora Asahi kernel). Aurora's appledrm has no such
   # parameter (full panel by default; the option only logs "unknown parameter" at boot): drop a leftover conf.
@@ -710,17 +696,10 @@ comp_asahi_system() {
     sudo rm -f /etc/modprobe.d/asahi-notch.conf
     rebuild_initramfs=1
   fi
-  # Apple Silicon: media keys on the top row (hid_apple fnmode=1).
-  if [ "$(uname -m)" = "aarch64" ] && grep -qi apple /proc/device-tree/compatible 2>/dev/null; then
-    local hid_dst=/etc/modprobe.d/hid_apple.conf
-    if [ ! -f "$hid_dst" ] || grep -q 'fnmode=2' "$hid_dst"; then
-      print_step "hid_apple fnmode=1 (media keys on the top row)"
-      sudo_install "$DOTFILES/asahi/modprobe.d/hid_apple.conf" "$hid_dst"
-      rebuild_initramfs=1
-      if [ -f /sys/module/hid_apple/parameters/fnmode ]; then
-        echo 1 | sudo tee /sys/module/hid_apple/parameters/fnmode >/dev/null || true
-      fi
-    fi
+  # hid_apple: the kernel's default (fnmode 3 = auto: media keys first on Apple keyboards). Drop our old fnmode=1.
+  if [ -f /etc/modprobe.d/hid_apple.conf ]; then
+    sudo rm -f /etc/modprobe.d/hid_apple.conf
+    rebuild_initramfs=1
   fi
   # Bind the internal keyboard on first registration instead of letting it
   # churn through hid-generic, which can cost the trackpad or keyboard for a
@@ -740,21 +719,20 @@ comp_asahi_system() {
   fi
   # A dracut run that failed or was interrupted left these files installed (cmp is clean on the rerun):
   # rebuild while one is newer than the running kernel's image. dracut (hostonly) copies every /etc/udev/rules.d rule,
-  # so the lid-inhibit (comp_asahi_logind) and charge-limit rules count too.
+  # so the lid-inhibit rule (comp_asahi_logind) counts too.
   local f
-  for f in /etc/modprobe.d/asahi-notch.conf /etc/modprobe.d/hid_apple.conf /etc/dracut.conf.d/10-asahi-hid.conf \
-    /etc/udev/rules.d/90-asahi-kbd-backlight.rules /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules \
-    /etc/udev/rules.d/99-asahi-charge-limit.rules; do
+  for f in /etc/modprobe.d/asahi-notch.conf /etc/dracut.conf.d/10-asahi-hid.conf \
+    /etc/udev/rules.d/90-asahi-kbd-backlight.rules /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules; do
     if [ "$f" -nt "/boot/initramfs-$(uname -r).img" ]; then rebuild_initramfs=1; fi
   done
   if [ "$rebuild_initramfs" -eq 1 ]; then
     if ! have dracut; then
-      print_error "dracut not found; cannot rebuild initramfs for notch/fnmode/HID"
+      print_error "dracut not found; cannot rebuild initramfs for notch/HID"
       exit 1
     fi
     # Every kernel: the Aurora block above may have built a new one before these files changed.
-    sudo dracut -f --regenerate-all || { print_error "dracut failed; initramfs not rebuilt for notch/fnmode/HID"; exit 1; }
-    print_ok "initramfs rebuilt; reboot required for notch/fnmode/HID"
+    sudo dracut -f --regenerate-all || { print_error "dracut failed; initramfs not rebuilt for notch/HID"; exit 1; }
+    print_ok "initramfs rebuilt; reboot required for notch/HID"
   fi
 }
 
@@ -837,25 +815,23 @@ comp_asahi_touchid() {
   print_ok "$(aurora-fido status 2>/dev/null | head -n 1)"   # its first line names itself ("Touch ID security key: ON …")
 }
 
-# udev + oneshot so macsmc charge thresholds are writable and reapplied at boot.
+# The charge limit is UPower's (Aurora: the only writer; Battery pane → EnableChargeThreshold, 75-80 %). Remove our old
+# helper (udev rule + boot oneshot + saved limit); a saved hold is handed to UPower once.
 comp_asahi_charge_limit() {
   require_linux
-  print_step "Installing Asahi charge-limit udev rule and oneshot"
-  if [ -n "$NOSUDO" ]; then
-    print_warning "asahi-charge-limit needs /etc/udev and /var/lib/asahi; skipping"
-    return 0
-  fi
-  cmp -s "$DOTFILES/asahi/udev/99-asahi-charge-limit.rules" /etc/udev/rules.d/99-asahi-charge-limit.rules \
-    || sudo_install "$DOTFILES/asahi/udev/99-asahi-charge-limit.rules" /etc/udev/rules.d/99-asahi-charge-limit.rules
-  sudo_install "$DOTFILES/asahi/bin/asahi-charge-limit" /usr/local/libexec/asahi-charge-limit 755
-  sudo_install "$DOTFILES/asahi/systemd/system/asahi-charge-limit.service" /etc/systemd/system/asahi-charge-limit.service
-  sudo install -d -m 2775 -o root -g wheel /var/lib/asahi || { print_error "failed to create /var/lib/asahi"; exit 1; }
+  [ -z "$NOSUDO" ] && [ -e /etc/systemd/system/asahi-charge-limit.service ] || return 0
+  print_step "Handing the charge limit to UPower (removing asahi-charge-limit)"
+  local old bat
+  old=$(cat /var/lib/asahi/charge-limit 2>/dev/null || echo 100)
+  sudo systemctl disable --now asahi-charge-limit.service
+  sudo rm -rf /etc/systemd/system/asahi-charge-limit.service /etc/udev/rules.d/99-asahi-charge-limit.rules \
+    /usr/local/libexec/asahi-charge-limit /var/lib/asahi
   sudo udevadm control --reload-rules
-  sudo udevadm trigger -s power_supply --action=add || true
   sudo systemctl daemon-reload
-  sudo systemctl enable asahi-charge-limit.service || { print_error "failed to enable asahi-charge-limit.service"; exit 1; }
-  if [ -r /sys/class/power_supply/macsmc-battery/charge_control_end_threshold ]; then
-    sudo systemctl start asahi-charge-limit.service || true
+  bat=$(upower -e | grep -m1 /battery_) || return 0
+  if [ "$old" -lt 100 ] 2>/dev/null; then
+    sudo busctl call org.freedesktop.UPower "$bat" org.freedesktop.UPower.Device EnableChargeThreshold b true ||
+      print_warning "UPower charge limit not enabled (Battery pane: Hold)"
   fi
 }
 
@@ -1245,7 +1221,6 @@ comp_doctor() {
     if modinfo -p appledrm 2>/dev/null | grep -q '^show_notch:'; then
       report_check "asahi-notch.conf" test -f /etc/modprobe.d/asahi-notch.conf
     fi
-    report_check "hid_apple fnmode=1" grep -q 'fnmode=1' /etc/modprobe.d/hid_apple.conf
     check_bin hyprpicker || true
     if [ -f /etc/systemd/system/getty@tty1.service.d/10-asahi-autologin.conf ]; then
       print_warning "tty1 autologin drop-in is present (./install.sh asahi-getty)"
@@ -1256,7 +1231,6 @@ comp_doctor() {
     fi
     report_check "keychain" have keychain
     report_check "logind LidSwitchIgnoreInhibited=no" grep -q '^LidSwitchIgnoreInhibited=no' /etc/systemd/logind.conf.d/90-asahi-sleep.conf
-    report_check "UPower critical = PowerOff" grep -q '^CriticalPowerAction=PowerOff' /etc/UPower/UPower.conf.d/90-asahi-critical.conf
     if compgen -G '/proc/device-tree/soc/*/fingerprint@*' >/dev/null; then
       report_check "Touch ID finger enrolled (not checked under a closed lid)" \
         sh -c 'fprintd-list "$USER" 2>/dev/null | grep -q " - #\|No devices available"'
@@ -1291,23 +1265,15 @@ comp_doctor() {
     else
       print_ok "launcher has no Hibernate action"
     fi
-    report_check "charge-limit udev" test -f /etc/udev/rules.d/99-asahi-charge-limit.rules
-    report_check "charge-limit oneshot" test -f /etc/systemd/system/asahi-charge-limit.service
-    report_check "asahi-charge-limit libexec" test -x /usr/local/libexec/asahi-charge-limit
+    report_check "charge limit is UPower's (no asahi-charge-limit)" test ! -e /etc/systemd/system/asahi-charge-limit.service
     report_check "asahi-logitech-access libexec" test -x /usr/local/libexec/asahi-logitech-access
     if grep -q '^VARIANT_ID=aurora' /etc/os-release; then
       report_check "ALS keyboard backlight (aurora-kbd-light)" systemctl is-enabled --quiet aurora-kbd-light.service
-    fi
-    if [ -w /sys/class/power_supply/macsmc-battery/charge_control_end_threshold ]; then
-      print_ok "macsmc charge_control_end_threshold is writable"
-    else
-      print_warning "macsmc charge threshold not writable (./install.sh asahi-system)"
     fi
     check_link "$HOME/.config/hypr"
     check_link "$HOME/.config/quickshell"
     check_link "$HOME/.config/kwalletrc"
     check_link "$HOME/.config/Thunar/uca.xml"
-    report_check "suspend-failed unit" test -f /etc/systemd/system/asahi-suspend-failed.service
     report_check "timemachine timer" systemctl --user is-enabled asahi-timemachine.timer
     report_check "vconsole.conf" test -f /etc/vconsole.conf
     report_check "zram config" test -f /etc/systemd/zram-generator.conf.d/90-asahi.conf

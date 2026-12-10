@@ -19,8 +19,8 @@ run="$tmp/run"
 idle_log="$tmp/state/asahi/idle.log"
 edp='[{"name":"eDP-1","disabled":false,"dpmsStatus":false}]'
 export CALLS="$tmp/calls" XDG_RUNTIME_DIR="$run" XDG_STATE_HOME="$tmp/state" PATH="$fake:$PATH"
-export FAKE_LID=false FAKE_MON="$edp" FAKE_SUSPEND_FAILED=0 WAKE_AFTER=0 ASAHI_PSY_DIR="$tmp/psy" ASAHI_SUSPEND_STATS="$tmp/stats"
-# On AC: thresholds saver 180, dim 300, off 600 (the real /sys would make the test follow the charger).
+export FAKE_LID=false FAKE_MON="$edp" WAKE_AFTER=100 ASAHI_PSY_DIR="$tmp/psy"
+# On AC: saver at 150, dim at 300, lock + off at 900 (the real /sys would make the test follow the charger).
 mkdir -p "$tmp/psy/ac" "$tmp/psy/macsmc-battery" && echo Mains >"$tmp/psy/ac/type" && echo 1 >"$tmp/psy/ac/online"
 # Fake / for the sleep mode (mark, modes).
 export ASAHI_SYS_ROOT="$tmp/root"
@@ -44,7 +44,6 @@ printf '#!/bin/sh\necho "notify $*" >>"$CALLS"\n' >"$fake/notify-send"
 cat >"$fake/systemctl" <<'EOF'
 #!/bin/sh
 case "$1" in
-  is-failed) [ "$FAKE_SUSPEND_FAILED" = 1 ] ;;
   suspend)
     echo "systemctl suspend" >>"$CALLS"
     if [ -e "$XDG_RUNTIME_DIR/refuse" ]; then rm -f "$XDG_RUNTIME_DIR/refuse"; exit 1; fi
@@ -98,8 +97,8 @@ idle keys
 grep -q 'keyboard-restore' "$CALLS" && pass "keys with the lid open relights the keyboard" || fail_at "keys: $(cat "$CALLS")"
 
 touch "$run/stay-awake"
-idle at 300
-[ ! -s "$CALLS" ] && grep -q 'skipped: stay-awake' "$idle_log" && pass "stay-awake skips at 300" || fail_at "stay-awake: $(cat "$CALLS")"
+idle at 150
+[ ! -s "$CALLS" ] && grep -q 'skipped: stay-awake' "$idle_log" && pass "stay-awake skips the step" || fail_at "stay-awake: $(cat "$CALLS")"
 rm -f "$run/stay-awake"
 
 FAKE_MON='[{"name":"FALLBACK","disabled":false,"dpmsStatus":true}]'
@@ -111,59 +110,60 @@ grep -q 'notify.*Sleep blocked' "$CALLS" && ! grep -q 'systemctl suspend' "$CALL
   && pass "external on: manual sleep is blocked with a notification" || fail_at "blocked sleep: $(cat "$CALLS")"
 FAKE_MON=$edp
 
-# AC, 300 s = dim. Unlocked it dims; locked by hand it goes dark (off) instead of staying lit.
+# AC: the saver at 150 s, dim under it at 300 s, lock + dark at 900 s; locked by hand the display goes dark at once.
+lit='[{"name":"eDP-1","disabled":false,"dpmsStatus":true}]'
+FAKE_MON=$lit FAKE_LOCKED=0 idle at 150
+grep -q 'asahi-screensaver start' "$CALLS" && ! grep -q -e 'asahi-dpms off' -e lock-session -e 'brightness dim' "$CALLS" \
+  && pass "AC: the saver starts, no dim, no lock, display on" || fail_at "AC saver: $(cat "$CALLS")"
 FAKE_LOCKED=0 idle at 300
-grep -q 'asahi-idle-brightness dim' "$CALLS" && ! grep -q 'asahi-dpms off' "$CALLS" \
-  && pass "unlocked: the dim threshold dims" || fail_at "unlocked dim: $(cat "$CALLS")"
-idle at 300
-grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'asahi-idle-brightness dim' "$CALLS" \
-  && pass "locked: the dim threshold turns the display off" || fail_at "locked dim: $(cat "$CALLS")"
-
-# A fullscreen window keeps the screen on: AC dim skipped; under the lock it still goes dark; on battery the off step
-# (lock, display off, sleep) still runs.
-export FAKE_ACTIVE='{"fullscreen":2}'
-FAKE_LOCKED=0 idle at 300
-[ ! -s "$CALLS" ] && grep -q 'ac dim skipped: fullscreen' "$idle_log" && pass "fullscreen: the AC dim step is skipped" \
-  || fail_at "fullscreen dim: $(cat "$CALLS")"
-idle at 300
-grep -q 'asahi-dpms off' "$CALLS" && pass "fullscreen under the lock: the display still goes dark" || fail_at "locked fullscreen: $(cat "$CALLS")"
+grep -q 'asahi-idle-brightness dim' "$CALLS" && ! grep -q -e 'asahi-dpms off' -e 'asahi-screensaver' "$CALLS" \
+  && pass "AC at 5 min: dims under the saver" || fail_at "AC at 300: $(cat "$CALLS")"
+FAKE_LOCKED=0 idle at 600
+[ ! -s "$CALLS" ] && pass "AC at 10 min: nothing (no second dim)" || fail_at "AC at 600: $(cat "$CALLS")"
+FAKE_LOCKED=0 idle at 900
+grep -q 'asahi-screensaver stop' "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" && grep -q lock-session "$CALLS" \
+  && pass "AC at 15 min: saver stopped, locked, display off" || fail_at "AC off: $(cat "$CALLS")"
+idle at 150
+grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'asahi-screensaver start' "$CALLS" \
+  && pass "AC, locked by hand: the display goes dark" || fail_at "AC locked: $(cat "$CALLS")"
+# Battery: dim at 150, lock + display off at 300; idle never suspends (the off loop ends on input, the 100th fake sleep).
 echo 0 >"$tmp/psy/ac/online"
 FAKE_LOCKED=0 idle at 150
-grep -q 'battery dim skipped: fullscreen' "$idle_log" && pass "fullscreen on battery: no dim" || fail_at "battery fullscreen dim"
+grep -q 'asahi-idle-brightness dim' "$CALLS" && ! grep -q 'asahi-dpms off' "$CALLS" \
+  && pass "battery: the dim threshold dims" || fail_at "battery dim: $(cat "$CALLS")"
+idle at 150
+grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'asahi-idle-brightness dim' "$CALLS" \
+  && pass "battery, locked: the dim threshold turns the display off" || fail_at "locked dim: $(cat "$CALLS")"
 FAKE_LOCKED=0 idle at 300
-grep -q 'asahi-dpms off' "$CALLS" && grep -q 'systemctl suspend' "$CALLS" \
-  && pass "fullscreen on battery: the off step still locks, darkens and sleeps" || fail_at "battery fullscreen off: $(cat "$CALLS")"
-echo 1 >"$tmp/psy/ac/online"
+grep -q 'loginctl lock-session' "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'systemctl suspend' "$CALLS" \
+  && pass "battery: off locks and darkens, no idle sleep" || fail_at "battery off: $(cat "$CALLS")"
+
+# A fullscreen window (he may be watching): no saver, dim at 10 min, lock + off at 15, on both sources; under the lock the
+# usual steps; on an external display nothing at all.
+export FAKE_ACTIVE='{"fullscreen":2}'
+for ac in 1 0; do
+  echo $ac >"$tmp/psy/ac/online"
+  FAKE_LOCKED=0 idle at 150; a=$(cat "$CALLS")
+  FAKE_LOCKED=0 idle at 300; a="$a$(cat "$CALLS")"
+  FAKE_LOCKED=0 idle at 600; b=$(cat "$CALLS")
+  FAKE_LOCKED=0 idle at 900
+  [ -z "$a" ] && [ "$b" = "asahi-idle-brightness dim" ] && grep -q lock-session "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" \
+    && pass "fullscreen (AC $ac): nothing until the dim at 10 min, lock + off at 15" || fail_at "fullscreen AC $ac: $a / $b / $(cat "$CALLS")"
+done
+idle at 150
+grep -q 'asahi-dpms off' "$CALLS" && pass "fullscreen under the lock: the display still goes dark" || fail_at "locked fullscreen: $(cat "$CALLS")"
+FAKE_MON='[{"name":"eDP-1","disabled":false,"dpmsStatus":true},{"name":"HDMI-A-1","disabled":false,"dpmsStatus":true}]'
+FAKE_LOCKED=0 idle at 900
+[ ! -s "$CALLS" ] && pass "fullscreen with an external display on: no step" || fail_at "fullscreen external: $(cat "$CALLS")"
+FAKE_MON=$edp
 export FAKE_ACTIVE='{"fullscreen":1}'
-FAKE_LOCKED=0 idle at 300
+FAKE_LOCKED=0 idle at 150
 grep -q 'asahi-idle-brightness dim' "$CALLS" && pass "maximized is not fullscreen: dims" || fail_at "maximized: $(cat "$CALLS")"
+echo 1 >"$tmp/psy/ac/online"
 unset FAKE_ACTIVE
-
-# off: refused suspend keeps the loop alive; it polls every 5 s and retries a minute later.
-touch "$run/refuse"
-idle at 600 || fail_at "off loop exited non-zero after a refused suspend"
-[ "$(grep -c 'systemctl suspend' "$CALLS")" = 2 ] && grep -q 'suspend refused' "$idle_log" && grep -q 'sleep (retry)' "$idle_log" \
-  && pass "refused suspend: the off loop retries" || fail_at "refused suspend: $(cat "$CALLS")"
-[ "$(grep -cx 5 "$run/sleeps")" = 11 ] && pass "blocked-sleep loop polls every 5 s, retries every 12th" \
-  || fail_at "retry polls: $(grep -cx 5 "$run/sleeps") x 5 s"
-
-# Last suspend failed: no suspend, one critical notification per boot, the loop ends on input.
-FAKE_SUSPEND_FAILED=1 WAKE_AFTER=80
-idle at 600
-[ "$(grep -c 'notify.*critical.*Suspend is failing' "$CALLS")" = 1 ] && ! grep -q 'systemctl suspend' "$CALLS" \
-  && grep -q 'sleep skipped: last suspend failed' "$idle_log" && pass "failed suspend: notified once, no suspend" \
-  || fail_at "failed suspend: $(cat "$CALLS")"
-idle at 600
-grep -q notify "$CALLS" && fail_at "failed suspend notified twice in one boot" || pass "failed suspend: no repeat notification"
-# EBUSY (-16): a wake event (key press) aborted the entry, no driver refused: sleep stays on.
-mkdir -p "$tmp/stats" && echo -16 >"$tmp/stats/last_failed_errno"
-idle at 600
-grep -q 'systemctl suspend' "$CALLS" && pass "EBUSY abort: not a failed suspend" || fail_at "EBUSY abort: $(cat "$CALLS")"
-rm -f "$tmp/stats/last_failed_errno"
 
 # mark before sleep; the first wake after resume logs the drain 90 s later (the gauge reads high right
 # after resume), minus the awake draw meanwhile; a sleep on the charger is tagged and not corrected.
-FAKE_SUSPEND_FAILED=0
 bat="$tmp/psy/macsmc-battery"
 drained() { for _ in $(seq 30); do grep -q "$1" "$idle_log" && return 0; /usr/bin/sleep 0.1; done; return 1; }
 echo 0 >"$tmp/psy/ac/online"
@@ -226,7 +226,7 @@ echo "apple,sleep-tested" >"$sys/usr/lib/modules/9.9.9-new/dtb/apple/t6020-j414s
 out=$(ASAHI_SYS_ROOT="$sys" idle modes)
 grep -qx 'mem_sleep=s2idle \[deep\]' <<<"$out" && grep -qx 'state=freeze mem' <<<"$out" && grep -qx 'disk=' <<<"$out" \
   && grep -qx 'deep=N' <<<"$out" && grep -q '^tested=.*/apple,sleep-tested$' <<<"$out" && grep -qx 'next=9.9.9-new' <<<"$out" \
-  && grep -qx 'idle_battery=0 150 300' <<<"$out" && grep -qx 'idle_ac=180 300 600' <<<"$out" && grep -qx 'source=ac' <<<"$out" \
+  && grep -qx 'idle_battery=0 150 300 300' <<<"$out" && grep -qx 'idle_ac=150 300 900 900' <<<"$out" && grep -qx 'source=ac' <<<"$out" \
   && pass "modes: sleep properties, the tested flag behind the symlink, the kernel that brings it" || fail_at "modes: $out"
 idle release 'x; rm -rf /' 2>/dev/null && fail_at "release took a bad sender" || pass "release refuses anything but a portal sender id"
 
@@ -280,51 +280,6 @@ if [ ! -e "$run/claude-activity/m1" ] && ! PATH="$tmp/mac:$PATH" "$bin/asahi-cla
 else
   fail_at "claude-activity on macOS"
 fi
-# Battery fixture: charging (the real battery must not decide these cases).
-export ASAHI_BATTERY_DIR="$tmp/bat"; mkdir -p "$ASAHI_BATTERY_DIR"; echo Charging >"$ASAHI_BATTERY_DIR/status"; echo 60 >"$ASAHI_BATTERY_DIR/capacity"
-# At work: saver and dim still run; off locks and darkens but does not sleep, then sleeps once the session stops.
-FAKE_LOCKED=0 idle at 180
-grep -q 'asahi-screensaver start' "$CALLS" && pass "claude working: the saver still starts" || fail_at "claude saver: $(cat "$CALLS")"
-FAKE_LOCKED=0 idle at 300
-grep -q 'asahi-idle-brightness dim' "$CALLS" && pass "claude working: dim still runs" || fail_at "claude dim: $(cat "$CALLS")"
-# (20 lock waits + 62 s, then three retries.)
-WAKE_AFTER=120 FAKE_LOCKED=0 idle at 600
-grep -q 'loginctl lock-session' "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'systemctl suspend' "$CALLS" \
-  && grep -q 'sleep skipped: Claude Code working (1 session)' "$idle_log" \
-  && pass "claude working: off locks and darkens, no sleep (nor on retry)" || fail_at "claude off: $(cat "$CALLS")"
-printf '#!/bin/sh\nprintf "{\\"session_id\\":\\"s1\\"}" | %s/asahi-claude-activity stop\n' "$bin" >"$run/on-sleep-5"
-chmod +x "$run/on-sleep-5"
-claude start s1
-idle at 600
-[ "$(grep -c 'systemctl suspend' "$CALLS")" = 1 ] && [ ! -e "$run/claude-activity.count" ] && tail -n 1 "$idle_log" | grep -q 'sleep (retry)' \
-  && pass "claude stops behind the lock: the off loop sleeps without input" || fail_at "claude stop re-arm: $(cat "$CALLS")"
-rm -f "$run/on-sleep-5"
-# A crashed session (no hook for 15 min) holds nothing and is pruned.
-claude start s3
-touch -d '-16 minutes' "$run/claude-activity/s3"
-idle at 600
-grep -q 'systemctl suspend' "$CALLS" && [ ! -e "$run/claude-activity/s3" ] && pass "stale claude marker: sleeps, pruned" \
-  || fail_at "stale claude: $(cat "$CALLS")"
-# Discharging below 20 %: Claude holds nothing (the 2 % power-off would end the run anyway).
-claude start s5
-echo Discharging >"$ASAHI_BATTERY_DIR/status"; echo 15 >"$ASAHI_BATTERY_DIR/capacity"
-idle at 600
-grep -q 'systemctl suspend' "$CALLS" && pass "claude on a low battery: sleeps anyway" || fail_at "claude low battery: $(cat "$CALLS")"
-echo Charging >"$ASAHI_BATTERY_DIR/status"; echo 60 >"$ASAHI_BATTERY_DIR/capacity"
-claude stop s5
-claude start s4
-idle why | grep -q 'Claude Code working (1 session)' && idle why --json | jq -e 'any(.[]; .kind == "claude")' >/dev/null \
-  && pass "why / why --json name Claude Code" || fail_at "why claude: $(idle why)"
-claude stop s4
-
-# asahi-suspend-failed runs only for a real failure: -16 (EBUSY, a key or click during entry) is no fault.
-cond=$(sed -n 's/^ExecCondition=//p' "$ROOT/../systemd/system/asahi-suspend-failed.service")
-errno_file=$(mktemp)
-cond_rc() { echo "$1" >"$errno_file"; eval "${cond//\/sys\/power\/suspend_stats\/last_failed_errno/$errno_file}" >/dev/null 2>&1; echo $?; }
-got="$(cond_rc -16) $(cond_rc -22) $(cond_rc 0)"
-rm -f "$errno_file"
-[ "$got" = "1 0 0" ] && pass "suspend-failed: skipped for -16, runs for -22 / other" || fail_at "suspend-failed ExecCondition (got $got)"
-
 if [ "$fail" -ne 0 ]; then
   echo "asahi_idle_test.sh: FAILED"
   exit 1
