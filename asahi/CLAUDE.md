@@ -935,10 +935,11 @@ relabel filter.
   re-armed). Check `cat /sys/module/hid_magicmouse/parameters/haptic_press`, `journalctl -k | grep magicmouse`; re-arm
   `echo Y | sudo tee /sys/module/hid_magicmouse/parameters/haptic_press` (or reboot). No guard of ours yet (would be a
   root system-sleep hook writing `Y` after every resume).
-- **Trackpad**: `tap_to_click = true`. No touchpad toggle. 3 fingers sideways = workspace, 4 = the focused window
+- **Trackpad**: `tap_to_click = false` (macOS default; his call 2026-12-10: taps misclicked). No touchpad toggle. 3 fingers sideways = workspace, 4 = the focused window
   goes along (`general.lua`); floating windows snap to edges / each other (`general.snap`).
   Pointer feel = `hl.device` curve on `apple-mtp-multi-touch`
-  in `input.lua` (libinput ignores `sensitivity` under a custom profile). `hyprctl reload` does **not** reset a device —
+  in `input.lua` = macOS's fitted curve (omarchy #19647); custom points take **raw** device units/ms (98.65 / mm), not
+  1000 dpi — a hand curve read as 1000 dpi ran 2.4× macOS at slow speed (libinput ignores `sensitivity` under a custom profile). `hyprctl reload` does **not** reset a device —
   keep the explicit rule, else a bad `hyprctl eval 'hl.device({…})'` survives till reboot; `hl.device` checks names, not
   values. Ghostty `scroll_touchpad = 0.2` rule in `rules.lua` is also the global factor — keep it. DWT: Hyprland default
   + stock `50-system-apple.quirks` — no local quirk.
@@ -1022,7 +1023,7 @@ relabel filter.
   Conversion built a `--no-hostonly` initramfs: no `/etc/modprobe.d` (fnmode 3,
   `show_notch` N) until a hostonly rebuild.
 - **WM defaults**: `general.lua` `on_focus_under_fullscreen = 1` (window focused under fullscreen takes over).
-  Hyprland-default values stay out (`hyprctl descriptions -j`; `tap_to_click` kept on purpose). Window rules match the
+  Hyprland-default values stay out (`hyprctl descriptions -j`). Window rules match the
   whole class / title; monitor `desc:` is a prefix match (make + model, no serials). Validate keys against
   `/usr/share/hypr/stubs/hl.meta.lua`, then `hyprctl reload && hyprctl configerrors`.
   `Hyprland --verify-config -c asahi/hypr/hyprland.lua` still runs the reload hooks (asahi-hdmi sync,
