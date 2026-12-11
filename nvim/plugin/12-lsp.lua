@@ -115,7 +115,6 @@ vim.lsp.enable {
   "svelte_ls",
   "ts_ls",
   "ty",
-  "typst_ls",
 }
 
 vim.lsp.log.set_level "error"

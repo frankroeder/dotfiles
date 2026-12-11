@@ -49,11 +49,6 @@
         "index": { "alias": "sx" }
       }
     },
-    "@JeffersonDing/store.raycast.typst-symbols": {
-      "entrypoints": {
-        "index": { "alias": "st" }
-      }
-    },
     "@fedevitaledev/store.raycast.music": {
       "entrypoints": {
         "add-to-library": { "enabled": false },

@@ -21,7 +21,6 @@ local opts = {
     "svelte-language-server",
     "typescript-language-server",
     "stylua",
-    "tinymist",
   },
 }
 
