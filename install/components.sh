@@ -454,22 +454,21 @@ comp_asahi_getty() {
   print_ok "tty1 getty has no --autologin and no kmscon (password required on next boot)"
 }
 
-# Lid / sleep-key drop-in + HDMI lid inhibit + Bluetooth wake on AC. Safe to rerun
+# Lid / sleep-key drop-in + HDMI lid inhibit. Safe to rerun
 # on a live Hyprland session: SIGHUP reloads logind.conf.d; do not restart
 # systemd-logind. Do not udevadm trigger drm (that hotplugs HDMI).
 comp_asahi_logind() {
   require_linux
-  print_step "Installing Asahi logind drop-ins (lid, sleep key, HDMI lid inhibit, Bluetooth wake on AC)"
+  print_step "Installing Asahi logind drop-ins (lid, sleep key, HDMI lid inhibit)"
   if [ -n "$NOSUDO" ]; then
     print_error "asahi-logind writes /etc/systemd; rerun without --no-sudo"
     exit 1
   fi
-  local src_login src_udev src_btwake src_unit
+  local src_login src_udev src_unit
   src_login="$DOTFILES/asahi/systemd/logind.conf.d/90-asahi-sleep.conf"
   src_udev="$DOTFILES/asahi/udev/99-asahi-hdmi-lid-inhibit.rules"
-  src_btwake="$DOTFILES/asahi/udev/99-asahi-bt-wake.rules"
   src_unit="$DOTFILES/asahi/systemd/system/asahi-hdmi-lid-inhibit.service"
-  [ -f "$src_login" ] && [ -f "$src_udev" ] && [ -f "$src_btwake" ] && [ -f "$src_unit" ] || {
+  [ -f "$src_login" ] && [ -f "$src_udev" ] && [ -f "$src_unit" ] || {
     print_error "missing Asahi systemd drop-ins under $DOTFILES/asahi/systemd"
     exit 1
   }
@@ -480,21 +479,18 @@ comp_asahi_logind() {
   # read at its next start), failed-suspend guard (fairydust's apple-drm -22).
   sudo rm -f /etc/systemd/sleep.conf.d/10-asahi-no-hibernate.conf /etc/UPower/UPower.conf.d/90-asahi-critical.conf \
     /etc/systemd/system/asahi-suspend-failed.service /etc/systemd/system/systemd-suspend.service.d/10-asahi-onfailure.conf
+  # Retired 2026-12-14: Bluetooth wake on AC. Deep sleep cannot wake by Bluetooth, and kernel 7.3.0-58 (before
+  # aurora-silicon/linux#5209) failed every deep suspend with it on (-95): logind retried every 30 s all night.
+  sudo rm -f /etc/udev/rules.d/99-asahi-bt-wake.rules
   # cmp first: an unchanged rule keeps its mtime (comp_asahi_system rebuilds the initramfs while it is newer).
   cmp -s "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules \
     || sudo_install "$src_udev" /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules
-  sudo_install "$src_btwake" /etc/udev/rules.d/99-asahi-bt-wake.rules
   sudo_install "$src_unit" /etc/systemd/system/asahi-hdmi-lid-inhibit.service
   if ! cmp -s "$src_login" /etc/systemd/logind.conf.d/90-asahi-sleep.conf; then
     print_error "installed logind drop-in does not match the repo"
     exit 1
   fi
   sudo udevadm control --reload-rules
-  # Bluetooth wake follows the charger now, not only after the next plug or boot.
-  if [ -e /sys/class/power_supply/macsmc-ac ] && ! sudo udevadm trigger --action=change /sys/class/power_supply/macsmc-ac; then
-    print_error "udevadm trigger macsmc-ac failed (Bluetooth wake not synced)"
-    exit 1
-  fi
   sudo systemctl daemon-reload
   sudo systemctl enable asahi-hdmi-lid-inhibit.service || {
     print_error "failed to enable asahi-hdmi-lid-inhibit.service"
@@ -645,6 +641,8 @@ comp_asahi_system() {
   # Wi-Fi power save off (idle naps add latency, no gain here). NetworkManager reads it at start.
   sudo_install "$DOTFILES/asahi/NetworkManager/conf.d/asahi-wifi-powersave.conf" \
     /etc/NetworkManager/conf.d/asahi-wifi-powersave.conf
+  # brcmfmac firmware roaming drops the link (failed 4-way after a band roam); applies at the next boot.
+  sudo_install "$DOTFILES/asahi/modprobe.d/asahi-brcmfmac.conf" /etc/modprobe.d/asahi-brcmfmac.conf
   # Connectivity probe so NM reports portal/limited/full (pane sign-in + chip warn). Same URI the pane opens.
   sudo_install "$DOTFILES/asahi/NetworkManager/conf.d/asahi-connectivity.conf" \
     /etc/NetworkManager/conf.d/asahi-connectivity.conf
@@ -1256,7 +1254,6 @@ comp_doctor() {
     fi
     report_check "hdmi lid-inhibit" test -f /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules -a \
       -f /etc/systemd/system/asahi-hdmi-lid-inhibit.service
-    report_check "bt wake udev" test -f /etc/udev/rules.d/99-asahi-bt-wake.rules
     if [ "$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager \
       InhibitDelayMaxUSec 2>/dev/null)" = "t 15000000" ]; then
       print_ok "logind drop-in live (InhibitDelayMaxSec=15)"

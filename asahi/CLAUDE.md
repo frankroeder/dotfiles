@@ -42,7 +42,7 @@ relabel filter.
   (`CriticalPowerAction=Auto` at 2 % = logind `Sleep()` = suspend; our `PowerOff` override retired 2026-12-10, his call;
   only acts while awake). gsettings `power-button-action` is a no-op. F6 = KEY_SLEEP (tap bypassed
   idle guards): `HandleSuspendKey=ignore` in our logind drop-in (idea: omarchy-mac; was a session `systemd-inhibit`); `XF86Sleep` → Do Not Disturb.
-  `./install.sh asahi-logind` also installs udev rules (HDMI lid inhibit, BT wake) + inhibit unit; HUP logind, never
+  `./install.sh asahi-logind` also installs the HDMI lid inhibit udev rule + inhibit unit; HUP logind, never
   restart it; never `udevadm trigger` drm (hotplugs HDMI). `InhibitDelayMaxSec=15` = the lock's time on lid close.
   Lid = `Apple SMC power/lid events` (`locked = true` in `monitors.lua`). Never set `HandleLidSwitch*` (laptop-only =
   logind `suspend`). Docked: on a deep-sleep kernel Aurora's `aurora-m5-sleep-policy.service` writes
@@ -985,6 +985,12 @@ relabel filter.
   tints (`Style.connectivityColor`: red portal, orange limited); the pane shows Sign-in required/Limited + a
   Sign-into-network pill → `asahi-captive-portal <url>` (flock, C-locale `nmcli check` wait). Round 6 (his pick: the
   default browser): a **new window** of `xdg-settings get default-web-browser` (its entry's Exec minus field codes +
+- **Wi-Fi drops on roam**: firmware roam to the same AP's other band (`completed -> associated`, then
+  `Authentication with … timed out`, `reason=3 locally_generated=1`, ~1 min of `ASSOC-REJECT status_code=16`).
+  Cause: firmware does the 4-way handshake (FWSUP offload); wpa_supplicant ≥ 2.11 (Fedora 2.12: no revert) waits for
+  `PORT_AUTHORIZED`, which brcmfmac sends on connect (Grunau, 6fff9de5c5b4) but not in `brcmf_bss_roaming_done`.
+  Workaround: `asahi/modprobe.d/asahi-brcmfmac.conf` (`roamoff=1`, comp_asahi_system): wpa_supplicant roams by a fresh
+  join (connect path works). Not `feature_disable=0x82000` (FWSUP off broke BCM4387 on WPA2/3 transition, omarchy #7577).
   `--new-window`; Firefox and Chromium take it), found as the new Hyprland client of the entry's class within 10 s,
   floated 900×700 + centred and closed **by address** once full — a window, never the browser process; none found (a tab)
   or no entry (xdg-open) = nothing closes. A second click only xdg-opens the URL. Pane URL == probe URI, test-enforced;
@@ -1210,8 +1216,9 @@ relabel filter.
   shared tick, no per-scene timers; Life's recursive source not `live`. Saver keys need `focus: true` on its Loader
   and no `focusable:` (overrides `WlrLayershell.keyboardFocus`).
   **Aurora: a key or trackpad click wakes s2idle** (dockchannel-hid wakeup source; touches don't; no lid check, logind
-  re-suspends a closed lid after `HoldoffTimeoutSec`); lid, power button and, on AC, BT input
-  (`asahi/udev/99-asahi-bt-wake.rules`; untested on BCM4388 — drop it on spurious wakes) too. Manual sleep
+  re-suspends a closed lid after `HoldoffTimeoutSec`); lid and power button too. No Bluetooth wake (rule retired
+  2026-12-14): deep sleep cannot wake by BT, and with hci_bcm4377 `power/wakeup` enabled kernel 7.3.0-58 (before
+  aurora-silicon/linux#5209) fails every deep suspend (`Failed to arm Bluetooth wake IRQ: -95`). Manual sleep
   (Super+Ctrl+Alt+S) = `asahi-idle sleep`, refused while an external is on. Log `~/.local/state/asahi/idle.log`. The first wake after a
   sleep (`sleep_mark`) checks `lock_running`: none = the session slept open → critical "Slept without the lock
   screen" card + `woke without a lock` (idea: omarchy-system-sleep-lock; needs hypridle's after_sleep_cmd). Test
