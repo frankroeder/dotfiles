@@ -241,7 +241,10 @@ require("blink.cmp").setup {
         return { "buffer", "omni", "snippets", "thesaurus" }
       end
 
-      local providers = { "lsp", "snippets", "path", "buffer", "parrot" }
+      local providers = { "lsp", "snippets", "path", "buffer" }
+      if package.loaded.parrot then -- local checkout only (plugin/24-parrot.lua)
+        table.insert(providers, "parrot")
+      end
       if vim.bo.filetype == "lua" then
         table.insert(providers, "lazydev")
       end
