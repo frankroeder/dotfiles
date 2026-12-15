@@ -100,7 +100,8 @@ ShellRoot {
     }
   }
 
-  // Touch ID: one long verify (pam_fprintd timeout 600 s), re-armed when it runs out; 3 no-matches or Aurora's
+  // Touch ID: a 50 s verify (lockpam/fingerprint: a longer one goes deaf in the enclave's re-armed captures),
+  // re-armed when it runs out; 3 no-matches or Aurora's
   // lockout end it for this lock. After omarchy quattro's lock: an attempt that never reached the reader (fprintd
   // drops it while the lid is shut, a refused claim) backs off 5, 10, 20, 40 s instead of retrying every 5 s all lock
   // long; the end of the blank (key / motion), a key, or a display arriving (lid open while docked) tries again at

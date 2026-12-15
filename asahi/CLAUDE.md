@@ -100,7 +100,10 @@ relabel filter.
   the lock surface: switched on by `hyprctl eval` only after PAM said yes, off again at release and at every lock's
   start (nested: a live toggle takes effect; Hyprland's crashed-lock screen stays opaque with it on). Rejected unlock
   styles: video over windows, blur, the notch island. PAM from `quickshell/lockpam` — `fingerprint` (pam_fprintd
-  max-tries 3, timeout 600, re-armed every 5 s after a timeout / suspend / lid close) beside `password` (pam_unix
+  max-tries 3, **timeout 50**, re-armed 1 s after a timeout, backed off after suspend / lid close; never longer than
+  60 s: the enclave re-arms a long verify's capture every 60 s and about every other re-armed capture never sees a
+  touch — kernel `apple_sep` log, "finger off … status … 11 02 21 80 04 …; arming the capture" → 0 of 49 matches
+  2026-12-09..15; with 600 s the lock looked ready and ignored the finger; a fresh verify always reads) beside `password` (pam_unix
   `requisite`, then `-auth optional pam_aurora_touchid.so` as system-auth runs it: a password ends a Touch ID
   lockout — review 2026-11-23, without it a lockout outlived the unlock; not the whole system stack: its pam_fprintd
   would hold a typed password 30 s). Aurora's lockout lines ("Too many failed fingerprint attempts…", "Your password
@@ -1098,7 +1101,8 @@ relabel filter.
   without it, so the installer disables it there; `aurora-fido status`, `sudo aurora-fido disable [--forget]`).
   `pam_aurora_touchid` (system-auth) re-arms Touch ID after a password; `/etc/aurora/touchid.conf`
   `require_password_after_boot` (password before the first Touch ID, `aurora-touchid-boot`) needs the kernel's Touch ID
-  wait ioctl: this kernel has none, so Touch ID works from the first login.
+  wait ioctl: 7.3.0-58 has it (default `yes`: "waits for the first password since this boot"), and the tty1 login's
+  password arms it, so the lock never sees the wait.
   `aurora-sep-ready` turns on authselect `with-fingerprint` (Aurora's vendor `local` profile: sudo, polkit and
   `fingerprint-auth` only; tty1 `login` stays password = keyring unlock).
   The lock runs its own `fingerprint` PAM (`quickshell/lockpam`); the polkit card shows

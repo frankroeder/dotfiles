@@ -132,7 +132,7 @@ Item {
           Text {
             visible: tile.modelData === "life" || tile.modelData === "ascii"
             anchors.centerIn: parent
-            text: tile.modelData === "ascii" ? "A S A H I" : "▪ ▪   ▪\n  ▪ ▪ ▪\n▪   ▪"
+            text: tile.modelData === "ascii" ? "A U R O R A" : "▪ ▪   ▪\n  ▪ ▪ ▪\n▪   ▪"
             color: tile.modelData === "ascii" ? saverPane.ink : saverPane.accent
             font.family: Style.fontMono; font.pixelSize: saverPane.root.fontPx(11); horizontalAlignment: Text.AlignHCenter
           }

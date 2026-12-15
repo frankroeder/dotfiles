@@ -148,10 +148,11 @@ ShellRoot {
     }
 
     // ---------- ASCII branding (omarchy-style saver scene) ----------
-    // The logo the ascii scene animates. Regenerate with:
-    //   fastfetch --logo asahi --structure none --pipe | sed 's/\x1b\[[0-9;]*m//g'
+    // The logo the ascii scene animates: Aurora Silicon's "A" (fastfetch has none), traced from
+    // /usr/share/icons/hicolor/512x512/apps/aurora-logo-icon.png at 20 rows (cells 0.6 × 1.33 em):
+    // # the warm leg, @ the cool leg, = the ribbon; edge cells * % -.
     readonly property string logoPath: Quickshell.env("HOME") + "/.config/quickshell/screensaver/logo.txt"
-    property var logoLines: ["A S A H I"]
+    property var logoLines: ["A U R O R A"]
     FileView {
         id: logoFile
         path: root.logoPath

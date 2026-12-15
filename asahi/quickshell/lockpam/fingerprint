@@ -1,3 +1,5 @@
-# The Quickshell lock (remix/lock.qml), Touch ID: a long verify the lock re-arms after a timeout, suspend or lid
-# close; 3 no-matches end it for this lock (password only).
-auth  required  pam_fprintd.so max-tries=3 timeout=600
+# The Quickshell lock (remix/lock.qml), Touch ID: a 50 s verify the lock re-arms after a timeout, suspend or lid
+# close; 3 no-matches end it for this lock (password only). 50 s stays inside the enclave's first 60 s capture: a
+# long verify re-arms the capture every 60 s and about every other re-armed capture never sees a touch (kernel log
+# 2026-12-09..15: 0 of 49 matches in one; the lock looked ready and ignored the finger). A fresh verify always reads.
+auth  required  pam_fprintd.so max-tries=3 timeout=50
