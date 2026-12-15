@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Claude Code hooks mark a session at work: idle sleep waits for it (asahi-idle), saver, lock and display off still
-# run, and the lid still sleeps (no logind inhibitor: LidSwitchIgnoreInhibited=no would let a sleep block hold the lid).
+# Claude Code hooks mark a session at work: `asahi-session check` warns before a logout / reboot, the usage chip shows
+# a waiting session (below). Nothing holds idle or sleep (idle never sleeps; no logind inhibitor:
+# LidSwitchIgnoreInhibited=no would let a sleep block hold the lid).
 # One file per session in $XDG_RUNTIME_DIR/claude-activity, touched by every hook; one untouched for 15 min (a crash,
 # an unanswered prompt) counts as gone and is pruned.
 #
@@ -9,8 +10,7 @@
 #   asahi-claude-activity wait         Notification (permission / idle prompt): the session waits for you
 #   asahi-claude-activity status       prune, print the live count; exit 0 while one lives
 #
-# The session is the hook's stdin JSON `session_id` (by hand: the calling shell, $PPID). Every call rewrites
-# claude-activity.count (live sessions, only when it changes; gone at 0) for the bar's cup.
+# The session is the hook's stdin JSON `session_id` (by hand: the calling shell, $PPID).
 # Waiting: `start` notes the focused window (the prompt was typed there: all Ghostty windows share one pid, so the
 # process tree cannot tell), `wait` writes claude-activity.wait/<session> = "<project>\t<window address>" unless that
 # window has the focus; every other hook of the session clears it. claude-activity.waiting = "<n>\t<project>\t<address>"
@@ -20,19 +20,28 @@
 # Hooks stay silent (UserPromptSubmit's stdout joins the prompt; exit 2 would block a tool): no output, exit 0.
 set -u
 cmd="${1:-}"
+json=""
+# beat (Pre- and PostToolUse, two per tool call): the session's marker is there and nothing waits → touch it, done.
+# No jq / find / flock: 3 tasks instead of 21 (session_id leads the hook JSON: only its head is matched). Prune and
+# waits stay with start, stop, wait and status (the usage chip runs `status` on a closed window). Anything else (no
+# marker yet, a wait to clear, no session_id) takes the full path.
+if [ "$cmd" = beat ] && [ ! -t 0 ]; then
+  json=$(cat)
+  d="${XDG_RUNTIME_DIR:-/nonexistent}/claude-activity"
+  if [[ ${json:0:400} =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9_-]+)\" ]] && [ -e "$d/${BASH_REMATCH[1]}" ] &&
+    [ ! -e "$d.wait/${BASH_REMATCH[1]}" ]; then touch "$d/${BASH_REMATCH[1]}"; exit 0; fi
+fi
 # macOS shares ~/.claude/settings.json and these dotfiles: nothing there reads markers (hooks: exit 0, status: none).
 # uname, not $OSTYPE: his shell exports OSTYPE=Linux, which bash keeps.
 if [ "$(uname)" != Linux ]; then [ "$cmd" != status ]; exit; fi
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
 
 dir="$(runtime_dir)/claude-activity"
-count="$dir.count"
 wins="$dir.win"       # session -> the window its last prompt was typed in
 waits="$dir.wait"     # sessions that wait for the user
 waiting="$dir.waiting"
 
-json=""
-case "$cmd" in start | beat | stop | wait) [ -t 0 ] || json=$(cat) ;; esac
+case "$cmd" in start | beat | stop | wait) [ -t 0 ] || [ -n "$json" ] || json=$(cat) ;; esac   # beat's fast path may have read it
 field() { jq -r --arg k "$1" '.[$k] // empty' <<<"$json" 2>/dev/null; }
 focused() { hyprctl activewindow -j 2>/dev/null | jq -r '.address // empty' 2>/dev/null; }
 
@@ -41,7 +50,7 @@ id=${id//[^A-Za-z0-9_-]/}
 id=${id:-ppid-$PPID}
 
 mkdir -p "$dir" "$wins" "$waits"
-# One run at a time: parallel tool hooks + the bar's `status` raced count / waiting (a stale red ring until the next hook).
+# One run at a time: parallel tool hooks + the bar's `status` raced the waiting line (a stale red ring until the next hook).
 exec 9>"$dir.lock"
 flock -w 2 9 || true   # a hook never blocks a tool for long
 case "$cmd" in
@@ -66,8 +75,6 @@ esac
 
 find "$dir" -type f ! -newermt '-15 minutes' -delete 2>/dev/null
 n=$(find "$dir" -type f | wc -l)
-read_line old "$count"
-if ((n == 0)); then rm -f "$count"; elif [ "$old" != "$n" ]; then echo "$n" >"$count"; fi
 
 # A closed terminal sends no hook: on `status`, a wait whose window is gone goes; any wait / window note after 12 h.
 find "$waits" "$wins" -type f -mmin +720 -delete 2>/dev/null

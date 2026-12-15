@@ -21,11 +21,13 @@ Scope {
     const r = Alerts.next(root.alertState, root.pct, root.plugged, Date.now())
     root.alertState = r.state
     if (!r.card) return
-    const send = ["notify-send", "-a", "Asahi Battery", "-u", r.card[3], "-t", String(r.card[2]), "-i", "battery-alert"]
+    const send = ["notify-send", "-a", "Asahi Battery", "-u", r.card[3], "-i", "battery-alert"]
+    // The ask carries no -t: notify-send stops listening at its own timeout while the card pauses on hover (a Low
+    // Power click after 30 s did nothing). It gets the shell's default timeout.
     if (r.card[0] === "Low battery" && PowerProfiles.profile !== PowerProfile.PowerSaver && !saverAsk.running) {
       saverAsk.command = send.concat(["-A", "saver=Low Power", "-A", "no=Not now", r.card[0], r.card[1] + " Switch to Low Power?"])
       saverAsk.running = true
-    } else Quickshell.execDetached(send.concat([r.card[0], r.card[1]]))
+    } else Quickshell.execDetached(send.concat(["-t", String(r.card[2]), r.card[0], r.card[1]]))
   }
   // The low card's buttons (notify-send waits and prints the pick): Low Power until the charger is back.
   // No pick (timeout, dismissed, Not now) changes nothing.
@@ -39,6 +41,11 @@ Scope {
         PowerProfiles.profile = PowerProfile.PowerSaver
       }
     }
+  }
+  // Low Power turned off by hand: a later Low Power is his own pick, the charger must not reset it.
+  Connections {
+    target: PowerProfiles
+    function onProfileChanged() { if (PowerProfiles.profile !== PowerProfile.PowerSaver) root.saverByCard = false }
   }
   onPctChanged: root.check()
   // The charger's chime (macOS MagSafe feel; ideas: Ryoku, end-4). UPower's first readings after a start only set the

@@ -82,9 +82,10 @@ layer_rule("^asahi-shutdown$", { no_anim = true, animation = "none" })
 layer_rule("^(quickshell-notifications|quickshell-notification-center|quickshell-polkit|quickshell-touchid)$", { no_screen_share = true })
 -- Screensaver: shows and goes at once (omarchy's native saver); a fade-out kept it over the desktop after the motion.
 layer_rule("^screensaver$", { no_anim = true, animation = "none" })
--- slurp (region screenshots, OCR, QR, recordings): its selection must vanish at once; faded out over 0.5 s, grim caught
--- its border as a 1–2 px grey frame on every region shot (omarchy screenshot-selection.lua).
-layer_rule("^selection$", { no_anim = true, animation = "none" })
+-- slurp and the shell's region picker (region screenshots, OCR, QR, recordings): the selection must vanish at once; faded
+-- out over 0.5 s, grim caught its border as a 1–2 px grey frame on every region shot (omarchy screenshot-selection.lua).
+-- `asahi-region` is no quickshell-* namespace on purpose: no blur behind its dim.
+layer_rule("^(selection|asahi-region)$", { no_anim = true, animation = "none" })
 
 window_rule({ class = "^(org\\.kde\\.okular|org\\.gnome\\.Evince)$" }, { opacity = "0.98 0.92" })
 -- File choosers outside the portal (Chromium) and bare Preferences / Properties windows. Rules match the whole

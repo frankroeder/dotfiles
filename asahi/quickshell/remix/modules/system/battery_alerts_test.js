@@ -43,5 +43,11 @@ check(r.card === null, "charger without an alert before: no Charging card");
 r = A.next(A.initial(), 5, false, 0);
 check(r.card && r.card[0] === "Critical battery", "starting at 5 %: critical at once (no low card first)");
 
+// The Low Power ask waits for a click: notify-send with -A must not pass -t (it quits at its own timeout while the card
+// pauses on hover).
+const qml = fs.readFileSync(path.join(__dirname, "BatteryAlerts.qml"), "utf8");
+const ask = (qml.match(/const send = .*/) || [""])[0];   // the one-line array (a [^\]] match stopped at r.card[3])
+check(ask && ask.indexOf('"-t"') === -1 && /saverAsk\.command = send\.concat\(\["-A"/.test(qml), "Low Power ask: no -t on notify-send -A");
+
 if (failed) { console.log("\n" + failed + " failed"); process.exit(1); }
 console.log("\nall passed");

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # asahi-idle against stub siblings and fake hyprctl / busctl / systemctl / pgrep / loginctl /
-# pactl / pw-record / notify-send / sleep / date. Nothing live: no DPMS, backlight, lock or suspend.
+# notify-send / sleep / date. Nothing live: no DPMS, backlight, lock or suspend.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -36,19 +36,13 @@ printf '#!/bin/sh\n[ -e "$XDG_RUNTIME_DIR/stay-awake" ]\n' >"$bin/asahi-stay-awa
 printf '#!/bin/sh\nif [ "$1" = activewindow ]; then printf "%%s\\n" "${FAKE_ACTIVE:-null}"; elif [ "$1" = clients ]; then printf "%%s\\n" "${FAKE_CLIENTS:-[]}"; else printf "%%s\\n" "$FAKE_MON"; fi\n' >"$fake/hyprctl"
 printf '#!/bin/sh\necho "b $FAKE_LID"\n' >"$fake/busctl"
 printf '#!/bin/sh\n[ "${FAKE_LOCKED:-1}" = 1 ]\n' >"$fake/pgrep"
-printf '#!/bin/sh\nexit 0\n' >"$fake/pactl"
-printf '#!/bin/sh\nexit 0\n' >"$fake/pw-record"
 printf '#!/bin/sh\necho "loginctl $*" >>"$CALLS"\n' >"$fake/loginctl"
 printf '#!/bin/sh\necho "notify $*" >>"$CALLS"\n' >"$fake/notify-send"
-# suspend is refused once while $run/refuse exists.
+# Records a suspend (manual sleep; idle must never call it).
 cat >"$fake/systemctl" <<'EOF'
 #!/bin/sh
-case "$1" in
-  suspend)
-    echo "systemctl suspend" >>"$CALLS"
-    if [ -e "$XDG_RUNTIME_DIR/refuse" ]; then rm -f "$XDG_RUNTIME_DIR/refuse"; exit 1; fi
-    ;;
-esac
+if [ "$1" = suspend ]; then echo "systemctl suspend" >>"$CALLS"; fi
+exit 0
 EOF
 # Instant; records its argument; the WAKE_AFTER-th call is input (touches the wake stamp); runs
 # $run/on-sleep-<secs> if present (the sleep-drain tests move the clock and the gauge there).
@@ -152,9 +146,18 @@ for ac in 1 0; do
 done
 idle at 150
 grep -q 'asahi-dpms off' "$CALLS" && pass "fullscreen under the lock: the display still goes dark" || fail_at "locked fullscreen: $(cat "$CALLS")"
-FAKE_MON='[{"name":"eDP-1","disabled":false,"dpmsStatus":true},{"name":"HDMI-A-1","disabled":false,"dpmsStatus":true}]'
-FAKE_LOCKED=0 idle at 900
-[ ! -s "$CALLS" ] && pass "fullscreen with an external display on: no step" || fail_at "fullscreen external: $(cat "$CALLS")"
+FAKE_MON='[{"id":0,"name":"eDP-1","disabled":false,"dpmsStatus":true},{"id":1,"name":"HDMI-A-1","disabled":false,"dpmsStatus":true}]'
+FAKE_ACTIVE='{"fullscreen":2,"monitor":1}' FAKE_LOCKED=0 idle at 900
+[ ! -s "$CALLS" ] && pass "fullscreen on the external display (projecting): no step" || fail_at "fullscreen external: $(cat "$CALLS")"
+FAKE_ACTIVE='{"fullscreen":2,"monitor":0}' FAKE_LOCKED=0 idle at 600
+grep -q 'asahi-idle-brightness dim' "$CALLS" && pass "docked, fullscreen on the laptop panel: dims at 10 min" || fail_at "docked dim: $(cat "$CALLS")"
+FAKE_ACTIVE='{"fullscreen":2,"monitor":0}' FAKE_LOCKED=0 idle at 900
+grep -q lock-session "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" \
+  && pass "docked, fullscreen on the laptop panel: lock + off at 15 min" || fail_at "docked off: $(cat "$CALLS")"
+FAKE_MON='[{"id":2,"name":"FALLBACK","disabled":false,"dpmsStatus":true}]'
+FAKE_ACTIVE='{"fullscreen":2,"monitor":2}' FAKE_LOCKED=0 idle at 900
+grep -q lock-session "$CALLS" && pass "fullscreen on FALLBACK (external just unplugged) is no projecting: locks" ||
+  fail_at "FALLBACK fullscreen: $(cat "$CALLS")"
 FAKE_MON=$edp
 export FAKE_ACTIVE='{"fullscreen":1}'
 FAKE_LOCKED=0 idle at 150
@@ -230,14 +233,19 @@ grep -qx 'mem_sleep=s2idle \[deep\]' <<<"$out" && grep -qx 'state=freeze mem' <<
   && pass "modes: sleep properties, the tested flag behind the symlink, the kernel that brings it" || fail_at "modes: $out"
 idle release 'x; rm -rf /' 2>/dev/null && fail_at "release took a bad sender" || pass "release refuses anything but a portal sender id"
 
-# Claude Code hooks: one marker per session_id (sanitized), silent, exit 0; a count file for the bar, gone at 0.
+# Claude Code hooks: one marker per session_id (sanitized), silent, exit 0.
 claude() { printf '{"session_id":"%s","hook_event_name":"x"}' "$2" | "$bin/asahi-claude-activity" "$1"; }
 out=$(claude start s1; claude beat '../s2'; claude beat s1)
-[ -z "$out" ] && [ -e "$run/claude-activity/s1" ] && [ -e "$run/claude-activity/s2" ] && [ "$(cat "$run/claude-activity.count")" = 2 ] \
-  && pass "claude-activity: silent, a marker per session (path stripped), count 2" || fail_at "claude markers: $out $(ls "$run/claude-activity")"
+[ -z "$out" ] && [ -e "$run/claude-activity/s1" ] && [ -e "$run/claude-activity/s2" ] \
+  && pass "claude-activity: silent, a marker per session (path stripped)" || fail_at "claude markers: $out $(ls "$run/claude-activity")"
 claude stop s2
-[ "$(cat "$run/claude-activity.count")" = 1 ] && [ ! -e "$run/claude-activity/s2" ] && pass "claude-activity stop: count 1" \
+[ -e "$run/claude-activity/s1" ] && [ ! -e "$run/claude-activity/s2" ] && pass "claude-activity stop: drops its marker only" \
   || fail_at "claude stop: $(ls "$run/claude-activity")"
+# A failing jq: only the fast path can still read session_id (the full one would mark ppid-<pid>).
+mkdir -p "$tmp/nojq" && printf '#!/bin/sh\nexit 1\n' >"$tmp/nojq/jq" && chmod +x "$tmp/nojq/jq"
+touch -d '-10 minutes' "$run/claude-activity/s1"; PATH="$tmp/nojq:$PATH" claude beat s1
+[ -n "$(find "$run/claude-activity/s1" -newermt '-1 minute')" ] && [ -z "$(ls "$run/claude-activity" | grep ppid-)" ] \
+  && pass "claude-activity beat: the fast path touches a live marker" || fail_at "claude beat fast path: $(ls -l "$run/claude-activity")"
 echo nonsense | "$bin/asahi-claude-activity" beat && [ -e "$run/claude-activity/ppid-$$" ] && rm "$run/claude-activity/ppid-$$" \
   && pass "claude-activity: no session_id falls back to the caller's pid, exit 0" || fail_at "claude fallback: $(ls "$run/claude-activity")"
 # Waiting (Notification hook): `start` notes the focused window, `wait` marks the session unless that window has the

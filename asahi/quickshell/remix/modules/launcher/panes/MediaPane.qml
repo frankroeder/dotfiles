@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -409,12 +410,48 @@ Item {
                   anchors.leftMargin: 8
                   anchors.rightMargin: 6
                   spacing: 12
-                  Rectangle {
-                    Layout.preferredWidth: root.fontPx(21); Layout.preferredHeight: root.fontPx(21); radius: width / 2
-                    color: streamRow.muted ? Style.m3containerHigh : Style.m3secondaryContainer
+                  // The app's own icon (PipeWire's application.icon-name, else its desktop entry by binary / name), the
+                  // note disc when none resolves. Muted: grey at 40 % under a slashed speaker; a click mutes / unmutes.
+                  Item {
+                    Layout.preferredWidth: root.fontPx(21); Layout.preferredHeight: root.fontPx(21)
+                    readonly property var props: QuickModels.nodeProps(streamRow.modelData)
+                    readonly property string bin: String(props["application.process.binary"] || "")
+                    readonly property string app: String(props["application.name"] || "")
+                    // An icon name only (the app sets it: a URL or path would be fetched / opened).
+                    readonly property string iconName: /^[\w.+-]+$/.test(props["application.icon-name"] || "") ? props["application.icon-name"] : ""
+                    // deApps: re-run the lookup once a rescan finished. heuristicLookup("") returns some entry: ask only
+                    // with a name.
+                    readonly property var entry: root.deApps
+                      && ((bin && DesktopEntries.heuristicLookup(bin)) || (app && DesktopEntries.heuristicLookup(app)) || null)
+                    Rectangle {
+                      anchors.fill: parent; radius: width / 2
+                      visible: appIcon.status !== Image.Ready
+                      color: streamRow.muted ? Style.m3containerHigh : Style.m3secondaryContainer
+                      Text {
+                        anchors.centerIn: parent; text: "󰝚"; color: streamRow.muted ? Style.m3outline : Style.m3secondary
+                        font.family: root.uiFont; font.pixelSize: root.fontPx(12)
+                      }
+                    }
+                    Image {
+                      id: appIcon
+                      anchors.fill: parent
+                      source: root.resolveIconUrl(parent.iconName || (parent.entry && parent.entry.icon) || "")
+                      sourceSize: Qt.size(width * 2, height * 2)
+                      visible: status === Image.Ready
+                      opacity: streamRow.muted ? 0.4 : 1
+                      Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
+                      layer.enabled: streamRow.muted
+                      layer.effect: MultiEffect { saturation: -1 }
+                    }
                     Text {
-                      anchors.centerIn: parent; text: "󰝚"; color: streamRow.muted ? Style.m3outline : Style.m3secondary
-                      font.family: root.uiFont; font.pixelSize: root.fontPx(12)
+                      visible: streamRow.muted && appIcon.visible
+                      anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: -2
+                      text: "󰖁"; color: Style.red
+                      font.family: root.uiFont; font.pixelSize: root.fontPx(10)
+                    }
+                    MouseArea {
+                      anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                      onClicked: if (streamRow.audio) streamRow.audio.muted = !streamRow.audio.muted
                     }
                   }
                   // App, and under it what it plays (the tab title, else the track of its one playing player).

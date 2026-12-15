@@ -80,13 +80,30 @@ Scope {
       if (n.includes(q) || String(d.genericName || "").toLowerCase().includes(q)) return 3
       return 0
     }
-    return (DesktopEntries.applications.values || [])
+    return (l.deApps || [])   // the last finished scan (the launcher's rule): no re-sort per remove / insert
       .filter(d => !d.noDisplay && !l.isHiddenApp(d))
       .map(d => ({ d: d, r: rank(d) }))
       .filter(x => x.r > 0)
       // Pinned apps lead, in pin order (without a query; with one they lead their match tier).
       .sort((a, b) => a.r - b.r || l.pinRank(a.d) - l.pinRank(b.d) || String(a.d.name).localeCompare(String(b.d.name)))
       .map(x => x.d)
+  }
+  // The grid's model is the ids, not the entries: Quickshell rescans DesktopEntries on any create / rename in a data
+  // dir or one of its parents (~ included) and swaps the object of every id two data dirs share (flatpak links in
+  // ~/.local/share/applications, nvim.desktop), one remove + insert each. A new entry array reset the grid to the
+  // first app mid-arrows. Ids through a ScriptModel, taken once the rescan's signals are through (callLater), keep the
+  // cells, the selection and the scroll. Cells look their entry up by id (the swapped-out object is deleted).
+  property var appIds: []
+  onAppsChanged: Qt.callLater(root.syncIds)
+  // A new query starts at the first app, after the ids moved: reset at the keystroke, the model's diff moved the
+  // selection along with the old first app (Enter launched it, not the top match). A rescan keeps the selection.
+  property string syncedQuery: ""
+  function syncIds() {
+    root.appIds = root.apps.map(d => d.id)
+    if (root.query === root.syncedQuery) return
+    root.syncedQuery = root.query
+    grid.currentIndex = 0
+    grid.positionViewAtBeginning()
   }
 
   PanelWindow {
@@ -142,13 +159,14 @@ Scope {
         color: Style.m3onSurface
         selectionColor: Style.m3primaryContainer
         clip: true
-        onTextChanged: { root.query = text; grid.currentIndex = 0; grid.positionViewAtBeginning() }
+        onTextChanged: root.query = text
         Keys.onPressed: (event) => {
           if (event.key === Qt.Key_Escape) {
             if (search.text) search.text = ""
             else root.shown = false
           } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            root.launch(root.apps[grid.currentIndex])
+            root.syncIds()   // a key + Enter in one batch (paste, wtype): the ids follow `apps` one callLater late
+            root.launch(DesktopEntries.byId(root.appIds[grid.currentIndex]))
           } else if (event.key === Qt.Key_Left) { root.armKeys(); grid.moveCurrentIndexLeft() }
           else if (event.key === Qt.Key_Right) { root.armKeys(); grid.moveCurrentIndexRight() }
           else if (event.key === Qt.Key_Up) { root.armKeys(); grid.moveCurrentIndexUp() }
@@ -179,7 +197,7 @@ Scope {
         cellWidth: 132
         cellHeight: 124
         clip: true
-        model: root.apps
+        model: ScriptModel { values: root.appIds }
         boundsBehavior: Flickable.StopAtBounds
         // Arrows move currentIndex and pin the row to the bottom edge, so the focused
         // app sits clipped. Center keeps that app in the middle of the card.
@@ -209,8 +227,10 @@ Scope {
 
         delegate: Item {
           id: cell
-          required property var modelData
+          required property string modelData
           required property int index
+          // Null for a moment mid-rescan: the swapped-out object is gone before the scan ends and `apps` moves on (hence the ?.).
+          readonly property var entry: { root.apps; return DesktopEntries.byId(modelData) }
           width: grid.cellWidth
           height: grid.cellHeight
           readonly property bool hovered: root.hoverCell === cell
@@ -243,7 +263,7 @@ Scope {
             Behavior on scale { Menu.MenuAnim { effects: true } }
             width: 56; height: 56
             sourceSize: Qt.size(112, 112)
-            source: root.launcher ? root.launcher.resolveIconUrl(cell.modelData.icon) : ""
+            source: root.launcher ? root.launcher.resolveIconUrl(cell.entry?.icon) : ""
             asynchronous: true
             fillMode: Image.PreserveAspectFit
           }
@@ -254,14 +274,14 @@ Scope {
             color: Style.m3container
             Text {
               anchors.centerIn: parent
-              text: String(cell.modelData.name || "?").charAt(0).toUpperCase()
+              text: String(cell.entry?.name || "?").charAt(0).toUpperCase()
               font.family: Style.menuSans
               font.pixelSize: 26
               color: Style.m3onSurface
             }
           }
           Rectangle {   // pinned: a small pin badge on the icon's corner (right-click toggles)
-            visible: !!root.launcher && root.launcher.pinnedApps.length >= 0 && root.launcher.isPinned(cell.modelData)
+            visible: !!root.launcher && root.launcher.pinnedApps.length >= 0 && root.launcher.isPinned(cell.entry)
             anchors { right: icon.right; top: icon.top; rightMargin: -6; topMargin: -6 }
             width: 22; height: 22; radius: 11
             color: Style.m3primary
@@ -270,13 +290,13 @@ Scope {
           }
           Menu.MenuRunDots {   // a dot per open window; the focused app's first one an accent pill
             anchors { horizontalCenter: icon.horizontalCenter; top: icon.bottom; topMargin: 3 }
-            count: root.launcher ? root.launcher.windowCount(cell.modelData) : 0
-            active: !!root.launcher && root.launcher.isActive(cell.modelData)
+            count: root.launcher ? root.launcher.windowCount(cell.entry) : 0
+            active: !!root.launcher && root.launcher.isActive(cell.entry)
           }
           Text {
             anchors { top: icon.bottom; topMargin: 8; horizontalCenter: parent.horizontalCenter }
             width: grid.cellWidth - 16
-            text: cell.modelData.name || ""
+            text: cell.entry?.name || ""
             textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -293,8 +313,8 @@ Scope {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPositionChanged: (mouse) => { if (root.pointerMoved(mapToGlobal(mouse.x, mouse.y))) grid.currentIndex = cell.index }
             onClicked: mouse => {
-              if (mouse.button === Qt.RightButton) { if (root.launcher) root.launcher.togglePin(cell.modelData) }
-              else root.launch(cell.modelData)
+              if (mouse.button === Qt.RightButton) { if (root.launcher) root.launcher.togglePin(cell.entry) }
+              else root.launch(cell.entry)
             }
           }
         }
@@ -303,7 +323,7 @@ Scope {
       // The hovered app's open windows (≤ 3): title · workspace, under its cell (outside the grid's clip).
       Rectangle {
         id: winTip
-        readonly property var wins: root.hoverCell && root.launcher ? root.launcher.windowsOf(root.hoverCell.modelData, 3) : []
+        readonly property var wins: root.hoverCell && root.launcher ? root.launcher.windowsOf(root.hoverCell.entry, 3) : []
         readonly property point at: {
           grid.contentY   // re-map when the grid scrolls under a resting pointer
           return root.hoverCell ? root.hoverCell.mapToItem(card, root.hoverCell.width / 2, root.hoverCell.height - 10) : Qt.point(0, 0)

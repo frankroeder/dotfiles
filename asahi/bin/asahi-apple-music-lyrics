@@ -2,7 +2,7 @@
 """Native messaging host of the Apple Music app's extension (asahi/apple-music/extension/background.js).
 
 Chromium starts it per lyrics record (sendNativeMessage): a 4-byte length (native byte order) + JSON on stdin, the
-same framing for the reply on stdout. The record {trackId, title, artist, synced, lines: [{t, text}]} replaces
+same framing for the reply on stdout. The record {trackId, title, artist, synced, lines: [{t, e, text, words}]} replaces
 $XDG_RUNTIME_DIR/asahi-apple-music-lyrics.json (0600, temp + rename) for Quickshell's services/Lyrics.qml.
 asahi-apple-music installs the host manifest. Test: asahi_apple_music_lyrics_test.py.
 """
@@ -27,9 +27,19 @@ def reply(f, msg):
   f.flush()
 
 
+def line(ln):
+  """A line's start, text, end (instrumental breaks) and word timings (word fill) where it has them."""
+  out = {"t": ln.get("t"), "text": str(ln.get("text", ""))}
+  if isinstance(ln.get("e"), (int, float)):
+    out["e"] = ln["e"]
+  if isinstance(ln.get("words"), list):
+    out["words"] = [{"t": w.get("t"), "e": w.get("e"), "text": str(w.get("text", ""))} for w in ln["words"] if isinstance(w, dict)]
+  return out
+
+
 def record(msg):
   """Only the fields the shell reads."""
-  lines = [{"t": ln.get("t"), "text": str(ln.get("text", ""))} for ln in msg.get("lines") or [] if isinstance(ln, dict)]
+  lines = [line(ln) for ln in msg.get("lines") or [] if isinstance(ln, dict)]
   rec = {k: str(msg.get(k) or "") for k in ("trackId", "title", "artist")}
   return rec | {"synced": msg.get("synced") is True, "lines": lines}
 

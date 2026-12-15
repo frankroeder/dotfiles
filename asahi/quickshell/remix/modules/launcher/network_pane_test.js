@@ -173,6 +173,9 @@ const tooltip = fs.readFileSync(path.join(__dirname, "../../../../bin/asahi-netw
 check(tooltip.indexOf("dBm:") !== -1 && tooltip.indexOf("^-?[0-9]{1,3}$") !== -1, "tooltip dBm is a short signed integer");
 check(tooltip.indexOf("Channel:") !== -1 && tooltip.indexOf('"$channel" != 0') !== -1, "tooltip channel, 0 omitted");
 
+check(/onVpnModeChanged: if \(visible\) resetFields\(\)/.test(qml) && /function resetFields\(\) \{\s*netPassInput\.text = ""/.test(qml),
+  "pass card: switching Wi-Fi <-> VPN login while open clears the typed password");
+
 if (failed > 0) {
   console.log("\n" + failed + " assertion(s) failed");
   process.exit(1);

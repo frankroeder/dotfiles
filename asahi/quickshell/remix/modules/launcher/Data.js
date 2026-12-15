@@ -94,6 +94,33 @@ const categoryNav = [
   { title: "System", icon: "󰐥", category: "Browse", isCategory: true, target: "System", tint: categoryTints.System }
 ]
 
+// Launcher rows: the span each query term matched in the name, in `color`, for Text.StyledText (idea: end-4's
+// SearchItem). Same places primaryScore looks: prefix, word start, anywhere; one span per term, overlaps merge. "" when no
+// term sits in the name (keyword / typo-rescue rows stay plain).
+function markMatch(name, tokens, color) {
+  const s = String(name || ""), low = fold(s)   // the query terms are folded too ("scho" marks "Schö")
+  if (low.length !== s.length) return ""   // a fold that alters the length (decomposed accents, rare case maps) would misplace the span
+  const words = " " + low.replace(/[-_.]/g, " ")
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  const spans = []
+  for (const t of tokens || []) {
+    if (!t) continue
+    let at = words.indexOf(" " + t)   // the leading space: an index in `words` is the word's start in `low`
+    if (at < 0) at = low.indexOf(t)
+    if (at >= 0) spans.push([at, at + t.length])
+  }
+  if (spans.length === 0) return ""
+  spans.sort((x, y) => x[0] - y[0])
+  let out = "", pos = 0
+  for (const [x, y] of spans) {
+    const from = Math.max(x, pos)
+    if (y <= from) continue
+    out += esc(s.slice(pos, from)) + '<font color="' + color + '">' + esc(s.slice(from, y)) + "</font>"
+    pos = y
+  }
+  return out + esc(s.slice(pos))
+}
+
 // At most one edit apart (a letter wrong, missing or extra): the launcher's typo rescue ("firfox" → Firefox; idea:
 // end-4's levendist), tried only when nothing else matched a term of 4+ letters.
 function oneEdit(a, b) {
@@ -145,13 +172,18 @@ const localItems = [
 
 ]
 
+// Lowercase without accents (idea: omarchy #22660): "deja" finds Déjà; ß / ø / ł stay as they are (asahi-zotero folds `#` itself).
+function fold(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+}
+
 function annotate(items) {
   const out = new Array(items.length)
   for (let i = 0; i < items.length; i++) {
     const it = items[i]
     out[i] = Object.assign({}, it, {
-      _t: (it.title || "").toLowerCase(),
-      _k: (it.keywords || "").toLowerCase(),
+      _t: fold(it.title),
+      _k: fold(it.keywords),
       _c: (it.category || "").toLowerCase()
     })
   }

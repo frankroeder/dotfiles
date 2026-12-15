@@ -55,7 +55,7 @@ PRETTY_NAME="Fedora Asahi Remix 44 (Forty Four)"
 VARIANT="Asahi Remix"
 EOF
 printf 'wifi.powersave = 2\n' >"$diag/etc/NetworkManager/conf.d/asahi-wifi-powersave.conf"
-printf '[Login]\nLidSwitchIgnoreInhibited=no\n' \
+printf '[Login]\nHandleSuspendKey=ignore\nHandleSuspendKeyLongPress=ignore\nLidSwitchIgnoreInhibited=no\n' \
   >"$diag/etc/systemd/logind.conf.d/90-asahi-sleep.conf"
 mkdir -p "$diag/etc/pam.d"
 printf '%s\n' 'auth       optional     pam_gnome_keyring.so' 'session    optional     pam_gnome_keyring.so auto_start' \
@@ -70,7 +70,7 @@ printf '80\n' >"$diag/sys/class/backlight/apple-panel-bl/brightness"
 printf '255\n' >"$diag/sys/class/backlight/apple-panel-bl/max_brightness"
 printf '80\n' >"$diag/sys/class/power_supply/macsmc-battery/capacity"
 printf 'Charging\n' >"$diag/sys/class/power_supply/macsmc-battery/status"
-printf '1\n' >"$sys/module/hid_apple/parameters/fnmode"
+printf '3\n' >"$sys/module/hid_apple/parameters/fnmode"
 printf 'Y\n' >"$sys/module/appledrm/parameters/show_notch"
 
 # Stubs are #!/bin/sh: a bash shebang + PATH uname mock recurses through Lmod.
@@ -139,6 +139,19 @@ echo "$out" | jq -e '[.checks[] | select(.id=="audio-dsp" and .status=="PASS")] 
   || fail_at "audio-dsp PASS on asahi-audio filter"
 echo "$out" | jq -e '[.checks[] | select(.id=="logind-lid" and .status=="PASS")] | length == 1' >/dev/null \
   || fail_at "logind-lid PASS"
+echo "$out" | jq -e '[.checks[] | select(.id=="hid-fnmode" and .status=="PASS")] | length == 1' >/dev/null \
+  || fail_at "hid-fnmode PASS on the kernel default 3"
+printf '2\n' >"$sys/module/hid_apple/parameters/fnmode"
+PATH="$bin:$PATH" ASAHI_DIAG_ROOT="$diag" ASAHI_PROC_ROOT="$proc" ASAHI_SYS_ROOT="$sys" "$ROOT/asahi-debug" --json \
+  | jq -e '[.checks[] | select(.id=="hid-fnmode" and .status=="WARN")] | length == 1' >/dev/null \
+  && pass "fnmode 2 (F-keys first) warns" || fail_at "hid-fnmode WARN on 2"
+printf '3\n' >"$sys/module/hid_apple/parameters/fnmode"
+lg="$diag/etc/systemd/logind.conf.d/90-asahi-sleep.conf"
+cp "$lg" "$lg.ok" && grep -v '^HandleSuspendKeyLongPress' "$lg.ok" >"$lg"
+PATH="$bin:$PATH" ASAHI_DIAG_ROOT="$diag" ASAHI_PROC_ROOT="$proc" ASAHI_SYS_ROOT="$sys" "$ROOT/asahi-debug" --json \
+  | jq -e '[.checks[] | select(.id=="logind-lid" and .status=="WARN")] | length == 1' >/dev/null \
+  && pass "F6 long press not ignored (default hibernate) warns" || fail_at "logind-lid WARN without HandleSuspendKeyLongPress"
+mv "$lg.ok" "$lg"
 pass "mocked Fedora Asahi tree is all PASS"
 
 # Aurora: its kernel passes; Stage 2 DTBs without the sep alias (old pin) warn.

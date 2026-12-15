@@ -20,8 +20,9 @@ flag="$tmp/asahi-stay-awake"
 "$sa" until $(($(date +%s) + 3600)) && "$sa" status && pass "until <epoch>: on while it lies ahead" || fail_at "timed on"
 "$sa" until $(($(date +%s) - 1))
 if "$sa" status; then fail_at "ended one still on"
-elif [ ! -e "$flag" ]; then pass "ended: status says off and removes the flag"
-else fail_at "ended flag left"; fi
+elif [ -e "$flag" ]; then pass "ended: status says off, read-only (the flag stays for expire)"
+else fail_at "status removed the ended flag"; fi
+"$sa" toggle && "$sa" status && [ ! -s "$flag" ] && pass "toggle on an ended flag: on, open-ended" || fail_at "toggle ended"
 "$sa" on && "$sa" status && pass "on: open-ended" || fail_at "on"
 if "$sa" until soon 2>/dev/null; then fail_at "until soon accepted"
 elif [ ! -s "$flag" ]; then pass "until <not a number>: refused, flag untouched"

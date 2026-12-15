@@ -557,7 +557,9 @@ function parseModeString(mode) {
 
 // Unique resolutions in Hyprland's preference order, each with its refresh
 // rates sorted high-to-low and `best` = the highest one.
-function resolutionOptions(modes, limit) {
+// Pills keep the first (preferred) mode's shape and ≥ 1080 lines (omarchy #19583): a 4:3 mode stretches a 16:9
+// screen, 720p and below are no use on a desk. The live mode (`current`) always stays, whatever its shape.
+function resolutionOptions(modes, limit, current) {
   var byRes = {}
   var order = []
   var list = modes || []
@@ -571,15 +573,19 @@ function resolutionOptions(modes, limit) {
     }
     if (byRes[key].refreshes.indexOf(p.refresh) === -1) byRes[key].refreshes.push(p.refresh)
   }
-  var out = []
   var max = limit == null ? 6 : limit
-  for (var j = 0; j < order.length && out.length < max; j++) {
-    var r = byRes[order[j]]
+  var first = byRes[order[0]]
+  var live = current ? byRes[Number(current.width) + "x" + Number(current.height)] : null
+  var out = order.map(function(k) { return byRes[k] }).filter(function(r) {
+    return r === first || r === live || (Math.abs(r.width / r.height - first.width / first.height) <= 0.01 && r.height >= 1080)
+  })
+  // Past the limit the live mode takes the last slot (a 5K list has 6 larger modes before 1920×1080).
+  if (out.length > max) out = out.slice(0, max - 1).concat(out.indexOf(live) >= max - 1 ? [live] : out.slice(max - 1, max))
+  out.forEach(function(r) {
     r.refreshes.sort(function(a, b) { return b - a })
     r.best = r.refreshes[0]
     r.label = r.width + "\u00d7" + r.height
-    out.push(r)
-  }
+  })
   return out
 }
 
@@ -1133,6 +1139,25 @@ function connectFailure(text) {
   return { reprompt: true, message: last || "Could not connect — check the password" }
 }
 
+// ---------- storage: the internal disk as one strip ----------
+
+// lsblk -b -J -o NAME,SIZE,FSTYPE,MOUNTPOINTS → the disk holding "/" as [macOS, system, Linux] segments
+// (size-weighted): macOS = its largest APFS partition, Linux = the partition whose tree mounts "/", system = the rest
+// folded (iBoot, Recovery, the APFS stub, EFI, /boot: ~1 % here). null without an APFS partition (not a dual boot).
+function diskStrip(lsblk) {
+  var mountsRoot = function(d) {
+    return (d.mountpoints || []).indexOf("/") >= 0 || (d.children || []).some(mountsRoot)
+  }
+  var disk = ((lsblk && lsblk.blockdevices) || []).filter(mountsRoot)[0]
+  if (!disk) return null
+  var parts = disk.children || []
+  var apfs = parts.filter(function(p) { return p.fstype === "apfs" }).sort(function(a, b) { return b.size - a.size })[0]
+  var linux = parts.filter(mountsRoot)[0]
+  if (!apfs || !linux) return null
+  var rest = parts.reduce(function(s, p) { return p === apfs || p === linux ? s : s + (Number(p.size) || 0) }, 0)
+  return [{ kind: "macos", size: Number(apfs.size) }, { kind: "system", size: rest }, { kind: "linux", size: Number(linux.size) }]
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     mirrorSourceName: mirrorSourceName,
@@ -1228,6 +1253,7 @@ if (typeof module !== "undefined") {
     keyValues: keyValues,
     autoLightMode: autoLightMode,
     autoLightHint: autoLightHint,
-    autoLightState: autoLightState
+    autoLightState: autoLightState,
+    diskStrip: diskStrip
   }
 }

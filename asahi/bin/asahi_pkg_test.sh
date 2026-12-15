@@ -66,12 +66,29 @@ if [ "$names" = '["kernel-16k","newtool","org.mozilla.firefox","org.freedesktop.
 else
   fail_at "updates with obsoletes: $names"
 fi
-if jq -e '.packages[2] == {name: "org.mozilla.firefox", arch: "", version: "146.0", repo: "flatpak · flathub", summary: "", source: "flatpak"}
+if jq -e '.packages[2] == {name: "org.mozilla.firefox", arch: "", version: "146.0", repo: "flatpak · flathub", summary: "",
+  source: "flatpak", size: 0}
   and .packages[3].version == "25.08"' <<<"$upd" >/dev/null; then
   pass "Flatpak rows: version (else branch), origin, source flatpak"
 else
   fail_at "flatpak rows: $(jq -c '.packages[2:]' <<<"$upd")"
 fi
+# Download sizes: dnf's for exactly the listed builds (repoquery by NEVRA), Flatpak's own column ("87.4 MB", NBSP).
+cat >"$fake/dnf" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in
+  *" repoquery "*) [[ " $* " == *" curl-8.21.0-13.fc45.aarch64 "* ]] && printf 'curl.aarch64 245915\nunlisted.aarch64 999\n' ;;
+  *) printf 'Upgrades\ncurl.aarch64  8.21.0-13.fc45  updates\n'; exit 100 ;;
+esac
+EOF
+printf '#!/usr/bin/env bash\nprintf "org.mozilla.firefox\\t146.0.1\\tstable\\tflathub\\t87.4\\xc2\\xa0MB\\n"\n' >"$fake/flatpak"
+sized="$(PATH="$fake:$PATH" "$PKG" updates)"
+if [ "$(jq -c '[.packages[].size, .downloadBytes]' <<<"$sized")" = '[245915,87400000,87645915]' ]; then
+  pass "update sizes: dnf by NEVRA, Flatpak column, total"
+else
+  fail_at "update sizes: $sized"
+fi
+
 # Offline: remote-ls fails, the cached listing answers.
 cat >"$fake/flatpak" <<'FP'
 #!/usr/bin/env bash
@@ -98,15 +115,16 @@ FP
 printf '#!/bin/sh\necho "$FAKE_METERED"\n' >"$fake/nmcli"
 chmod +x "$fake/nmcli"
 met="$(PATH="$fake:$PATH" FAKE_LOG="$fake/log" FAKE_METERED="yes (guessed)" "$PKG" updates)"
-if [ "$(jq -c '[.metered, (.packages | length)]' <<<"$met")" = '[true,2]' ] && [ "$(grep -c . "$fake/log")" = 2 ] \
-  && [ "$(grep -c -e '--cacheonly' -e '--cached' "$fake/log")" = 2 ]; then
+# Three calls: check-update, the sizes' repoquery (always from the cache), remote-ls.
+if [ "$(jq -c '[.metered, (.packages | length)]' <<<"$met")" = '[true,2]' ] && [ "$(grep -c -e "^dnf " -e "^flatpak " "$fake/log")" = 3 ] \
+  && [ "$(grep -c -e '--cacheonly' -e '--cached' "$fake/log")" = 3 ]; then
   pass "metered: dnf --cacheonly and flatpak --cached only, metered flag set"
 else
   fail_at "metered updates: $met / $(cat "$fake/log")"
 fi
 : >"$fake/log"
 met="$(PATH="$fake:$PATH" FAKE_LOG="$fake/log" FAKE_METERED="no (guessed)" "$PKG" updates)"
-if [ "$(jq -c '.metered' <<<"$met")" = false ] && ! grep -q -e '--cacheonly' -e '--cached' "$fake/log"; then
+if [ "$(jq -c '.metered' <<<"$met")" = false ] && ! grep -q -e 'check-update --cacheonly' -e '--cached' "$fake/log"; then
   pass "not metered: the usual refreshing check"
 else
   fail_at "unmetered updates: $met / $(cat "$fake/log")"

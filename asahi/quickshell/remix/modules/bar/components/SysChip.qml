@@ -58,7 +58,6 @@ Item {
         // Level bar (his pick 2026-11-20, variant "Levels"): 2 px under the value, its fill = the value.
         Rectangle { anchors { left: parent.left; right: parent.right; top: parent.bottom; topMargin: 1 } height: 2; radius: 1; color: Qt.alpha(accent, 0.22)
           Rectangle { height: parent.height; radius: 1; color: accent; width: parent.width * Math.max(0, Math.min(1, value / 100)) } }
-      Behavior on color { ColorAnimation { duration: 160 } }
     }
   }
 

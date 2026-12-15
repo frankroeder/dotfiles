@@ -127,18 +127,30 @@ assert.strictEqual(M.parseModeString("garbage"), null)
 
 const modes = [
   "3024x1890@120.00Hz", "3024x1890@60.00Hz", "3024x1890@59.94Hz",
-  "1920x1080@60.00Hz", "1920x1080@50.00Hz", "1280x720@60.00Hz"
+  "1920x1200@60.00Hz", "1920x1200@50.00Hz", "1280x800@60.00Hz"
 ]
 const resOpts = M.resolutionOptions(modes)
-assert.strictEqual(resOpts.length, 3)
+assert.strictEqual(resOpts.length, 2)             // 1280×800: under 1080 lines
 assert.strictEqual(resOpts[0].label, "3024\u00d71890")
 assert.strictEqual(resOpts[0].best, 120)          // highest refresh per resolution
 assert.deepStrictEqual(resOpts[0].refreshes, [120, 60, 59.94])
 assert.strictEqual(resOpts[1].width, 1920)
-assert.strictEqual(M.resolutionOptions(modes, 2).length, 2)  // limit respected
+assert.strictEqual(M.resolutionOptions(modes, 1).length, 1)  // limit respected
+// The LG's live list: same shape as the preferred mode and ≥ 1080 lines only; the live mode stays whatever it is.
+const lg = ["3840x2160@60.00Hz", "3840x2160@30.00Hz", "2560x1440@59.95Hz", "1920x1080@60.00Hz", "1920x1080@59.94Hz",
+  "1280x720@60.00Hz", "1024x768@60.00Hz", "800x600@60.00Hz", "640x480@60.00Hz"]
+assert.deepStrictEqual(M.resolutionOptions(lg, 6).map(r => r.label), ["3840\u00d72160", "2560\u00d71440", "1920\u00d71080"])
+assert.deepStrictEqual(M.resolutionOptions(lg, 6, { width: 1024, height: 768 }).map(r => r.width), [3840, 2560, 1920, 1024])
+const fiveK = ["5120x2880@60", "4096x2304@60", "3840x2160@60", "3200x1800@60", "2560x1440@60", "2304x1296@60",
+  "2048x1152@60", "1920x1080@60", "1920x1200@60"]
+assert.deepStrictEqual(M.resolutionOptions(fiveK, 6, { width: 1920, height: 1080 }).map(r => r.width),
+  [5120, 4096, 3840, 3200, 2560, 1920])   // the live mode keeps the last slot past the limit
+assert.deepStrictEqual(M.resolutionOptions(fiveK, 6, { width: 1920, height: 1200 }).map(r => r.label).pop(), "1920\u00d71200")
+assert.strictEqual(M.resolutionOptions(fiveK, 6).length, 6)
+assert.strictEqual(M.resolutionOptions(fiveK, 6, { width: 3840, height: 2160 })[5].width, 2304)   // live already in
 
 assert.deepStrictEqual(M.refreshOptions(modes, 3024, 1890), [120, 60, 59.94])
-assert.deepStrictEqual(M.refreshOptions(modes, 1280, 720), [60])
+assert.deepStrictEqual(M.refreshOptions(modes, 1280, 800), [60])
 assert.deepStrictEqual(M.refreshOptions(modes, 999, 999), [])
 
 assert.strictEqual(M.formatRefresh(120), "120 Hz")
@@ -385,5 +397,22 @@ assert.strictEqual(
 const mediaQml = require("fs").readFileSync(require("path").join(__dirname, "panes/MediaPane.qml"), "utf8")
 assert.ok(mediaQml.indexOf("QuickModels.resolveDefaultNode") !== -1, "Media pane uses shipped resolveDefaultNode")
 assert.ok(mediaQml.indexOf("pactl") !== -1 && mediaQml.indexOf("get-default-sink") !== -1, "Media pane polls pactl default sink")
+
+// --- storage strip (lsblk of the MacBook: iBoot, macOS, APFS stub, EFI, /boot, LUKS → btrfs / + /home, Recovery) ---
+const mbp = {"blockdevices":[{"name":"nvme0n1","size":1000555581440,"fstype":null,"parttypename":null,"mountpoints":[],"children":[
+  {"name":"nvme0n1p1","size":524288000,"fstype":"apfs","parttypename":"Apple Silicon boot","mountpoints":[]},
+  {"name":"nvme0n1p2","size":94663512064,"fstype":"apfs","parttypename":"Apple APFS","mountpoints":[]},
+  {"name":"nvme0n1p3","size":2499805184,"fstype":"apfs","parttypename":"Apple APFS","mountpoints":[]},
+  {"name":"nvme0n1p4","size":524288000,"fstype":"vfat","parttypename":"EFI System","mountpoints":["/boot/efi"]},
+  {"name":"nvme0n1p5","size":1073741824,"fstype":"ext4","parttypename":"Linux filesystem","mountpoints":["/boot"]},
+  {"name":"nvme0n1p6","size":895901237248,"fstype":"crypto_LUKS","parttypename":"Linux filesystem","mountpoints":[],"children":[
+    {"name":"root","size":895884460032,"fstype":"btrfs","parttypename":null,"mountpoints":["/home","/"]}]},
+  {"name":"nvme0n1p7","size":5368664064,"fstype":"apfs","parttypename":"Apple Silicon recovery","mountpoints":[]}
+]}]}
+assert.deepStrictEqual(M.diskStrip(mbp).map((s) => s.kind + " " + Math.round(s.size / 1e9)), ["macos 95", "system 10", "linux 896"])
+const plain = { blockdevices: [{ name: "sda", size: 5e11, children: [{ name: "sda1", size: 5e11, fstype: "btrfs", mountpoints: ["/"] }] }] }
+assert.strictEqual(M.diskStrip(plain), null,
+  "no APFS: not a dual boot, no strip")
+assert.strictEqual(M.diskStrip({ blockdevices: [] }), null)
 
 console.log("quick_models_test: all assertions passed")

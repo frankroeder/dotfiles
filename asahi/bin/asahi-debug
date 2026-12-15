@@ -532,10 +532,12 @@ check_logind() {
   conf=$(diag_path /etc/systemd/logind.conf.d/90-asahi-sleep.conf)
   udev=$(diag_path /etc/udev/rules.d/99-asahi-hdmi-lid-inhibit.rules)
   unit=$(diag_path /etc/systemd/system/asahi-hdmi-lid-inhibit.service)
-  if [[ -r $conf ]] && grep -q '^LidSwitchIgnoreInhibited=no' "$conf" && [[ -f $udev && -f $unit ]]; then
-    record PASS logind-lid "HDMI lid-inhibit installed"
+  # F6 (KEY_SLEEP) tap and hold must stay ignored: Hyprland binds it (Do Not Disturb).
+  if [[ -r $conf ]] && grep -q '^LidSwitchIgnoreInhibited=no' "$conf" && grep -q '^HandleSuspendKey=ignore' "$conf" \
+    && grep -q '^HandleSuspendKeyLongPress=ignore' "$conf" && [[ -f $udev && -f $unit ]]; then
+    record PASS logind-lid "HDMI lid-inhibit installed, F6 ignored"
   else
-    record WARN logind-lid "HDMI lid-inhibit missing (./install.sh asahi-logind)"
+    record WARN logind-lid "HDMI lid-inhibit or F6 ignore missing (./install.sh asahi-logind)"
   fi
 }
 
@@ -555,11 +557,12 @@ check_coredumps() {
     return
   fi
   # From the journal's coredump records (they carry the command line and cgroup): test runs and scratch harnesses (a QML or
-  # a fake binary under /tmp, anything started in a Ghostty tab such as a nested Hyprland's portal) are not the desktop
-  # crashing — they kept this WARN on for good. The desktop runs in the session scope and user services.
+  # a fake binary under /tmp, anything started in a Ghostty tab such as a nested Hyprland's portal, or from an agent's
+  # tmux pane: tmux-spawn-*.scope) are not the desktop crashing — they kept this WARN on for good. The desktop runs in
+  # the session scope and user services.
   dumps=$(journalctl --no-pager -q --since=-7days -o json MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1 2>/dev/null \
     | jq -r 'select((.COREDUMP_CMDLINE // "") | test(" /tmp/|^/tmp/") | not)
-      | select((.COREDUMP_CGROUP // "") | test("/app-ghostty-[^/]*\\.scope$") | not) | .COREDUMP_EXE // empty' 2>/dev/null \
+      | select((.COREDUMP_CGROUP // "") | test("/(app-ghostty|tmux-spawn)-[^/]*\\.scope$") | not) | .COREDUMP_EXE // empty' 2>/dev/null \
     | grep -E '/(quickshell|qs|Hyprland|hypridle|hyprpaper|xdg-desktop-portal[^ ]*)$' | sort | uniq -c | sort -rn)
   if [[ -z $dumps ]]; then
     record PASS coredumps "no desktop-stack coredumps in the last 7 days"

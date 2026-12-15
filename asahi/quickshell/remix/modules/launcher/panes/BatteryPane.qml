@@ -236,6 +236,8 @@ Item {
     stdout: StdioCollector { onStreamFinished: quickBatteryRoot.profile = String(text || "").trim() }
   }
   Process { id: profApply; onExited: if (!profProc.running) profProc.running = true }
+  // Changed elsewhere while open (the low-battery card, the charger's Balanced, the CLI): the bar follows UPower live.
+  Connections { target: PowerProfiles; function onProfileChanged() { if (!profProc.running) profProc.running = true } }
   function setProfile(p) {
     if (profApply.running || p === profile) return
     profApply.command = ["powerprofilesctl", "set", p]
@@ -315,47 +317,15 @@ Item {
   readonly property var modeStats: Watts.modeStats(sleepAll, fullWh)
   readonly property string curMode: (sleepMode.steps.find(s => s.state === "on") || {}).name || ""
   readonly property var idleHold: Watts.idleHolds(holds)
-  function since(t) { return new Date(t * 1000).toLocaleDateString(Qt.locale("en_US"), "MMM d") }
-  // Sleep card rows: what each mode measured ("1.49 W · 2.7 %/h") and the idle steps of the power source now (idle never
-  // sleeps), paused by a hold (stay-awake / idle inhibitors).
-  function statLine(name) {
-    const m = quickBatteryRoot.modeStats[name]
-    return m ? m.w.toFixed(2) + " W · " + m.pctH.toFixed(1) + " %/h" : ""
-  }
-  function holdText(list) { return list.length === 1 ? list[0] : list.length + " holds" }
-  readonly property var idleNow: {
-    const idle = sleepMode.idle || {}
-    return idle[idle.source] || []
-  }
   // Ledger: a row per mode (W, %/h, sleeps measured) and a row per power source (when each idle step fires).
   readonly property var idleCols: ["saver", "dim", "lock", "off"]
   function idleCell(source, name) {
     const s = ((sleepMode.idle || {})[source] || []).find(x => x.name === name)
     return s ? s.at : "—"
   }
-  function idlePaused(source) { return (sleepMode.idle || {}).source === source && idleHold.all.length > 0 }
-  // Bars: the idle steps of both sources on one time axis (to a bit past the later lock), each step a segment; the
-  // modes on one watt axis (0–4 W): a tick per measured sleep, the bar to the time-weighted mean.
-  readonly property real idleAxis: {
-    const idle = sleepMode.idle || {}
-    const ends = (idle.battery || []).concat(idle.ac || []).map(s => s.t)
-    return ends.length ? Math.max.apply(null, ends) * 1.15 : 1
-  }
+  function idlePaused(source) { return (sleepMode.idle || {}).source === source && idleHold.length > 0 }
+  // Bars: the modes on one watt axis (0–4 W): a tick per measured sleep, the bar to the time-weighted mean.
   readonly property real wattAxis: 4
-  function idleSegments(source) {
-    const steps = ((sleepMode.idle || {})[source] || [])
-    const now = (sleepMode.idle || {}).source === source
-    const out = [{ name: "", at: "", t0: 0, t1: steps.length ? steps[0].t : 0 }]
-    for (let i = 0; i < steps.length; i++)
-      out.push({ name: steps[i].name, at: steps[i].at, t0: steps[i].t, t1: i + 1 < steps.length ? steps[i + 1].t : idleAxis,
-        paused: now && idleHold.all.length > 0 })
-    return out
-  }
-  function segColor(seg) {
-    if (seg.paused && seg.name) return Qt.alpha(Style.orange, 0.25)
-    return ({ saver: Qt.alpha(Style.mauve, 0.35), dim: Qt.alpha(Style.yellow, 0.35), lock: Qt.alpha(Style.m3onSurfaceVariant, 0.35),
-      off: Qt.alpha(Style.m3onSurfaceVariant, 0.35) })[seg.name] || Style.menuMeterTrack
-  }
   Process {
     id: sleepModeProc
     command: [root.binDir + "/asahi-idle", "modes"]
@@ -685,7 +655,7 @@ Item {
         delegate: Chip {
           required property var modelData
           readonly property string act: ({ window: "show", portal: "release", "stay-awake": "turn off" })[modelData.kind] || ""
-          icon: ({ window: "󰖯", portal: "󰖟", audio: "󰝚", external: "󰍹", inhibitor: "󰒲" })[modelData.kind] || "󰅶"
+          icon: ({ window: "󰖯", portal: "󰖟", inhibitor: "󰒲" })[modelData.kind] || "󰅶"
           label: (modelData.who || "") + (act ? " · " + act : "")
           bg: Qt.alpha(Style.orange, 0.2)
           clickable: act !== ""

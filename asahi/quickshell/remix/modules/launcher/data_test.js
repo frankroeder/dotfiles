@@ -8,7 +8,7 @@ const vm = require("vm");
 const src = fs.readFileSync(path.join(__dirname, "Data.js"), "utf8").replace(/^\.pragma library\n/, "");
 const out = {};
 const names = ["categoryNav", "itemTint", "deckTint", "categoryTints", "tildify", "categoryPrefix", "parseHyprBinds", "foldBinds", "oneEdit",
-  "fileFacts", "fileWhen", "parseOpenWith"];
+  "fileFacts", "fileWhen", "parseOpenWith", "fold", "markMatch"];
 vm.runInNewContext(src + names.map(n => "\n__out." + n + " = " + n + ";").join(""), { __out: out });
 
 let failed = 0;
@@ -112,6 +112,40 @@ assert(csv.ids.join() === "org.libreoffice.LibreOffice.calc,asahi-nvim", "open w
 const zip = out.parseOpenWith("application/zip\nNo default applications for “application/zip”\n");
 assert(zip.type === "application/zip" && zip.def === "" && zip.ids.length === 0, "open with: no handler, no rows");
 assert(out.parseOpenWith("\n").type === "" && out.parseOpenWith("").ids.length === 0, "open with: unreadable file, nothing");
+
+assert(out.fold("Schölkopf DÉJÀ Dup") === "scholkopf deja dup", "fold: lowercase, accents off (search text and query alike)");
+assert(out.fold("Straße Łódź") === "straße łodz" && out.fold(undefined) === "", "fold: ß / ł stay (no base letter), nothing → empty");
+
+const mm = out.markMatch;
+assert(mm("Firefox", ["fi"], "#c00") === '<font color="#c00">Fi</font>refox', "mark: prefix span, original case kept");
+assert(mm("Thunar File Manager", ["fi"], "#c00") === 'Thunar <font color="#c00">Fi</font>le Manager', "mark: word start before anywhere");
+assert(mm("LibreOffice Calc", ["lib", "calc"], "#c00") === '<font color="#c00">Lib</font>reOffice <font color="#c00">Calc</font>',
+  "mark: one span per term");
+assert(mm("Profiles", ["fil"], "#c00") === 'Pro<font color="#c00">fil</font>es', "mark: anywhere when no word starts with it");
+assert(mm("Tom & <Jerry>", ["je"], "#c00") === 'Tom &amp; &lt;<font color="#c00">Je</font>rry&gt;', "mark: names are escaped");
+assert(mm("Firefox", ["chrome"], "#c00") === "", "mark: keyword-only row stays plain");
+assert(mm("Firefox", ["fire", "ref"], "#c00") === '<font color="#c00">Fire</font><font color="#c00">f</font>ox',
+  "mark: overlapping spans do not repeat letters");
+assert(mm("Schölkopf", [out.fold("schö")], "#c00") === '<font color="#c00">Schö</font>lkopf', "mark: folded terms mark the accented letters");
+
+// Icon index: a dangling icon link (RPM-era grok-bot.png links in ~/.local/share/icons/Papirus-Dark) is no icon: the
+// first-seen name won, the Image could not open it ("Cannot open …" on every launcher open), the real one never showed.
+{
+  const os = require("os");
+  const cp = require("child_process");
+  const fnAt = qml.indexOf("function iconIndexScanCommand()");
+  const body = qml.slice(qml.indexOf("{", fnAt) + 1, qml.indexOf("\n  }\n", fnAt));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "iconidx-"));
+  const apps = path.join(home, ".local/share/icons/Papirus-Dark/128x128/apps");
+  fs.mkdirSync(apps, { recursive: true });
+  fs.symlinkSync("/nonexistent/grok-bot.png", path.join(apps, "grok-bot.png"));
+  fs.writeFileSync(path.join(apps, "real.png"), "");
+  const lines = cp.execFileSync("bash", ["-c", new Function(body)()],
+    { env: { HOME: home, XDG_DATA_DIRS: path.join(home, "none"), PATH: process.env.PATH }, encoding: "utf8" }).split("\n");
+  fs.rmSync(home, { recursive: true, force: true });
+  assert(!lines.some(l => l.endsWith("/grok-bot.png")) && lines.some(l => l.endsWith("/real.png")),
+    "icon index: dangling icon links left out, real files kept");
+}
 
 if (failed) {
   console.log("\n" + failed + " assertion(s) failed");

@@ -119,21 +119,20 @@ Item {
     if (start < 0) start = 6
     const out = []
     let day = 1
+    // A full rectangle: the first / last week carries the adjacent month's days, flagged `outside` (drawn dim).
+    const cell = (yy, mm, dd) => { const t = new Date(yy, mm, dd); return { y: t.getFullYear(), m: t.getMonth(), d: t.getDate(), outside: true } }
+    let next = 1
     while (day <= last) {
       const days = []
       if (out.length === 0) {
-        for (let i = 0; i < start; i++) days.push(null)
+        for (let i = 0; i < start; i++) days.push(cell(y, m, 1 - start + i))
       }
       while (days.length < 7 && day <= last) {
         days.push({ y: y, m: m, d: day })
         day++
       }
-      while (days.length < 7) days.push(null)
-      let wday = days[0]
-      for (let i = 0; i < days.length; i++) {
-        if (days[i]) { wday = days[i]; break }
-      }
-      out.push({ w: wday ? root.isoWeek(wday.y, wday.m, wday.d) : 0, days: days })
+      while (days.length < 7) days.push(cell(y, m + 1, next++))
+      out.push({ w: root.isoWeek(days[0].y, days[0].m, days[0].d), days: days })
     }
     return out
   }
@@ -272,11 +271,12 @@ Item {
             model: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
             Text {
               required property string modelData
+              required property int index
               Layout.fillWidth: true
               Layout.preferredWidth: 1   // equal columns like the 0-wide day cells (text widths drifted "We" / "Th")
               horizontalAlignment: Text.AlignHCenter
               text: modelData
-              color: Style.menuInkDeep
+              color: index >= 5 ? Style.m3tertiary : Style.menuInkDeep
               font.family: Style.fontUi; font.features: Style.fontTabular
               font.pixelSize: Style.typeCaption
               font.letterSpacing: 0.6
@@ -298,7 +298,7 @@ Item {
                 const days = modelData.days || []
                 for (let i = 0; i < days.length; i++) {
                   const c = days[i]
-                  if (c && root.sameDay(new Date(c.y, c.m, c.d), root.today)) return true
+                  if (root.sameDay(new Date(c.y, c.m, c.d), root.today)) return true
                 }
                 return false
               }
@@ -307,7 +307,7 @@ Item {
                 Layout.preferredHeight: 26
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
-                text: modelData.w ? String(modelData.w) : ""
+                text: String(modelData.w)
                 color: parent.weekIsCurrent ? Style.menuSeal : Style.menuInkDeep
                 font.family: Style.fontUi; font.features: Style.fontTabular
                 font.pixelSize: Style.typeCaption
@@ -317,21 +317,19 @@ Item {
                 model: modelData.days
                 Rectangle {
                   required property var modelData
+                  required property int index
                   Layout.fillWidth: true
                   Layout.preferredHeight: 26
                   radius: 6
-                  readonly property bool isToday: modelData && root.sameDay(new Date(modelData.y, modelData.m, modelData.d), root.today)
-                  color: {
-                    if (!modelData) return "transparent"
-                    if (isToday) return Style.menuSeal
-                    return Style.menuControlBg
-                  }
+                  readonly property bool isToday: root.sameDay(new Date(modelData.y, modelData.m, modelData.d), root.today)
+                  color: isToday ? Style.menuSeal : modelData.outside ? "transparent" : Style.menuControlBg
                   border.width: 0
                   Text {
                     anchors.centerIn: parent
-                    text: modelData ? String(modelData.d) : ""
-                    // Filled "today" (M3 date picker): a 22% wash read as disabled on grey accents.
-                    color: parent.isToday ? Style.menuOnAccent : Style.menuInk
+                    text: String(modelData.d)
+                    opacity: modelData.outside && !parent.isToday ? 0.4 : 1
+                    // Filled "today" (M3 date picker): a 22% wash read as disabled on grey accents. Sa / Su in the tertiary tone.
+                    color: parent.isToday ? Style.menuOnAccent : parent.index >= 5 ? Style.m3tertiary : Style.menuInk
                     font.family: Style.fontUi; font.features: Style.fontTabular
                     font.pixelSize: Style.typeLead
                     font.weight: parent.isToday ? Font.DemiBold : Font.Normal

@@ -265,7 +265,7 @@ Rectangle {
     return !main || Math.abs((Number(lim.reset_unix) || 0) - (Number(main.reset_unix) || 0)) > 300
   }
 
-  function refresh() { if (!ccuProc.running) ccuProc.running = true }
+  function refresh() { Services.BarData.refreshCcu() }
   function closePopup() { if (popup.shouldShow) root.barHost.openPanel = "" }
 
   function apply(data) {
@@ -284,7 +284,8 @@ Rectangle {
     if (Style.reduceMotion) { chipSwap.stop(); root.shownIndex = root.chipIndex; chipSlide.opacity = 1; chipShift.y = 0; chipRing.scale = 1 }
     else if (root.shownIndex !== root.chipIndex || chipSwap.running) chipSwap.restart()
   }
-  Component.onCompleted: root.shownIndex = root.chipIndex
+  // A bar made later (a display plugged in) starts from the last shared read.
+  Component.onCompleted: { if (Services.BarData.ccuData) root.apply(Services.BarData.ccuData); root.shownIndex = root.chipIndex }
 
   // Rotation: the chip rolls up and fades out, the next one rolls in from below, its mark scaling up.
   SequentialAnimation {
@@ -438,26 +439,11 @@ Rectangle {
     }
   }
 
-  Process {
-    id: ccuProc
-    command: ["/usr/bin/python3", binDir + "/asahi-ccu"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          root.apply(JSON.parse(text.trim()))
-        } catch (e) {
-          root.hasError = true
-        }
-      }
-    }
-  }
-
-  Timer {
-    interval: 5 * 60 * 1000
-    running: !Services.BarData.locked   // paused under the lock
-    repeat: true
-    triggeredOnStart: true
-    onTriggered: root.refresh()
+  // One asahi-ccu run feeds every bar (Services.BarData: its 5-min refresh).
+  Connections {
+    target: Services.BarData
+    function onCcuDataChanged() { root.apply(Services.BarData.ccuData) }
+    function onCcuFailed() { root.hasError = true }
   }
 
   // Only drives the popup's "updated N min ago" labels: tick while it shows.
@@ -471,7 +457,7 @@ Rectangle {
 
   Timer {
     interval: 10000
-    running: (root.chips || []).length > 1 && !Services.BarData.locked && root.claudeWaiting === 0
+    running: (root.chips || []).length > 1 && !Services.BarData.paused && root.claudeWaiting === 0
     repeat: true
     onTriggered: root.nextChip()
   }

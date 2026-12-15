@@ -70,7 +70,7 @@ assert(st.s2idle.n === 2 && Math.abs(st.s2idle.w - 10 / 6) < 1e-9 && Math.abs(st
 assert(st.deep.n === 1 && st.deep.w === 0.4 && st.deep.dots.length === 1, "deep apart; AC and short sleeps left out");
 const hd = W.idleHolds([{ kind: "window", who: "mpv" },
   { kind: "inhibitor", who: "tlp", what: "sleep" }, { kind: "inhibitor", who: "vlc", what: "idle" }]);
-assert(hd.sleep.join() === "tlp" && hd.all.join() === "mpv,vlc", "sleep-only holds vs. idle-wide holds");
+assert(hd.join() === "mpv,vlc", "idle-wide holds only (a sleep-only block holds no idle step)");
 
 if (failed) {
   console.log(failed + " failed");

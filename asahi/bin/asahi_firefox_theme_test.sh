@@ -32,6 +32,11 @@ mv "$scheme.next" "$scheme"
 sleep 0.4
 read_one "abcdef" <&"${HOST[0]}"
 
-kill "$HOST_PID" 2>/dev/null || true
-wait "$HOST_PID" 2>/dev/null || true
+# Killed outright (no EXIT trap): its inotifywait goes too.
+iw=$(pgrep -f "inotifywait .*$dir")
+host_pid=$(ps -o ppid= -p "$iw")
+kill -9 "$host_pid"
+sleep 0.3
+if kill -0 "$iw" 2>/dev/null; then kill "$iw"; echo "FAIL inotifywait outlived a killed host"; exit 1; fi
+echo "ok  inotifywait dies with a killed host"
 echo "all passed"

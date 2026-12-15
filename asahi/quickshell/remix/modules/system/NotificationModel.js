@@ -272,6 +272,29 @@ function maskCodes(text, codes) {
   })
 }
 
+// --- A glyph for senders without an icon ---------------------------------------------------------
+// Our own scripts and panes send with `-a <name>` and mostly no `-i`: each got the bell, or an icon-theme look-alike of
+// the name ("idle" = Python's IDLE, "lock", "record"). Own senders get their glyph; any other sender without an icon a
+// glyph from words in the summary (idea: end-4 findSuitableMaterialSymbol); the bell last.
+var SENDER_GLYPHS = {
+  record: "󰑊", screenshot: "󰄀", session: "󰐥", idle: "󰒲",
+  lock: "󰌾", nightlight: "󰖔", "asahi-restart": "󰑐", "asahi boot": "󰑓",
+  "asahi timer": "󱎫", "time machine": "󰁯", bluetooth: "󰂯", network: "󰤨",
+  wallpaper: "󰸉", "asahi battery": "󰁹", "tui launcher": "󰆍"
+}
+var SUMMARY_GLYPHS = [
+  [/screenshot/i, "󰄀"], [/record/i, "󰑊"], [/batter|charg|power/i, "󰁹"],
+  [/update|upgrad/i, "󰚰"], [/install/i, "󰏖"], [/music|track|playing/i, "󰝚"],
+  [/backup|restor/i, "󰁯"], [/fail|unable|couldn.t|error|cannot/i, "󰀦"]
+]
+function ownSender(appName) { return Object.prototype.hasOwnProperty.call(SENDER_GLYPHS, String(appName || "").toLowerCase()) }
+function senderGlyph(appName, summary) {
+  var own = ownSender(appName) && SENDER_GLYPHS[String(appName).toLowerCase()]   // not "constructor" & co.
+  if (own) return own
+  for (var i = 0; i < SUMMARY_GLYPHS.length; i++) if (SUMMARY_GLYPHS[i][0].test(String(summary || ""))) return SUMMARY_GLYPHS[i][1]
+  return "󰂚"
+}
+
 // --- Buttons and history -------------------------------------------------------------------------
 var MAX_ACTIONS = 4
 var MAX_LABEL = 24  // a pill wider than the card is clipped, and Flow cannot wrap a single item

@@ -39,7 +39,7 @@ local, no sudo), `linux` (full desktop/server), `macos` (Apple Silicon suite), `
   `install.sh asahi-*`, the `test-asahi` target, zsh keychain / `BASH_ENV` handling, nvim spell cycle.
 
 ## Shared
-- **CCU**: one core, `sketchybar/helpers/ccu_common.py`. `asahi-ccu` reuses the cost scan (every transcript, ~2–4 s CPU) for 10 min
+- **CCU**: one core, `sketchybar/helpers/ccu_common.py`. `asahi-ccu` reuses the cost scan (every transcript, ~5 s CPU) for 1 h
   (`~/.cache/asahi/ccu.cost.json`, dropped at midnight): popup cost figures lag up to that. Front-ends: Lua literal (sketchybar) or
   `--json` (`asahi-ccu`). `ccu_cost.py` is JSON-only (reserved keys). Claude plan = credentials `subscriptionType` +
   `rateLimitTier` (e.g. "Pro · 1x"), email from `~/.claude.json` (local reads, no API). Asahi chip (idea: dancik/limitbar):

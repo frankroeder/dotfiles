@@ -31,9 +31,8 @@ function parseMemTooltip(tooltip) {
   }
 }
 
-// ps -eo pcpu,comm --sort=-pcpu → top n, skipping ps itself.
-// ps "pcpu,comm,exe": exe is last (a path or "-"); comm may hold spaces ("RDD Process"). A binary named by its
-// version (Claude Code: …/claude/versions/2.1.339) reads as its folder ("claude").
+// ps "pcpu,comm,exe" by CPU → top n, skipping ps itself. exe is last (a path or "-"); comm may hold spaces
+// ("RDD Process"). A binary named by its version (Claude Code: …/claude/versions/2.1.339) reads as its folder ("claude").
 function parsePs(stdout, n) {
   const out = []
   const lines = String(stdout || "").split("\n")

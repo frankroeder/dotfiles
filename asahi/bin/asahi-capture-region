@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Pick a screen region. Prints slurp "X,Y WxH". No grim, no clipboard.
+# Pick a screen region. Prints slurp "X,Y WxH". No grim, no clipboard. The shell's picker when it answers
+# (asahi-region-pick), else slurp.
 # Used by asahi-cmd-screenshot / asahi-cmd-ocr / asahi-cmd-qr.
 #
 #   region          freeform
@@ -7,9 +8,10 @@
 #   smart           freeform with window/monitor hints; tiny click snaps
 #   fullscreen      focused monitor, no interaction
 #
-# A second invocation while slurp is up cancels the picker (no geometry).
+# A second invocation while slurp or the shell's picker is up cancels it (no geometry).
 
 set -u
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
 
 if pkill -x slurp 2>/dev/null; then
   exit 1
@@ -47,6 +49,22 @@ get_rectangles() {
 }
 
 MODE=${1:-smart}
+
+# The shell's own picker first (asahi-region-pick: 0 picked, 1 cancelled, else none answered → slurp below). Not for
+# windows (slurp -r: only window / monitor rects, the picker would take any drag) or fullscreen (no pick).
+case "$MODE" in
+fullscreen | windows) # the picker up (a pick's FIFO): take it down like slurp above, no shot of its overlay
+  if compgen -G "$(runtime_dir)/asahi-region.*" >/dev/null &&
+    [ "$(timeout 2 qs -c remix ipc --any-display call region cancel "" 2>/dev/null)" = cancelled ]; then
+    exit 1
+  fi
+  ;;
+*)
+  "$(dirname "$(readlink -f "$0")")/asahi-region-pick"
+  rc=$?
+  ((rc > 1)) || exit "$rc"
+  ;;
+esac
 
 # slurp in the wallpaper palette (colors.json): crust dim, accent border + faint fill, W×H readout in Adwaita Mono.
 # Without the state file (or jq): slurp's own look.

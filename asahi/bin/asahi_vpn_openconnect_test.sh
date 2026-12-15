@@ -37,6 +37,10 @@ case "$FAKE_OC" in
   down)
     echo 'Failed to connect to vpn.example.org:443: Network is unreachable' >&2
     exit 1 ;;
+  twofactor)
+    printf 'Please enter your username and password:\nPlease enter your one-time code:\n' >&2
+    printf 'User input required in non-interactive mode\nFailed to complete authentication\n' >&2
+    exit 1 ;;
 esac
 EOF
 chmod +x "$tmp/bin/"*
@@ -65,5 +69,9 @@ rc=0
 err=$(printf 'x\n' | FAKE_OC=down "$ROOT/asahi-vpn-openconnect" u1 alice 2>&1) || rc=$?
 [ "$rc" = 1 ] && pass "unreachable gateway exits 1" || fail_at "down exit $rc"
 case "$err" in *"Network is unreachable"*) pass "network error shown" ;; *) fail_at "down message: $err" ;; esac
+
+rc=0
+printf 'x\n' | FAKE_OC=twofactor "$ROOT/asahi-vpn-openconnect" u1 alice 2>/dev/null || rc=$?
+[ "$rc" = 1 ] && pass "a second form (no refusal) exits 1, no re-ask" || fail_at "second form exit $rc"
 
 exit "$fail"

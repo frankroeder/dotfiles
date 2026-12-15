@@ -590,7 +590,7 @@ comp_asahi_system() {
     # them quiet). aurora-speaker-upgrade collects this Mac's tuning from Apple's restore image (~26 MB), once; reboot after.
     if have aurora-speaker-upgrade && [ ! -e /var/lib/speakerguardd/provision.json ]; then
       print_step "Provisioning speaker protection (aurora-speaker-upgrade)"
-      sudo aurora-speaker-upgrade || print_warning "aurora-speaker-upgrade failed (offline?): rerun it, then reboot"
+      sudo aurora-speaker-upgrade || { print_error "aurora-speaker-upgrade failed (offline?): rerun it, then reboot"; exit 1; }
     fi
   fi
   bash "$DOTFILES/asahi/dnf.sh" || { print_error "asahi/dnf.sh failed (packages, flatpaks or services)"; exit 1; }
@@ -1238,7 +1238,8 @@ comp_doctor() {
       print_ok "tty1 getty has no autologin"
     fi
     report_check "keychain" have keychain
-    report_check "logind LidSwitchIgnoreInhibited=no" grep -q '^LidSwitchIgnoreInhibited=no' /etc/systemd/logind.conf.d/90-asahi-sleep.conf
+    report_check "logind drop-in (LidSwitchIgnoreInhibited=no, F6 ignored)" sh -c 'f=/etc/systemd/logind.conf.d/90-asahi-sleep.conf
+      grep -q "^LidSwitchIgnoreInhibited=no" "$f" && grep -q "^HandleSuspendKey=ignore" "$f" && grep -q "^HandleSuspendKeyLongPress=ignore" "$f"'
     if compgen -G '/proc/device-tree/soc/*/fingerprint@*' >/dev/null; then
       report_check "Touch ID finger enrolled (not checked under a closed lid)" \
         sh -c 'fprintd-list "$USER" 2>/dev/null | grep -q " - #\|No devices available"'

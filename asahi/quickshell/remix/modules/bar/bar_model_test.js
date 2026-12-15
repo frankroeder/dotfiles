@@ -55,8 +55,9 @@ eq(ra(radios, ev(1, 2, 0, 1, 0)), false, "Bluetooth blocked, Wi-Fi still up: not
 eq(ra(radios, ev(0, 1, 2, 1, 0)), true, "Wi-Fi blocked too: airplane");
 eq(ra(radios, ev(0, 1, 2, 0, 1)), true, "a hard block counts as off");
 eq(ra(radios, ev(0, 1, 2, 0, 0)), false, "Wi-Fi back: airplane off");
-eq(ra(radios, ev(0, 1, 1, 0, 0)), true, "the radio that was up is gone: the rest are blocked");
-eq(ra({}, ev(3, 1, 1, 0, 0)), false, "no radio at all: not airplane");
+eq(ra(radios, ev(0, 1, 1, 0, 0)), null, "the radio that was up is gone: state kept (no plane flash)");
+eq(ra(radios, ev(0, 1, 0, 0, 0)), false, "it comes back up: not airplane");
+eq(ra({}, ev(3, 1, 1, 0, 0)), null, "a removal with no radio left: state kept");
 eq(ra(radios, "rfkill: cannot open /dev/rfkill: No such file or directory"), null, "a line that is no event");
 
 const detail = ctx.trayDetail;
@@ -142,6 +143,17 @@ eq(!!move && /property: "opacity"; to: 1/.test(move[0]), true, "chipMove finishe
 const base = host.match(/readonly property real rightBase:[\s\S]*?\n  readonly property real rightRoom/);
 eq(!!base && !/notifBlock|statusBlock/.test(base[0]), true, "rightBase measures neither the hidden bell nor the granted status chips");
 eq(/bellWidth: notchInset > 0 \? notifNotch\.implicitWidth \+ 4/.test(host), true, "notch: the budget counts the bell that is shown");
+
+// Wi-Fi glyph from a /proc/net/wireless level: NetworkManager's % (−71 dBm = 48 %, nmcli said 48), asahi-network's steps.
+const wg = ctx.wifiGlyph;
+eq(wg(-71), "󰤢", "−71 dBm = 48 %: two bars (25–49 %)");
+eq(wg(-54), "󰤨", "−54 dBm = 77 %: full");
+eq(wg(-60), "󰤥", "−60 dBm = 67 %: three bars");
+eq(wg(-30), "󰤨", "above −40 dBm: full");
+eq(wg(-95), "󰤟", "−95 dBm = 8 %: one bar");
+// BarData's 30 s tick acts only while the bar shows one of these: they must stay asahi-network's own four.
+const net = fs.readFileSync(path.join(__dirname, "../../../../bin/asahi-network"), "utf8");
+eq(ctx.wifiGlyphs.every((g) => net.includes('icon="' + g + '"')), true, "wifiGlyphs = asahi-network's Wi-Fi glyphs");
 
 if (failed) {
   console.log(failed + " failed");

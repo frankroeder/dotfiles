@@ -43,7 +43,7 @@ INSERT INTO itemTypes VALUES (1, 'journalArticle'), (2, 'preprint'), (3, 'attach
 INSERT INTO fields VALUES (1, 'title'), (6, 'date'), (9, 'citationKey'), (8, 'DOI'), (10, 'url'), (2, 'abstractNote'), (12, 'publicationTitle'),
   (13, 'repository'), (14, 'bookTitle');
 INSERT INTO creators VALUES (1, 'Volodymyr', 'Mnih'), (2, 'Koray', 'Kavukcuoglu'), (3, 'David', 'Silver'), (4, 'John', 'Schulman'),
-  (5, 'Filip', 'Wolski');
+  (5, 'Filip', 'Wolski'), (6, 'Bernhard', 'Schölkopf');
 """
 # itemID: type, library, key, {field: value}, creators
 ITEMS = [
@@ -58,7 +58,7 @@ ITEMS = [
   (6, 3, 1, "ATTPDF01", {"title": "Full Text PDF"}, []),
   (7, 3, 1, "ATTPDF02", {"title": "Missing PDF"}, []),
   (8, 4, 1, "NOTE0001", {"title": "mnih note"}, []),
-  (9, 5, 1, "BOOK0001", {"title": "Reinforcement Learning: An Introduction", "date": "0000-00-00 n.d."}, []),
+  (9, 5, 1, "BOOK0001", {"title": "Reinforcement Learning: An Introduction", "date": "0000-00-00 n.d."}, [6]),
   (10, 1, 1, "NEWKEY01", {"title": "Deep learning meets reinforcement", "date": "2020"}, [3, 1]),
 ]
 
@@ -152,6 +152,8 @@ with tempfile.TemporaryDirectory(prefix="asahi-zotero-test-") as tmp:
   eq([r["key"] for r in search(root, "deep", "reinforcement", "learning")], ["GRPKEY01", "DQNKEY01", "NEWKEY01"], "title phrase first, then newest")
   eq(search(root, "introduction")[0]["year"], "", "n.d. date → no year")
   eq(search(root, "nothing-like-this"), [], "no hit → []")
+  eq([r["key"] for r in search(root, "scholkopf")], ["BOOK0001"], "accents fold: scholkopf finds Schölkopf")
+  eq([r["key"] for r in search(root, "SCHÖLKÖPF")], ["BOOK0001"], "an accented query too (an accent the title lacks), any case")
   eq(len(search(root, "deep", "--limit", "1")), 1, "--limit")
   eq([r["key"] for r in search(root, "--", "-mnih")], [], "after --: a term starting with - is a term (the launcher passes --)")
   eq([r["key"] for r in search(root, "--", "schulman2017")], ["PPOKEY01"], "after --: found as before")

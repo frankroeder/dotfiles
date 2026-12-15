@@ -109,7 +109,8 @@ Item {
       Text {
         Layout.fillWidth: true; visible: desc !== "" || memberKeys.length > 0; color: Style.m3onSurfaceVariant
         text: memberKeys.length ? memberKeys.length + " sensors  ·  " + liveMin.toFixed(0) + "–" + liveValue.toFixed(0) + "°C" : desc
-        font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(10); elide: Text.ElideRight
+        font.family: root.uiSans; font.pixelSize: root.fontPx(10); elide: Text.ElideRight
+        font.features: memberKeys.length ? Style.fontTabular : Style.fontFeatures   // tnum on the numbers only (it spaces "Wi-Fi")
       }
     }
     Text {

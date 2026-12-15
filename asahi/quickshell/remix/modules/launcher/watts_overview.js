@@ -106,15 +106,10 @@ function idleSteps(text) {
   return steps.map(s => ({ name: s.name, t: s.t, at: clock(s.t) }))
 }
 
-// Holds (asahi-idle why --json): every idle step (stay-awake, idle inhibitors) vs. sleep only (logind sleep blocks).
+// Holds (asahi-idle why --json) that pause the idle steps: stay-awake, idle inhibitors. A logind sleep-only block holds
+// no step (idle never sleeps).
 function idleHolds(holds) {
-  const out = { all: [], sleep: [] }
-  for (let i = 0; i < (holds || []).length; i++) {
-    const h = holds[i]
-    const sleepOnly = h.kind === "inhibitor" && !/idle/.test(h.what || "")
-    out[sleepOnly ? "sleep" : "all"].push(h.who)
-  }
-  return out
+  return (holds || []).filter(h => h.kind !== "inhibitor" || /idle/.test(h.what || "")).map(h => h.who)
 }
 
 // Sleep card: `asahi-idle modes` (key=value lines) as three depths of sleep plus the kernel properties behind them

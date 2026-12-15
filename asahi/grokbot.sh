@@ -68,7 +68,9 @@ print(shoff + shentsize * shnum)
   # No X-GrokBot-Integrator: 0.58 deletes that desktop file when it was not
   # started as an AppImage and a system grok-bot.desktop still exists.
   ln -sfn "$bin" "$HOME/.local/bin/grok-bot"
-  # Icon=grok-bot: the AppImage's hicolor pngs (the old RPM shipped them in /usr/share).
+  # Icon=grok-bot: the AppImage's hicolor pngs (the old RPM shipped them in /usr/share). RPM-era links in the
+  # Papirus-Dark tree point at /usr/share and dangle since: Qt tried them first ("Cannot open").
+  find "${data_home}/icons/Papirus-Dark" -name grok-bot.png -xtype l -delete 2>/dev/null || true
   for icon in "${app_dir}"/usr/share/icons/hicolor/*/apps/grok-bot.png; do
     [ -f "$icon" ] || continue
     dest="${data_home}/icons/hicolor/${icon#"${app_dir}"/usr/share/icons/hicolor/}"

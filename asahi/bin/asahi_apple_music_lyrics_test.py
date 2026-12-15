@@ -39,7 +39,8 @@ def replies(out):
 
 
 rec = {"trackId": "111", "title": "Song ♥", "artist": "Band", "synced": True,
-       "lines": [{"t": 12.345, "text": "Rock & roll"}, {"t": 15.1, "text": "Second"}]}
+       "lines": [{"t": 12.345, "e": 15.1, "text": "Rock & roll", "words": [{"t": 12.345, "e": 13, "text": "Rock "},
+                 {"t": 13, "e": 13.5, "text": "& "}, {"t": 13.5, "e": 15.1, "text": "roll"}]}, {"t": 15.1, "text": "Second"}]}
 with tempfile.TemporaryDirectory() as run:
   env = dict(os.environ, XDG_RUNTIME_DIR=run)
   out = Path(run, "asahi-apple-music-lyrics.json")
@@ -52,11 +53,12 @@ with tempfile.TemporaryDirectory() as run:
 
   # Two in one run (a long-lived port): the last one wins; junk fields and lines dropped, types forced.
   junk = {"trackId": 222, "title": None, "artist": "X", "synced": "yes", "evil": "x" * 10,
-          "lines": [{"t": 1, "text": "a", "x": 1}, "not a line", {"t": 2}]}
+          "lines": [{"t": 1, "text": "a", "x": 1, "e": "2", "words": [{"t": 1, "e": 2, "text": "a", "x": 1}, "no word"]}, "not a line", {"t": 2}]}
   p = subprocess.run([sys.executable, HOST], input=frame(rec) + frame(junk) + frame([1, 2]), env=env, capture_output=True, check=True)
   check("a reply each", replies(p.stdout), [{"ok": True}] * 3)
   check("cleaned record", json.loads(out.read_text()),
-        {"trackId": "222", "title": "", "artist": "X", "synced": False, "lines": [{"t": 1, "text": "a"}, {"t": 2, "text": ""}]})
+        {"trackId": "222", "title": "", "artist": "X", "synced": False,
+         "lines": [{"t": 1, "text": "a", "words": [{"t": 1, "e": 2, "text": "a"}]}, {"t": 2, "text": ""}]})
   check("no temp files left", sorted(os.listdir(run)), ["asahi-apple-music-lyrics.json"])
 
   # Chromium closes stdin without a message: no file change, clean exit.

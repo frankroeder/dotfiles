@@ -112,6 +112,7 @@ Scope {
   // their desktop entry's, found by the app name.
   function appIconFor(entry) {
     if (!entry) return ""
+    if (!entry.appIcon && !entry.desktopEntry && Model.ownSender(entry.appName)) return ""   // its glyph (Model.senderGlyph)
     const de = !entry.appIcon && !entry.desktopEntry && entry.appName ? DesktopEntries.heuristicLookup(entry.appName) : null
     const raw = entry.appIcon || entry.desktopEntry || (de && de.icon) || entry.appName || ""
     // An app icon given as a path is opened as a file too: the same rules.
@@ -706,7 +707,7 @@ Scope {
           contentShown: place ? place.front || place.open : restShown
           timeout: !toast.gone
           // Locked or the saver up (both cover the toasts): the countdown waits, so what came in is still up afterwards.
-          paused: root.openDeck !== "" || root.historyVisible || Services.BarData.locked || Services.BarData.saverUp
+          paused: root.openDeck !== "" || root.historyVisible || Services.BarData.paused
           enabled: !toast.gone
           onDismiss: root.closeToast(modelData.key, "dismiss")
           onExpired: root.closeToast(modelData.key, "expire")
@@ -1163,7 +1164,7 @@ Scope {
           Menu.MenuGlyph {
             anchors.centerIn: parent
             visible: root.iconFor(card.entry) === ""
-            text: "󰂚"
+            text: card.entry ? Model.senderGlyph(card.entry.appName, card.entry.summary) : "󰂚"   // what it is, not the bell
             size: parent.width * Style.glyphRatio
             color: card.accent
           }

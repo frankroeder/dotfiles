@@ -9,14 +9,12 @@ import "../../launcher/arg_commands.js" as ArgCommands
 
 // Click-only chips: stay awake, night light, recorder, screen share, timer, updates (bell: Notifications.qml).
 // Stay-awake / night-light / timer state follows files their scripts write (FileView watches).
-// Claude Code at work (asahi-claude-activity): the cup in dim amber; it holds only idle sleep (asahi-idle why says so).
 RowLayout {
   id: root
 
   property bool updatesAvailable: false
   property bool stayAwake: false
   property int awakeLeft: 0   // seconds of a timed stay awake (":awake 2h"); 0 = until turned off
-  property int claudeSessions: 0
   property bool nightLightOn: false
   property int nightTemp: 3000
   readonly property Item nightChip: nightChipItem   // NightLightPanel hangs from it
@@ -99,25 +97,6 @@ RowLayout {
     onTriggered: sync()
   }
 
-  // --- Claude Code at work: the hooks keep the live session count in a file (rewritten on change, gone at 0). A
-  // crashed session sends no hook: while the count lives, its status prunes stale markers every 5 min.
-  FileView {
-    id: claudeFile
-    path: root.runtimeDir + "/claude-activity.count"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    // A read between the shell's truncate and write is empty: keep the last count, the write's own event follows.
-    onLoaded: { const n = parseInt(claudeFile.text()); if (!isNaN(n)) root.claudeSessions = n }
-    onLoadFailed: root.claudeSessions = 0
-  }
-  Timer {
-    interval: 300000
-    running: root.claudeSessions > 0
-    repeat: true
-    onTriggered: Quickshell.execDetached([root.binDir + "/asahi-claude-activity", "status"])
-  }
-
   // --- timers: asahi-timer touches a stamp on add/cancel; tick locally while one runs.
   function refreshTimers() { if (!timerProc.running) timerProc.running = true }
   Process {
@@ -174,7 +153,7 @@ RowLayout {
         text: "󰅶"
         font.family: Style.fontFamily
         font.pixelSize: Style.barFontGlyph
-        color: root.stayAwake ? Style.yellow : root.claudeSessions > 0 ? Qt.alpha(Style.yellow, 0.5) : root.fg
+        color: root.stayAwake ? Style.yellow : root.fg
       }
       Text {   // time left of a timed one, as the timer chip writes it
         visible: root.awakeLeft > 0

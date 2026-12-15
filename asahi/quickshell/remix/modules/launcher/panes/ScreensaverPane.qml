@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Widgets
 import "../../menu" as Menu
 import "../../../"
+import "../watts_overview.js" as Watts
 
 // Screensaver pane (idea: omarchy quattro's screensaver picker, #20822): the saver's scenes as live tiles — its own
 // .qsb shaders at ~15 fps, only while the pane shows. A click takes a scene in or out of the rotation (one always
@@ -47,6 +48,24 @@ Item {
     path: saverPane.stateHome + "/asahi/screensaver.json"
     printErrors: false
     onLoaded: { try { saverPane.cfg = Object.assign({ off: [], cycle: 22 }, JSON.parse(text())) } catch (e) {} }
+  }
+  // When the saver starts: asahi-idle's own thresholds (`modes`: idle_ac / idle_battery = saver dim lock off in s, 0 =
+  // none), read once per open. The fixed text had gone stale ("3 min", now 2.5).
+  property string startsText: ""
+  Process {
+    running: true
+    command: [saverPane.root.binDir + "/asahi-idle", "modes"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const idle = Watts.sleepModes(text).idle   // the Battery pane's parse
+        if (!idle.ac.length && !idle.battery.length) return   // no reading: the plain footer
+        const saverAt = steps => (steps.find(st => st.name === "saver") || {}).t || 0
+        const min = sec => (sec % 60 ? (sec / 60).toFixed(1) : sec / 60) + " min"
+        const ac = saverAt(idle.ac), bat = saverAt(idle.battery)
+        saverPane.startsText = (ac ? "Starts after " + min(ac) + " on power" : "Never on power")
+          + (bat ? " · after " + min(bat) + " on battery" : " · never on battery")
+      }
+    }
   }
   function save(next) { saverPane.cfg = next; cfgFile.setText(JSON.stringify(next) + "\n") }
   function toggle(name) {
@@ -169,7 +188,7 @@ Item {
       }
       Item { Layout.fillWidth: true }
       Text {
-        text: "Starts after 3 min on power · never on battery · any input ends it"
+        text: (saverPane.startsText ? saverPane.startsText + " · " : "") + "any input ends it"
         color: Style.m3onSurfaceVariant; font.pixelSize: saverPane.root.fontPx(9); font.family: saverPane.root.uiSans
       }
     }

@@ -134,6 +134,11 @@ PATH="$tmp/bin:$PATH" BRIGHTNESS_MONITOR=HDMI-A-1 BRIGHTNESS_SET="$setfile" \
 [ ! -e "$setfile" ] || fail_at "external focus must not touch laptop backlight"
 [ "$(cat "$softdir/HDMI-A-1")" = "95" ] || fail_at "software dim lower from 100 is 95 (got $(cat "$softdir/HDMI-A-1" 2>/dev/null))"
 pass "focused HDMI uses software dim, not apple-panel-bl"
+PATH="$tmp/bin:$PATH" ASAHI_BRIGHTNESS_STATE_DIR="$softdir" "$ROOT/asahi-brightness-soft" HDMI-A-1 40 >/dev/null
+[ "$(cat "$softdir/HDMI-A-1")" = "40" ] || fail_at "software dim set 40 (got $(cat "$softdir/HDMI-A-1"))"
+PATH="$tmp/bin:$PATH" ASAHI_BRIGHTNESS_STATE_DIR="$softdir" "$ROOT/asahi-brightness-soft" HDMI-A-1 0 >/dev/null
+[ "$(cat "$softdir/HDMI-A-1")" = "1" ] || fail_at "software dim set clamps to 1 (got $(cat "$softdir/HDMI-A-1"))"
+pass "software dim takes a percent (Monitors pane slider), clamped 1-100"
 
 # --- asahi-idle-brightness off hits every backlight device ---
 mkdir -p "$tmp/bl/a" "$tmp/bl/b"

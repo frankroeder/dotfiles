@@ -11,7 +11,8 @@
 #
 # Anthropic Messages API, streamed: api.anthropic.com (claude-haiku-5-5, key $ANTHROPIC_API_KEY), or Ollama's
 # compatible /v1/messages when $ASAHI_WRITING_OLLAMA_URL is set (e.g. http://host:11434 or https://ollama.com;
-# model $ASAHI_WRITING_OLLAMA_MODEL, required; Bearer $OLLAMA_TOKEN).
+# model $ASAHI_WRITING_OLLAMA_MODEL, required; Bearer $OLLAMA_TOKEN). A self-hosted server's context (tokens) =
+# $ASAHI_WRITING_OLLAMA_CTX, default 4096 (Ollama's own unless OLLAMA_CONTEXT_LENGTH is set on the server).
 # Settings: session env, else an interactive zsh (~/.local.zsh).
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
@@ -66,9 +67,10 @@ capture() {
     text="$(copy_selection "$address"; printf .)"
   fi
   text="${text%.}"
-  jq -cn --arg text "${text:0:max_chars}" --arg address "$address" --arg class "$class" --argjson cur "$cur" \
+  # The selection goes to jq on stdin (printf is a builtin): argv is ps-visible.
+  printf '%s' "${text:0:max_chars}" | jq -Rsc --arg address "$address" --arg class "$class" --argjson cur "$cur" \
     --argjson terminal "$terminal" --argjson truncated "$(((${#text} > max_chars) ? 1 : 0))" \
-    '{text: $text, truncated: ($truncated == 1), terminal: $terminal, address: $address, class: $class,
+    '{text: ., truncated: ($truncated == 1), terminal: $terminal, address: $address, class: $class,
       cursor: {x: ($cur.x // -1), y: ($cur.y // -1)}}'
 }
 
@@ -117,6 +119,12 @@ run() {
   elif [[ -n ${ASAHI_WRITING_OLLAMA_URL:-} ]]; then
     url="${ASAHI_WRITING_OLLAMA_URL%/}/v1/messages" model="$ASAHI_WRITING_OLLAMA_MODEL"
     auth="Authorization: Bearer ${OLLAMA_TOKEN:-}"
+    # Past its context a self-hosted Ollama drops the prompt's start (the rules) silently and still ends in end_turn
+    # (/v1/messages takes no num_ctx): refuse. Prompt + an edited copy, ~3 chars a token. ollama.com runs the full one.
+    if [[ $url != https://ollama.com/* ]] && (((${#system} + 2 * ${#text}) / 3 > ${ASAHI_WRITING_OLLAMA_CTX:-4096})); then
+      echo '{"error":"Text too long for the Ollama context (ASAHI_WRITING_OLLAMA_CTX)"}'
+      return
+    fi
   elif [[ -n ${ANTHROPIC_API_KEY:-} ]]; then
     auth="x-api-key: $ANTHROPIC_API_KEY"
   else
@@ -124,17 +132,17 @@ run() {
     return
   fi
   # The key goes in through a header file: on curl's command line any process could read it.
-  # The body via <(): stdin carries the selection (argv is ps-visible), so @- would post the selection.
+  # The body via <(): stdin carries the selection (argv is ps-visible), so @- would post the selection. jq gets the
+  # selection on its stdin too (printf is a builtin).
   # A dropped link must end the card's spinner: no connect within 10 s, or a minute without a byte (no
   # {stop} line then, so the card shows an error).
   curl -sN --connect-timeout 10 --speed-limit 1 --speed-time 60 "$url" \
     -H "content-type: application/json" -H "anthropic-version: 2023-06-01" \
     -H @<(printf '%s\n' "$auth") \
-    --data-binary @<(jq -cn --arg model "$model" --arg system "$system" \
-      --arg text "<text>"$'\n'"$text"$'\n'"</text>" \
+    --data-binary @<(printf '<text>\n%s\n</text>' "$text" | jq -Rsc --arg model "$model" --arg system "$system" \
       '{model: $model, max_tokens: 16000, stream: true, system: $system,
         thinking: {type: "disabled"}, output_config: {effort: "low"},
-        messages: [{role: "user", content: $text}]}') |
+        messages: [{role: "user", content: .}]}') |
     # SSE "data:" lines; an HTTP error arrives as one bare JSON line.
     sed -u 's/^data: //' | grep --line-buffered '^{' |
     jq --unbuffered -c 'if .type == "content_block_delta" and .delta.type == "text_delta" then {delta: .delta.text}
@@ -143,13 +151,15 @@ run() {
       else empty end'
 }
 
-settings=(ANTHROPIC_API_KEY ASAHI_WRITING_OLLAMA_URL ASAHI_WRITING_OLLAMA_MODEL OLLAMA_TOKEN)
+settings=(ANTHROPIC_API_KEY ASAHI_WRITING_OLLAMA_URL ASAHI_WRITING_OLLAMA_MODEL OLLAMA_TOKEN ASAHI_WRITING_OLLAMA_CTX)
 
 # qs/Hyprland never source zshrc: ask one interactive zsh for the unset settings, one value per line. Only fd 3
-# is kept, so zshrc chatter on stdout is dropped.
+# is kept, so zshrc chatter on stdout is dropped. Asked while any is unset: one in the session env (the URL) must not
+# hide the rest in ~/.local.zsh (model, token).
 load_settings() {
-  local name value
-  [[ -z ${ANTHROPIC_API_KEY:-}${ASAHI_WRITING_OLLAMA_URL:-} ]] || return 0
+  local name value missing=false
+  for name in "${settings[@]}"; do [[ -n ${!name:-} ]] || missing=true; done
+  $missing || return 0
   for name in "${settings[@]}"; do
     IFS= read -r value || true
     [[ -n ${!name:-} ]] || printf -v "$name" '%s' "$value"

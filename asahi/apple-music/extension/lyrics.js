@@ -17,14 +17,36 @@
     })
   }
 
-  // One line per <p> (word-timed spans joined), sorted by start. Synced = every line has a begin time;
-  // Apple's untimed TTML (itunes:timing="None") has none.
+  // Markup → plain text, whitespace collapsed (not trimmed).
+  function plain(s) { return decode(s.replace(/<br\s*\/?>/g, " ").replace(/<[^>]*>/g, "")).replace(/\s+/g, " ") }
+
+  // Word-timed <p> (syllable-lyrics): one {t, e, text} per timed <span> (Apple splits a word into syllable spans), a
+  // space after the text where one follows it, so the texts joined give the line. The shell fills the line from these.
+  function words(p) {
+    var out = [], re = /<span\b([^>]*)>([^<]*)<\/span>/g, m, from = 0
+    while ((m = re.exec(p))) {
+      var b = /\sbegin="([^"]*)"/.exec(m[1]), e = /\send="([^"]*)"/.exec(m[1])
+      if (!b || !e || seconds(b[1]) === null || seconds(e[1]) === null) continue
+      var prev = out[out.length - 1]
+      if (prev && / /.test(plain(p.slice(from, m.index))) && !/ $/.test(prev.text)) prev.text += " "
+      out.push({ t: seconds(b[1]), e: seconds(e[1]), text: plain(m[2]) })
+      from = re.lastIndex
+    }
+    return out
+  }
+
+  // One line per <p> (word-timed spans joined, kept as `words` too), sorted by start, with its end `e` where the TTML
+  // has one (the shell marks instrumental breaks from it). Synced = every line has a begin time; Apple's untimed TTML
+  // (itunes:timing="None") has none.
   function parse(ttml) {
     var lines = [], re = /<p\b([^>]*)>([\s\S]*?)<\/p>/g, m
     while ((m = re.exec(String(ttml || "")))) {
-      var b = /\sbegin="([^"]*)"/.exec(m[1])
-      var text = decode(m[2].replace(/<br\s*\/?>/g, " ").replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim()
-      if (text) lines.push({ t: b ? seconds(b[1]) : null, text: text })
+      var b = /\sbegin="([^"]*)"/.exec(m[1]), e = /\send="([^"]*)"/.exec(m[1]), w = words(m[2])
+      var text = plain(m[2]).trim()
+      var line = { t: b ? seconds(b[1]) : null, text: text }
+      if (e && seconds(e[1]) !== null) line.e = seconds(e[1])
+      if (w.length) line.words = w
+      if (text) lines.push(line)
     }
     var synced = lines.length > 0 && lines.every(function (l) { return l.t !== null })
     if (synced) lines.sort(function (a, b) { return a.t - b.t })
@@ -61,7 +83,11 @@
       window.postMessage({ asahiLyrics: rec }, location.origin)
     }
     if (!/^\d+$/.test(id) || (item.attributes && item.attributes.hasLyrics === false)) return post(null)
-    lyrics(id, "lyrics").catch(function () { return lyrics(id, "syllable-lyrics") }).then(post, function () { post(null) })
+    // Word timings first (the line fills as it is sung); without them the line-timed /lyrics (the syllable answer
+    // stands in when /lyrics fails).
+    lyrics(id, "syllable-lyrics").then(function (l) {
+      return l.lines.some(function (x) { return x.words }) ? l : lyrics(id, "lyrics").catch(function () { return l })
+    }, function () { return lyrics(id, "lyrics") }).then(post, function () { post(null) })
   }
 
   var poll = setInterval(function () {

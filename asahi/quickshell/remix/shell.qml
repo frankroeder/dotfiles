@@ -61,6 +61,8 @@ ShellRoot {
   System.DisplayPrompt {}
   // Reboot / power-off: asahi-session fades every screen to the boot logo (`qs ipc call shutdown fade`).
   System.ShutdownCover {}
+  // Capture keys pick here first (asahi-capture-region → asahi-region-pick; slurp is the fallback).
+  System.RegionPicker {}
 
   // Bound in hypr/conf.d/bindings.lua as hl.dsp.global("quickshell:recorder-panel").
   GlobalShortcut {

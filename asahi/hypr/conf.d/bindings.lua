@@ -209,7 +209,7 @@ hl.bind(
 -- path). before_sleep_cmd locks.
 hl.bind(mod .. " + CONTROL + ALT + S", hl.dsp.exec_cmd(scripts .. "/asahi-idle sleep"), { desc = "Suspend" })
 
--- Mac capture row: Super+F10/F11/F12 (and bare media keys when fnmode=1).
+-- Mac capture row: Super+F10/F11/F12.
 hl.bind(mod .. " + F10", hl.dsp.exec_cmd(scripts .. "/asahi-cmd-screenshot windows"), { desc = "Screenshot window" })
 hl.bind(mod .. " + F11", hl.dsp.exec_cmd(scripts .. "/asahi-cmd-screenshot smart"), { desc = "Screenshot smart" })
 hl.bind(mod .. " + F12", hl.dsp.exec_cmd(scripts .. "/asahi-cmd-screenshot fullscreen"), { desc = "Screenshot display" })

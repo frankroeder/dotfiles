@@ -161,6 +161,16 @@ eq([ctx.progressHint({ value: 42 }), ctx.progressHint({ value: "7.6" }), ctx.pro
   ctx.progressHint({}), ctx.progressHint(null), ctx.progressHint({ value: "x" })], [42, 8, 100, -1, -1, -1], "progress hint");
 eq("progress" in ctx.historyCopy({ key: "p", summary: "s", body: "b", codes: [], progress: 42 }), false, "history keeps no progress");
 
+// Senders without an icon: a glyph by sender, then by words in the summary, the bell last.
+eq([ctx.senderGlyph("record", "Recording saved"), ctx.senderGlyph("IDLE", "Sleep blocked"), ctx.senderGlyph("Asahi Timer", "Tea")],
+  ["󰑊", "󰒲", "󱎫"], "sender glyph by app name (case-insensitive)");
+eq([ctx.ownSender("idle"), ctx.ownSender("Session"), ctx.ownSender("Thunar"), ctx.ownSender("constructor")], [true, true, false, false],
+  "own senders skip the icon-theme look-alike; real apps and object keys do not count");
+eq([ctx.senderGlyph("notify-send", "Update ready"), ctx.senderGlyph("", "Backup failed"), ctx.senderGlyph("x", "Could not connect: error")],
+  ["󰚰", "󰁯", "󰀦"], "sender glyph by summary words, first rule wins");
+eq(ctx.senderGlyph("", ""), "󰂚", "no clue: the bell");
+eq([ctx.senderGlyph("constructor", "x"), ctx.senderGlyph("__proto__", "x")], ["󰂚", "󰂚"], "prototype names are no own senders");
+
 if (failed > 0) {
   console.log(failed + " failed");
   process.exit(1);

@@ -37,11 +37,12 @@ relabel filter.
   drop-ins (kernel has none); `systemctl suspend` = `mem` in the kernel's mode (Aurora `20-aurora-suspend.conf`; deep on 7.3.0-57+,
   else s2idle — never set `MemorySleepMode`). Power key (= Touch ID) = Aurora's `/usr/lib/systemd/logind.conf.d/50-aurora-sep.conf`: press =
   suspend, 5 s = poweroff, ~10 s = SMC force-reset (was `ignore` until 2026-11-09; Aurora suspend tested OK). It
-  bypasses `asahi-idle`'s guards (external display, audio); touching the sensor is no press. Our
+  bypasses `asahi-idle sleep`'s external-display guard; touching the sensor is no press. Our
   `asahi/systemd/logind.conf.d/90-asahi-sleep.conf` sorts after it (the old `10-` name lost). Critical battery = UPower's default
   (`CriticalPowerAction=Auto` at 2 % = logind `Sleep()` = suspend; our `PowerOff` override retired 2026-12-10, his call;
   only acts while awake). gsettings `power-button-action` is a no-op. F6 = KEY_SLEEP (tap bypassed
-  idle guards): `HandleSuspendKey=ignore` in our logind drop-in (idea: omarchy-mac; was a session `systemd-inhibit`); `XF86Sleep` → Do Not Disturb.
+  idle guards): `HandleSuspendKey=ignore` + `HandleSuspendKeyLongPress=ignore` (default hibernate) in our logind drop-in
+  (idea: omarchy-mac; was a session `systemd-inhibit`); `XF86Sleep` → Do Not Disturb.
   `./install.sh asahi-logind` also installs the HDMI lid inhibit udev rule + inhibit unit; HUP logind, never
   restart it; never `udevadm trigger` drm (hotplugs HDMI). `InhibitDelayMaxSec=15` = the lock's time on lid close.
   Lid = `Apple SMC power/lid events` (`locked = true` in `monitors.lua`). Never set `HandleLidSwitch*` (laptop-only =
@@ -177,9 +178,12 @@ relabel filter.
   external. Drag-arrange: **position-only** `hl.monitor` (partial rules merge with live mode/scale); revert
   re-evaluates old positions (reload re-modesets HDMI / DP). Drop snap (omarchy v4.6 `dropDisplay`, 2026-11-27):
   flush against a side of another output, start / centre / end within 8 map px, overlapping spots skipped, no free
-  spot = back to the drag start (`quick_models.js` `dropPosition`). Mode pills stay W×H with every rate (his call
-  2026-11-27: omarchy's 1080p / 4K labels and ≥ 59.5 Hz filter were built and rejected). An eDP-1 scale change from the pane runs `asahi-monitor-scale place`
-  (externals re-placed like Super+Ctrl+±; before, DP-1 kept its old x and overlapped). Keep → `asahi-hdmi save` →
+  spot = back to the drag start (`quick_models.js` `dropPosition`). Resolution pills stay W×H with every rate (his call
+  2026-11-27: omarchy's 1080p / 4K labels and ≥ 59.5 Hz filter were built and rejected) and list only the preferred
+  mode's shape at ≥ 1080 lines plus the live mode (`resolutionOptions`, omarchy #19583); a mode pick goes on the 15 s
+  Keep / Revert (undo = its old mode + scale, every enabled non-mirror output's position; refused while one is armed).
+  An eDP-1 scale change from the pane runs `asahi-monitor-scale place` (externals re-placed like Super+Ctrl+±; before,
+  DP-1 kept its old x and overlapped). Keep → `asahi-hdmi save` →
   `~/.local/state/asahi/monitor-layout.json` (per sink desc + scales; `layout_fields` prefers it); Extend →
   `asahi-hdmi reset` + reload. No primary display; eDP-1 = mirror source + 0,0 anchor. USB-C `DP-n` are gated like
   HDMI-A-1 (`gated` list in `monitors.lua`; last named rule wins: reverse scan). Aurora's DTB gives each USB-C port its
@@ -280,9 +284,14 @@ relabel filter.
   (`$XDG_RUNTIME_DIR/asahi-cliphist/last-store`). `asahi-writing-tools` touches `$XDG_RUNTIME_DIR/asahi-cliphist/skip`
   before its Ctrl+C: store skips while < 2 s old. Tests: scratch `CLIPHIST_DB_PATH` + runtime dir, fake
   `wl-paste`/`hyprctl`.
-- **Screenshots**: slurp + grim, no hyprpicker freeze. Toasts, the notification sheet, polkit and Touch ID cards are
-  `no_screen_share` (rules.lua, 2026-12-01: a share / recording sees a black box, no login code): grim is screencopy, so
-  they are black in our own screenshots too. Super+F10/F11/F12 (window / smart / display),
+- **Screenshots**: region picks = the shell's picker (`modules/system/RegionPicker.qml`, idea: pass-5 F13): `asahi-capture-region`
+  (not `windows` / `fullscreen`) → `asahi-region-pick` → `qs ipc --any-display call region pick <chip> <fifo>` (returns at once;
+  the geometry goes to the FIFO 50 ms after the `asahi-region` layer unmapped, so grim never sees it; the key again =
+  cancel, a window / display shot key too); Tab or another chip's key = that chip: it answers empty and runs its capture
+  with `ASAHI_SHOT_GEOMETRY`; no `ok` within 2 s = `region cancel <fifo>` (that pick only) + slurp. Over a fullscreen
+  window only it and pinned floating ones (PiP, webcam) are pickable. No hyprpicker freeze. Toasts, the notification
+  sheet, polkit and Touch ID cards are `no_screen_share` (rules.lua, 2026-12-01: a share / recording sees a black box,
+  no login code): grim is screencopy, so they are black in our own screenshots too. Super+F10/F11/F12 (window / smart / display),
   Super+mute/vol-/vol+; own keys only, no macOS Cmd+Shift+3/4/5 copies. Clipboard only
   (`asahi-cmd-screenshot <mode> --clip`, nothing in ~/screenshots): Super+Ctrl+Shift+F10/F11/F12 + top row, gallery
   "Copy". OCR/QR Super+Shift/Ctrl+F11; color Super+Shift+F12. Record: Super+Alt+F11 region, Super+Alt+F12 display,
@@ -296,8 +305,9 @@ relabel filter.
   Super+Alt+Shift+F12 + webcam (`asahi-webcam`: Aurora's denoised PipeWire camera via `pw-v4l2` +
   `PIPEWIRE_V4L2_TARGET` = its `object.serial`, shareable with a browser call; raw `/dev/videoN` without
   `aurora-camera-denoise` (user service); `/dev/video0` = AVD decoder, skipped; Super+Alt+ü/+ resize = `code:34/35`).
-  slurp's `selection` layer has `no_anim`: faded out over 0.5 s, grim caught its border as a 1–2 px grey frame on every
-  region shot (measured, omarchy's rule). Colour pick (Super+Shift+F12) = `asahi-cmd-colorpick`: copies the hex, a
+  slurp's `selection` and the picker's `asahi-region` layers have `no_anim`: faded out over 0.5 s, grim caught slurp's
+  border as a 1–2 px grey frame on every region shot (measured, omarchy's rule); `asahi-region` stays outside the
+  `quickshell*` blur rule (no blur behind its dim). Colour pick (Super+Shift+F12) = `asahi-cmd-colorpick`: copies the hex, a
   `screenshot` card with a swatch (`$XDG_RUNTIME_DIR/asahi-colorpick-<HEX>.png`: named by colour, Qt caches by path)
   + rgb() / hsl() re-copy; Esc = nothing (idea: serpantinum; test `asahi_colorpick_test.sh`).
   Annotate (tile pencil / preview pill) = `asahi-screenshot-annotate` = `swappy -f shot` (satty not in Fedora; class `swappy` floats). Only Save
@@ -313,9 +323,10 @@ relabel filter.
   `speakerguardd-v2` since 2026-11-28 (package, `sgv2.voicing.*` DSP sink, service, per-playback amp lease; speakersafetyd
   checks gave 3 false FAILs), plus upkeep rows (idea: omarchy-rollcall): failed system / user units (not
   `dnf-makecache`: fails offline, passes on the next run), / ≥ 90 % full, btrfs device errors; coredumps counted from the
-  journal's records, skipping test runs / harnesses (command line under /tmp, or cgroup `app-ghostty-*.scope`: started in a
-  Ghostty tab, e.g. a nested rig's portal; they kept the WARN on; the lock test fakes a crash with `exit 139`, a real
-  SIGSEGV left a bash core per run); also root on LUKS, no disk key / header
+  journal's records, skipping test runs / harnesses (command line under /tmp, or cgroup `app-ghostty-*.scope` /
+  `tmux-spawn-*.scope`: started in a Ghostty tab or an agent's tmux pane, e.g. a nested rig's portal; they kept the
+  WARN on; the lock test fakes a crash with `exit 139`, a real SIGSEGV left a bash core per run; `setsid` keeps the
+  cgroup, so a live qs restarted from a terminal is skipped too: restart it with Super+Ctrl+Alt+W); also root on LUKS, no disk key / header
   copy on `/boot`, xART guard on with SEP `matching` not `blocked` (`unverified` = steady state under the guard: PASS),
   no Thunderbolt device awaiting bolt approval; dnf, `wpa_supplicant`, not
   pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Test: `asahi/bin/asahi_debug_test.sh`. Not in `make doctor`; must not flag
@@ -391,8 +402,8 @@ relabel filter.
   icons (+ BT battery list); night-light chip only while on. REC dot blinks on the elapsed tick (no animation). Mic
   orange while recorded (`PwNodeLinkTracker`). Screen-share chip (red 󰹑, nothing to click) while a PipeWire node
   `xdph-streaming-*` exists (xdph's stream: an app shares a screen / window; the camera has its LED, our recorder and
-  screenshots use screencopy, not xdph; bound to `Pipewire.nodes`). While locked (`BarData.locked`) the 3 s stats,
-  30 s network script, Ccu's 5 min refresh and 10 s chip roll pause (under the lock Hyprland still sends frame callbacks:
+  screenshots use screencopy, not xdph; bound to `Pipewire.nodes`). While locked or under the saver (`BarData.paused`) the 3 s stats,
+  30 s network tick, the 5 min `asahi-ccu` refresh and 10 s chip roll pause (under the lock Hyprland still sends frame callbacks:
   a looping test layer cost 17 ms/s; `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0` measured no change, not used). The bar clock
   is no poller, but Qt timers stand still through s2idle: `SystemClock` showed the time from before a sleep for up to
   a minute after wake. `BarData.clockEpoch` (the unlock, and `asahi-idle wake` touching `$XDG_RUNTIME_DIR/asahi-idle-wake`
@@ -401,12 +412,16 @@ relabel filter.
   `asahi-battery-alertd` bash loop waking every 30 s; same `notify-send` cards; the installer stops and removes the
   old unit); the charger chimes on plug / unplug (freedesktop power-plug / -unplug, `paplay`; the first reading only
   sets the baseline). Sources bind, not poll: Pipewire (`AudioChip` + `PwObjectTracker`),
-  BlueZ, `UPower.displayDevice`, `nmcli monitor` (+30 s signal poll), in-process `FileView`; `asahi-cpu` / `-memory`
-  only while SysPanel open; stay-awake / night-light / timer files watched (dir watch sees create/delete). Long-lived
+  BlueZ, `UPower.displayDevice`, `nmcli monitor` (each event runs `asahi-network`; the 30 s tick only re-reads the
+  Wi-Fi level from `/proc/net/wireless` → `BarModel.wifiGlyph`, NM's dBm → % mapping, and runs the script only after a
+  pause; it acts while `netText` is one of `BarModel.wifiGlyphs` = `asahi-network`'s four, test-linked), in-process
+  `FileView`; `asahi-cpu` / `-memory` only while SysPanel open; stay-awake / night-light / timer files watched (dir watch
+  sees create/delete; a `FileView` sees a file appear only in a folder that exists: `DimOverlay` creates
+  `$XDG_RUNTIME_DIR/asahi-brightness` for the Monitors pane's shade). Long-lived
   children get `setpriv --pdeathsig TERM` (SIGTERMed qs orphans them). Chip clicks → `barHost.quickRequested(key)` →
   shell.qml (no `qs ipc` per click). Wheel accumulates to 120, horizontal ignored. One cava (`services/Cava.qml`,
   `hold()`); hidden bound items still repaint, so visualizers exist only while shown. All bars bind one
-  `services/BarData.qml` (stats, network, updates, `hyprctl clients`; no per-bar polling); BarHost re-exports it.
+  `services/BarData.qml` (stats, network, updates, `hyprctl clients`, agent usage `asahi-ccu`; no per-bar polling); BarHost re-exports it.
 - **Media chip / popup**: title slides only on hover (no marquee). Click = `MediaPanel` (serpantinum `MusicPopup`,
   checked against source), middle = play/pause, right = next. Card = `MediaCard.qml`, shared with launcher Media pane
   (`fontScale`); imports `WavySeekBar` qualified (`import "." as Components`; via the pane's Loader bare = "not a
@@ -420,14 +435,17 @@ relabel filter.
   Lyrics strip (`services/Lyrics.qml`; Apple Music player, record title + artist = MPRIS ones): 3 fixed rows under the
   row, kept through a track change (no jump), gone for a track without lyrics; opens / closes on the 200 ms effects curve
   (`MediaCard.lyricsT`: card height + strip fade; the bar popup keeps the strip's room while lyrics are available,
-  masked to the card, so its window never resizes); tick 250 ms while synced; click = seek;
+  masked to the card, so its window never resizes); tick 250 ms while synced; click = seek; a > 5 s gap before a
+  line is a break row with a ring filling over it (`withBreaks`, needs line ends `e`); a word-timed line fills word by
+  word (`sungShare`: an accent copy clipped at the sung share of the drawn width, the edge glides one tick ahead);
   corner toggle → `~/.local/state/asahi/media-lyrics` (`on|off`).
 - **Apple Music app**: `asahi-apple-music` = Chromium `--app`, own profile (→ own MPRIS player, named via
   `/proc/<pid>/cmdline`, space-joined). Widevine: copies main profile's CDM hint (else previews only).
   `extension/clock.js` feeds MusicKit's per-track clock to Media Session. Linked into `~/.local/bin` (session PATH
   lacks `asahi/bin`). Shuffle / love / library bridge dropped (too much code). Lyrics: `extension/lyrics.js` (MAIN)
-  fetches once per track through MusicKit's own client (`mk.api.music` `/v1/catalog/<sf>/songs/<catalog id>/lyrics`,
-  else `syllable-lyrics`), TTML → `{t, text}` lines → `relay.js` → `background.js` (`sendNativeMessage`, one-shot) →
+  fetches once per track through MusicKit's own client (`mk.api.music` `/v1/catalog/<sf>/songs/<catalog id>/syllable-lyrics`
+  first for word timings, else `lyrics`; the syllable answer stands in when `lyrics` fails), TTML → `{t, e, text, words}`
+  lines (the host must pass `e` + `words`: without `e` only the intro break shows) → `relay.js` → `background.js` (`sendNativeMessage`, one-shot) →
   `asahi-apple-music-lyrics` → `$XDG_RUNTIME_DIR/asahi-apple-music-lyrics.json` (a record per track, no lines = none).
   The launcher rewrites `<profile>/NativeMessagingHosts/asahi.apple_music_lyrics.json` each run; manifest `key` pins
   the extension id. E2E-checked headless (fake music.apple.com via `--host-resolver-rules`); the real fetch is not.
@@ -485,7 +503,8 @@ relabel filter.
   Reference / motion rounds (2026-11-23, picked from before / after sheets and videos in `~/screenshots/`): notification
   **pictures fill the icon tile** (image-path hints arrive as `image://icon//<path>`; `localImage` still guards them) with
   the sender's icon as a badge (`appIconFor`: senders without an icon get their desktop entry's via `heuristicLookup`
-  of the app name; our own `screenshot` / `record` senders match none: no badge). Declined: meters with a gap + stop
+  of the app name — not our own `-a` senders (`NotificationModel.SENDER_GLYPHS`: the lookup found icon-theme look-alikes):
+  they get `senderGlyph`; a new own sender needs its entry there). Declined: meters with a gap + stop
   dot, OSD pill, see-through launcher panels, date-picker calendar, slider value in the handle, all-mono, port watts.
   Motion (each once per open, off under `reduceMotion`, nothing loops): SysPanel enters / leaves like every bar popup
   (`MenuPopIn` / `MenuPopOut`, his ask 2026-11-27: same as usage + calendar; the chip-wide unfold was dropped);
@@ -575,7 +594,9 @@ relabel filter.
   grows on the fast spring, closes on `exit` with its dot (the spring's overshoot took it to −1.6 px; the row glides,
   a deleted dot shrinks + fades; demo IPC `lock state add|del`; judge it above 20 % or on AC — `reduceMotion` snaps it);
   `Menu.MenuSpring` (velocity-keeping `SpringAnimation`, overdamped) on the selection pill edges and the OSD fill
-  (stiffened in the 2026-11-26 motion review). Dark weights `wghtBody / wghtTitle` (variableAxes 450 / 550, dark only, never on StyledText). Bold → DemiBold; pill / chip
+  (stiffened in the 2026-11-26 motion review). Dark weights `wghtBody / wghtTitle` (variableAxes 450 / 550, dark only;
+  never on StyledText with `<b>`: the axis overrides its bold, measured; colour-only markup keeps the weight). Bold →
+  DemiBold; pill / chip
   `numeric` = tnum. Workspaces: capsule edges stretch (B1), static urgent dot (B2,
   `HyprlandWorkspace.urgent`, a qs restart forgets it). Declined: all of L13 (shadows),
   rim, mono-accent, instrument OSD, scope graphs, decode text, corner marks, lifetime line, selection tick, slider looks.
@@ -600,8 +621,7 @@ relabel filter.
   (Apple Music only, his call 2026-11-26: browsers / video do not announce; 5 s settle; not while the launcher is open or over fullscreen), Actions › "Now-playing card" (`now-playing-card` flag);
   the media keys show the same card for any player (see Volume keys), off with the same switch.
   Servers pane: speaker protection (`speakersafetyd` / `speakerguardd*`) is never stopped or restarted (`asahi-servers`
-  refuses; buttons off). Claude hold gives way below 20 % discharging (`battery_low`; `ASAHI_BATTERY_DIR` in tests); the
-  bar cup shows it dim amber without a tooltip (bar rule). Display prompt pings use `qs ipc --any-display` (the
+  refuses; buttons off). Display prompt pings use `qs ipc --any-display` (the
   autostarted instance's display reads `unk`: plain `qs -c remix ipc` finds no instance from scripts).
   Follow-ups (2026-11-25): `asahi-nightlight` rewrites `nightlight.json` in place (truncate, write) — every reader
   (StatusIndicators, Launcher, Osd) keeps its last state on an empty / cut-short read (as "off" it hid the chip, closed
@@ -635,7 +655,9 @@ relabel filter.
   currency (needs a fetch). History in `~/.local/state/asahi/calc-history.json`. Legend = `CalcHist.LEGEND`.
 - **Launcher search**: empty field = "Search" + quiet keycaps for the prefixes no home row shows (`=` calc, `!` web,
   `~` projects, `dict`, `tab` argument; round 6 — the rows carry `, > : ? ; @ #`). Name tiers exact > prefix > word start > anywhere (`primaryScore`, omarchy AppSearch), then
-  score, usage, shorter name. Windows mode = `,` prefix / "Windows" nav row: `Hyprland.toplevels`, most recent first
+  score, usage, shorter name. Terms and every `_t` / `_k` are accent-folded (`Data.fold`: NFD minus U+0300–036F, lowercase; ß ø ł ı stay);
+  the matched part of a name is drawn in the accent (`Data.markMatch` on the folded name; StyledText only when it
+  matched). Windows mode = `,` prefix / "Windows" nav row: `Hyprland.toplevels`, most recent first
   (`focusHistoryID`, `refreshToplevels()` on entry), Enter = `hl.dsp.focus({ window = "address:0x…" })`.
   `Terminal=true` entries (btop, htop, nvim, cliamp) launch through `asahi-launch-tui` (they started windowless before),
   which runs the command through `$SHELL -ic 'exec "$@"'` inside Ghostty (`-e` passes argv as is): the interactive
@@ -948,7 +970,8 @@ relabel filter.
 - **Airplane mode**: `asahi-airplane on|off|toggle|status` (launcher action): `on` saves each radio type's soft block to
   `$XDG_RUNTIME_DIR/asahi-airplane`, Bluetooth down through `asahi-bluetooth-power off` (above), then `rfkill block all`;
   `off` unblocks only what was on (nothing saved: all), Bluetooth last. On = every rfkill device blocked, however it got
-  there (panes, a reboot: systemd-rfkill keeps blocks): `BarData.airplane` from one `rfkill event` child (no polling) →
+  there (panes, a reboot: systemd-rfkill keeps blocks): `BarData.airplane` from one `rfkill event` child (no polling; a
+  radio's removal keeps the state) →
   the network glyph turns into a plane, Bluetooth hides (a cable keeps both), Osd mode card. Test:
   `asahi/bin/asahi_airplane_test.sh` (fake rfkill + bluetoothctl: never the real radios).
 - **Bluetooth monitor** (port of uBruckhaus/omarchy-bluetooth-monitor): `asahi-bluetooth-monitor` (stdlib Python), one
@@ -975,6 +998,12 @@ relabel filter.
   `CRIT_PROTOCOL_START` but `…_STOP` only on activation; brcmfmac clears scan-suppress only on STOP. Fix:
   `nmcli connection up id "<ssid>"` (Proton tunnel survives), not `nmcli device reapply wld0`. Still in Aurora's
   brcmfmac (suppress cleared only by `crit_proto_stop` / link down); the proper fix is kernel-side.
+- **Wi-Fi drops on roam**: firmware roam to the same AP's other band (`completed -> associated`, then
+  `Authentication with … timed out`, `reason=3 locally_generated=1`, ~1 min of `ASSOC-REJECT status_code=16`).
+  Cause: firmware does the 4-way handshake (FWSUP offload); wpa_supplicant ≥ 2.11 (Fedora 2.12: no revert) waits for
+  `PORT_AUTHORIZED`, which brcmfmac sends on connect (Grunau, 6fff9de5c5b4) but not in `brcmf_bss_roaming_done`.
+  Workaround: `asahi/modprobe.d/asahi-brcmfmac.conf` (`roamoff=1`, comp_asahi_system): wpa_supplicant roams by a fresh
+  join (connect path works). Not `feature_disable=0x82000` (FWSUP off broke BCM4387 on WPA2/3 transition, omarchy #7577).
 - **Wi-Fi band**: `asahi-wifi-band [status|auto|2.4|5]` pins the profile's band (AP band-steers), reverts if the
   reconnect fails. Connected card: `asahi-network`'s tooltip (without `--bar` it describes Wi-Fi even with a cable up) +
   `iw link` (dBm only `^-?[0-9]{1,3}$`). Open, Enhanced Open, WEP = public, 802.1X = sign-in; no extra probe. BCM4388
@@ -985,12 +1014,6 @@ relabel filter.
   tints (`Style.connectivityColor`: red portal, orange limited); the pane shows Sign-in required/Limited + a
   Sign-into-network pill → `asahi-captive-portal <url>` (flock, C-locale `nmcli check` wait). Round 6 (his pick: the
   default browser): a **new window** of `xdg-settings get default-web-browser` (its entry's Exec minus field codes +
-- **Wi-Fi drops on roam**: firmware roam to the same AP's other band (`completed -> associated`, then
-  `Authentication with … timed out`, `reason=3 locally_generated=1`, ~1 min of `ASSOC-REJECT status_code=16`).
-  Cause: firmware does the 4-way handshake (FWSUP offload); wpa_supplicant ≥ 2.11 (Fedora 2.12: no revert) waits for
-  `PORT_AUTHORIZED`, which brcmfmac sends on connect (Grunau, 6fff9de5c5b4) but not in `brcmf_bss_roaming_done`.
-  Workaround: `asahi/modprobe.d/asahi-brcmfmac.conf` (`roamoff=1`, comp_asahi_system): wpa_supplicant roams by a fresh
-  join (connect path works). Not `feature_disable=0x82000` (FWSUP off broke BCM4387 on WPA2/3 transition, omarchy #7577).
   `--new-window`; Firefox and Chromium take it), found as the new Hyprland client of the entry's class within 10 s,
   floated 900×700 + centred and closed **by address** once full — a window, never the browser process; none found (a tab)
   or no entry (xdg-open) = nothing closes. A second click only xdg-opens the URL. Pane URL == probe URI, test-enforced;
@@ -1046,8 +1069,11 @@ relabel filter.
   `components.sh` chmods `asahi/bin/*`, skips `lib/` (a dir) — keep sourced files there.
 - **Untrusted text**: a `Text` showing outside strings (titles, SSIDs, BT names, clipboard, file names, notifications)
   sets `textFormat: Text.PlainText`: AutoText renders `<img src=http…>` = remote fetch without a click (omarchy #8397).
-  `Menu.MenuChip` labels too (the keep-awake chips name inhibiting apps). Only exception: the notification body (StyledText from `NotificationModel.richBody`, an allowlist; `href` written raw:
-  StyledText keeps `&amp;` in it).
+  `Menu.MenuChip` labels too (the keep-awake chips name inhibiting apps). Exceptions: the notification body (StyledText
+  from `NotificationModel.richBody`, an allowlist; `href` written raw: StyledText keeps `&amp;` in it) and the launcher
+  row name with its match marked (`Data.markMatch`: the name escaped, only `<font color>` added; plain when nothing
+  matched). PipeWire's `application.icon-name` is used only as a bare name (`^[\w.+-]+$`, Media pane): a URL / path
+  would be fetched / opened.
 - **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n -c <module>`
   (`asahi-restart-quickshell`: kills every qs **but the lock** — `pkill -x qs` killed a running lock screen; its guard
   relocked). Bar vanished → `asahi-debug` coredumps first. qs reloads on save (log
@@ -1148,28 +1174,27 @@ relabel filter.
   go to Proton, aurora-fido sees nothing): he keeps it so. `fido2-tools` (asahi-touchid) lists / deletes passkeys.
 - **Stay awake**: one flag `$XDG_RUNTIME_DIR/asahi-stay-awake`, owned by `asahi-stay-awake`; hypridle listeners skip
   under it (`asahi-idle` checks `status`). Timed: `until <epoch>` writes the end into the flag (empty = open-ended),
-  `status` drops a flag that ran out; the bar's `expire` at the end also restarts hypridle (each listener fires once per
-  idle period: the ones skipped under the flag stayed spent, an away Mac never locked); launcher
-  `:awake 30m | 2h | 18:00 | off` (`ArgCommands.parseAwake`), the cup
-  counts down (test `asahi_stay_awake_test.sh`).
+  `status` reads a flag that ran out as off (read-only); only the bar's `expire` (at the end, or at a bar start) drops it
+  and restarts hypridle (each listener fires once per idle period: the ones skipped under the flag stayed spent, an away
+  Mac never locked); launcher `:awake 30m | 2h | 18:00 | off` (`ArgCommands.parseAwake`), the cup counts down (test
+  `asahi_stay_awake_test.sh`).
   **Idle since 2026-12-10** (his calls, omarchy timings; `idle_*` = saver dim lock off): battery dim 150 s, lock + off
   300 s; AC saver 150 s, dim 300 s, lock + off 900 s (the saver keeps the GPU busy). Fullscreen (focused, unlocked): dim
-  600 s, lock + off 900 s, no saver; with an external display on: no step (projecting). Saver / dim fire at their own
-  threshold only (a later listener must not dim twice). Text below that says otherwise is older.
-  **No idle sleep** (`off` = lock + display off, then waits for input; sleep = lid,
-  power key, menu / bind; the audio / external / Claude sleep holds below are gone with it).
-  **Claude Code at work** held only idle sleep (his ask 2026-11-24: saver,
-  lock, display off as usual, the agent runs on behind the lock, the lid still sleeps): Claude Code hooks in
+  600 s, lock + off 900 s, no saver; the focused window on an external display: no step (projecting; not just any
+  external on: docked, a laptop-side fullscreen still locks). Saver / dim fire at their own threshold only (a later
+  listener must not dim twice).
+  **No idle sleep** (`off` = lock + display off, then waits for input; sleep = lid, power key, menu / bind).
+  **Claude Code at work** holds nothing (idle, lock, lid as usual; the agent runs on behind the lock): Claude Code hooks in
   `~/.claude/settings.json` (shared with macOS: each guarded `[ -x …/asahi-claude-activity ] && … || true`) run
-  `asahi-claude-activity` — UserPromptSubmit / Pre- / PostToolUse touch `$XDG_RUNTIME_DIR/claude-activity/<session_id>`,
-  Stop / SessionEnd remove it; one untouched 15 min (crash, unanswered prompt; a Bash call caps at 10 min) is pruned.
-  Only `can_sleep` asks (`status`): `off` locks + darkens, its 60 s retry sleeps once the last marker goes, no input
-  needed. No logind `sleep` block inhibitor: under `LidSwitchIgnoreInhibited=no` it holds lid suspend too (and
+  `asahi-claude-activity` — UserPromptSubmit / Pre- / PostToolUse touch `$XDG_RUNTIME_DIR/claude-activity/<session_id>`
+  (`beat`, the tool hooks: a live marker with no wait is just touched, no jq / flock / prune; anything else takes the
+  full path), Stop / SessionEnd remove it; one untouched 15 min (crash, unanswered prompt; a Bash call caps at 10 min)
+  is pruned by the next start / stop / wait / status.
+  `asahi-session check` names a live one before logout / reboot. No logind `sleep` block inhibitor: under
+  `LidSwitchIgnoreInhibited=no` it holds lid suspend too (and
   `asahi-clamshell`'s `lid_blocked` would blank + lock a shut lid instead). Hooks print nothing (UserPromptSubmit
   stdout joins the prompt), never exit 2 (blocks the tool); one run at a time (`claude-activity.lock`, ≤ 2 s wait:
-  parallel tool hooks raced the count / waiting files). Bar: the cup in dim amber + "Claude Code working (N)"
-  tooltip from `claude-activity.count` (FileView; rewritten on change, gone at 0; `status` every 5 min while it lives
-  prunes a crashed session). `asahi_idle_test.sh` covers it.
+  parallel tool hooks raced the waiting line). No bar sign of its own (the cup is stay awake only). `asahi_idle_test.sh` covers it.
   **Waiting for you** (2026-11-25, his pick; idea: Ricelin; a cup state was rejected: the cup is stay awake): `wait`
   (Notification hook, matcher `permission_prompt|idle_prompt`) writes `claude-activity.wait/<session>` and the bar's
   line `claude-activity.waiting` ("<n>\t<project>\t<window address>", gone at 0); `Ccu.qml` shows a static red ring
@@ -1180,25 +1205,22 @@ relabel filter.
   checks windows only when `hyprctl clients` answers (the last window closed = `[]` drops the wait; a wait with no
   window noted stays); while one waits, the usage chip runs `status` on each Hyprland `closewindow` (no timer).
 - **Idle (macOS-shaped)**: why hypridle (2026-11-23, his question): Hyprland has no idle actions of its own and logind
-  sees no Wayland idle, so something must turn "no input for N minutes" into dim / lock / dark / sleep, lock before
+  sees no Wayland idle, so something must turn "no input for N minutes" into dim / lock / dark, lock before
   every sleep (and hold it until the lock is up: `inhibit_sleep = 3`), run the after-wake steps, and honour apps'
   "keep awake" (Wayland idle inhibitors and the D-Bus ScreenSaver inhibit: Chromium / calls). Nothing Apple-specific:
   omarchy-mac takes upstream omarchy's shell-side idle (screensaver 150 s, lock 300 s, the lock blanks after 30 s)
-  and **never sleeps on idle** (lid / power key only); ours does (battery ~6 min idle → s2idle, measured 1.9 W over
-  10 h). Kept over moving it into the shell: survives shell restarts, keeps the D-Bus inhibit and sleep hooks.
+  and **never sleeps on idle** (lid / power key only); ours neither (since 2026-12-10). Kept over moving it into the
+  shell: survives shell restarts, keeps the D-Bus inhibit and sleep hooks.
   hypridle = plain `hl.exec_cmd` in `autostart.lua`'s `hyprland.start` hook, **not**
   `hypridle.service` (its cgroup: a crash restart kills the lock / saver → lockdead; `qs ipc` matches by display
   string, session `QT_QPA_PLATFORM=wayland;xcb` → callers without it need `--any-display`). Super+Ctrl+Alt+I =
   `asahi-restart-app hypridle` (uwsm-app scope, no Restart=). `hypridle.conf` → `asahi-idle at <secs>`; step from the
-  power source **at fire time** (unplug mid-idle still locks). Battery: dim + kbd 10 % 2.5 min → lock, off 5 min,
-  no saver (2.5, not macOS's 2: by choice); AC: saver 3 → dim 5 → off 10 min. Backlight **not** zeroed; `off`
-  suspends 60 s later. The lock surface's map fakes pointer motion (restarts every listener) → `off` ignores wakes while
+  power source **at fire time** (unplug mid-idle still locks); timings under Stay awake (dim lowers the keys to 10 %).
+  Backlight **not** zeroed. The lock surface's map fakes pointer motion (restarts every listener) → `off` ignores wakes while
   locking (`$XDG_RUNTIME_DIR/asahi-idle-locking`), set *before* stopping the saver (its unmap fakes motion too), then
   watches DPMS (`key_press_enables_dpms` → `asahi-idle wake`: stops the saver before the lid check). Dim while locked
-  runs `off`. Sleep skips while Claude Code works (Stay awake), a sink carries signal
-  (`pw-record -P '{ stream.capture.sink = true }'` on its monitor, else it records the mic; pre-volume: muted counts)
-  or an external is on (`external_on` in `lib/common.sh`; `FALLBACK` is not one). `off`: flock single-instance
-  (coalesces wake bursts), retries a refused suspend. Saver (omarchy's native saver, 2026-11-27): no cursor while up
+  runs `off`. `external_on` (`lib/common.sh`) never counts `FALLBACK`. `off`: flock single-instance
+  (coalesces wake bursts). Saver (omarchy's native saver, 2026-11-27): no cursor while up
   (`hl.config cursor.invisible` from its `onActiveChanged`, restored also by every `asahi-screensaver stop`: a dead saver
   left it hidden) and no layer fade (`screensaver` `no_anim`: shows / goes at once). Their Rust saver (ttfx, CPU, no
   theme) not ported: our `ascii` scene is its look (2026-11-30: kept over their shell-side idle + D-Bus helper #20606 —
@@ -1225,10 +1247,9 @@ relabel filter.
   `asahi/bin/asahi_idle_test.sh` (`ASAHI_PSY_DIR`, `FAKE_LOCKED`). `asahi-idle why --json` feeds the Battery pane's
   keep-awake chips (his ask: an indicator, not a card — one small amber chip per hold after the key facts in one Flow (a RowLayout widened the pane past the card), the last ≥ 30 min sleep < 24 h (idle.log) heads the Sleep card;
   read on open and after a click, never polled): "<who> · show" focuses an inhibiting window, "· release" closes a
-  sender's gtk-portal requests (`asahi-idle release <sender>`), "· turn off" ends stay-awake; logind blocks, Claude Code,
-  external display, failed suspend and audio that plays show without an action (idea: serpantinum). A focused real
-  fullscreen window (`fullscreen == 2`; not maximize / fullscreen-in-tile) skips saver, dim and off (idea: Gren-95) —
-  not while locked, and on battery the off step still runs (lock, dark, sleep: his call).
+  sender's gtk-portal requests (`asahi-idle release <sender>`), "· turn off" ends stay-awake; logind blocks show
+  without an action (idea: serpantinum). Fullscreen = `fullscreen == 2` (`fullscreen_focused`; not maximize /
+  fullscreen-in-tile; idea: Gren-95).
 - **Time Machine**: `asahi-timemachine` = restic, one repo (`$TM_DIR` on drive `$TM_LABEL`), local (udisks mount,
   never unmounted) or SFTP (drive on the backup host). Host/path/port live **only** in
   `~/.config/asahi-timemachine/config` — never commit them. Own key `id_ed25519` there
@@ -1292,6 +1313,10 @@ relabel filter.
   windows (≤ 3, title · workspace, `launcher.windowsOf`) under the cell, outside the grid's clip. omarchy's Super+K overview = Super+K **held**
   past the key-repeat delay (300 ms; `long_press` bind; Super+Ctrl+K dropped, his pick): a tap stays focus up, a hold also
   moves focus once. Nested virtual-keyboard test: 80/150 ms → focus only, 700/900 ms → focus + overview.
+  Quickshell rescans DesktopEntries on any create / rename in a data dir and gives ids two dirs share (flatpak links)
+  new objects, a remove + insert each: bind `LauncherWindow.deApps` (the last finished scan), never
+  `applications.values`; the grid's model = ids (`ScriptModel`), cells look up `DesktopEntries.byId(id)` null-safe (the
+  old object is deleted mid-rescan); a new query resets the selection in `syncIds`, after the ids moved.
 - **Hardware pane** (Super+Ctrl+H, quick key `hardware`): `panes/HardwarePane.qml` over `asahi-hardware` (sysfs / procfs /
   DT as the user; `--live` = CPU clocks, GPU, ports, sensors every 2 s while shown; the live merge keeps static fields
   like the GPU core count). **Only what no sibling shows** (the first versions repeated them; `hub_test.js` and the
@@ -1332,10 +1357,10 @@ relabel filter.
   `sleepModes` + `modeStats` / `idleSteps` / `idleHolds`, one grid (his pick of 3 + 3 prototypes, 2026-12-09:
   C's tick bars + B's ledger + A's raw properties, no column head row): per mode a tick per battery sleep ≥ 30 min on 0–4 W
   and its mean over the saver + dim columns, W and %/h (Wh asleep / h asleep, all `idle.log`; % of asahi-battery's full
-  Wh) in lock + sleep; no data → the note ("reboot → 7.3.0-55" = another installed kernel's `dtb/apple/<chip>-<board>.dtb`
+  Wh) in lock + off; no data → the note ("reboot → 7.3.0-55" = another installed kernel's `dtb/apple/<chip>-<board>.dtb`
   has `apple,sleep-tested`); hibernate only when `/sys/power/disk` exists (Aurora: none). Then Battery / AC × saver, dim,
-  lock, sleep (`asahi-idle`'s `idle_battery` / `idle_ac`, the one place they live; sleep = off + 60 s; source now bold;
-  a sleep-only hold = "held", stay-awake / idle inhibitor = times in orange), then mem_sleep, state, disk | sleep-tested,
+  lock, off (`asahi-idle`'s `idle_battery` / `idle_ac`, the one place they live; source now bold;
+  stay-awake / idle inhibitor = times in orange), then mem_sleep, state, disk | sleep-tested,
   deep, untested_commit. `slept` lines end "in <mode>" (mem_sleep at `mark`; untagged = s2idle, the only mode before);
   graph marks blue s2idle / green deep. `find /proc/device-tree/` needs
   the trailing slash: the path is a symlink (without it "sleep-tested" read "no" on any kernel). Running apps: `LauncherWindow.windowCount` / `isActive` over
@@ -1463,12 +1488,12 @@ relabel filter.
   never polled. Test `asahi/bin/asahi_vpn_info_test.sh`. A VPN that drops by itself toasts once with Reconnect
   (`BarModel.vpnDropped` on BarData's net samples: NM profile gone, same link still up; silent for his own off — the
   pane's or `tuhhvpn down` (touches `$XDG_RUNTIME_DIR/asahi-vpn-off`), stamped `vpnOffAt` no earlier than 15 s before the
-  last sample that saw the VPN up (not 15 s of clock: a late sample toasted) — or 30 s of a wake; external tunnels
-  never). OpenConnect (TUHH): secrets are agent-only and no GUI agent runs (a plain `up` always fails) → the pane's pill
-  and the toast's Reconnect (IPC `launcher vpnSignIn <uuid>`) open the Wi-Fi passphrase card in VPN mode (username +
-  password) → `asahi-vpn-openconnect` (`openconnect --authenticate`, password on stdin, then `nmcli … passwd-file`
-  on a pipe; exit 2 = refused → the card again with the server's line; username saved as `vpn.user-name`). `tuhhvpn`
-  in a terminal only while no profile exists. Test `asahi/bin/asahi_vpn_openconnect_test.sh`.
+  VPN was last seen up (`vpnSeenAt`: a sample, or the 30 s tick while up; not 15 s of clock: a late sample toasted) —
+  or 30 s of a wake; external tunnels never). OpenConnect (TUHH): secrets are agent-only and no GUI agent runs (a plain
+  `up` always fails) → the pane's pill and the toast's Reconnect (IPC `launcher vpnSignIn <uuid>`) open the Wi-Fi
+  passphrase card in VPN mode (username + password) → `asahi-vpn-openconnect` (`openconnect --authenticate`, password
+  on stdin, then `nmcli … passwd-file` on a pipe; exit 2 = refused → the card again with the server's line; username
+  saved as `vpn.user-name`). `tuhhvpn` in a terminal only while no profile exists. Test `asahi/bin/asahi_vpn_openconnect_test.sh`.
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).
@@ -1491,8 +1516,8 @@ relabel filter.
 - **Research launcher** (2026-12-02, his picks): `#` = Zotero (`asahi-zotero search`, stdlib: `zotero.sqlite?immutable=1&mode=ro`
   — the Flatpak holds the lock; immutable skips the WAL: new items show once Zotero checkpoints / quits; citekey = Zotero 7
   `citationKey`; Enter opens the first PDF (`asahi-launch xdg-open`), no PDF → `zotero://select/…`, Shift+Enter copies
-  `\cite{key}` (no key: a toast, never the PDF); an older term's rows still shown are `stale`: Enter waits for this
-  term's; Browse row "Zotero"). PDF text (`search --text`) is a switch, off by default (his ask: not always on): Ctrl+T
+  `\cite{key}` (no key: a toast, never the PDF); an older term's rows still shown are `stale`: Enter is ignored until this
+  term's land; Browse row "Zotero"). PDF text (`search --text`) is a switch, off by default (his ask: not always on): Ctrl+T
   or the "PDF text" switch, kept in `~/.local/state/asahi/launcher-zotero-text` (missing = off); rows of the other setting
   are `stale` until the re-run lands. On: after the own matches, up to 8 more items whose attachment text has the
   query as a phrase (`fulltext.sqlite`, opened the same way: Zotero's contentless FTS5 `fulltextContent`, rowid = the

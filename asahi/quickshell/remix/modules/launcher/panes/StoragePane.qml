@@ -56,7 +56,19 @@ Item {
     return !!(m && m.compress)
   }
 
-  Component.onCompleted: { Qt.callLater(root.scanStorage); listUsb() }
+  Component.onCompleted: { root.paneSeed("storage", quickStorageRoot); Qt.callLater(root.scanStorage); listUsb(); diskProc.running = true }
+  Component.onDestruction: root.paneKeep("storage", quickStorageRoot, ["diskStrip"])   // the hero keeps its strip's room
+
+  // The internal disk as one strip in the hero (DMS PartitionStrip): macOS | system partitions | Linux, read per open.
+  property var diskStrip: null
+  readonly property int stripH: diskStrip ? root.fontPx(18) + 8 : 0
+  Process {
+    id: diskProc
+    command: ["lsblk", "-b", "-J", "-o", "NAME,SIZE,FSTYPE,MOUNTPOINTS"]
+    stdout: StdioCollector {
+      onStreamFinished: { try { quickStorageRoot.diskStrip = QuickModels.diskStrip(JSON.parse(text)) } catch (e) {} }
+    }
+  }
 
   // External disks (USB / hotplug): listed on open, then on udev block events while the launcher shows.
   property var usbDisks: []
@@ -173,7 +185,7 @@ Item {
     // Hero: root volume ring, used / total / free, volume details, Refresh + I/O.
     Rectangle {
       Layout.fillWidth: true
-      Layout.preferredHeight: Math.round(root.launcherGeom.rowHTall * 2)
+      Layout.preferredHeight: Math.round(root.launcherGeom.rowHTall * 2) + quickStorageRoot.stripH
       radius: Style.menuPaneRadius
       color: Style.m3container
       Menu.MenuRunner {
@@ -183,6 +195,7 @@ Item {
       RowLayout {
         anchors.fill: parent
         anchors.margins: Style.menuHeroPad
+        anchors.bottomMargin: Style.menuHeroPad + quickStorageRoot.stripH
         spacing: Style.menuHeroGap
         Menu.MenuHudDial {
           Layout.fillHeight: true
@@ -248,6 +261,47 @@ Item {
             textFormat: Text.PlainText
             color: root.storageError ? Style.red : Style.m3onSurfaceVariant
             font.pixelSize: root.fontPx(10)
+          }
+        }
+      }
+      // macOS (APFS: no used share readable) · the small system partitions, unlabeled · Linux with its used share.
+      Row {
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Style.menuHeroPad }
+        visible: !!quickStorageRoot.diskStrip
+        spacing: 4
+        Repeater {
+          model: quickStorageRoot.diskStrip || []
+          Rectangle {
+            id: seg
+            required property var modelData
+            readonly property real total: quickStorageRoot.diskStrip.reduce((s, x) => s + x.size, 0)
+            width: Math.max(4, (parent.width - 8) * modelData.size / total)
+            height: root.fontPx(18)
+            radius: Style.menuRadiusSm
+            color: Style.m3containerHigh
+            clip: true
+            Rectangle {
+              visible: seg.modelData.kind === "linux" && !!quickStorageRoot.rootMount
+              width: parent.width * (quickStorageRoot.rootMount ? quickStorageRoot.rootMount.pct / 100 : 0)
+              height: parent.height
+              radius: parent.radius
+              color: Qt.alpha(Style.m3primary, 0.28)
+            }
+            // "macOS 88 GiB", or the name alone where the segment is too narrow for the size.
+            readonly property string name: ({ macos: "macOS", linux: "Linux" })[modelData.kind] || ""
+            readonly property string full: name ? name + " " + root.prettyBytes(modelData.size) : ""
+            TextMetrics { id: fullM; font: segText.font; text: seg.full }
+            Text {
+              id: segText
+              anchors.fill: parent
+              anchors.leftMargin: 6
+              anchors.rightMargin: 6
+              verticalAlignment: Text.AlignVCenter
+              text: fullM.advanceWidth <= width ? seg.full : seg.name
+              elide: Text.ElideRight
+              color: Style.m3onSurfaceVariant
+              font.family: root.uiSans; font.pixelSize: root.fontPx(10); font.weight: Font.Medium
+            }
           }
         }
       }

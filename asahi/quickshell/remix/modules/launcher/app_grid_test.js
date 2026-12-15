@@ -15,14 +15,21 @@ assert(/onCurrentIndexChanged: if \(currentIndex >= 0 && root\.keysOwn\) \{[\s\S
   "arrow keys keep the focused app in the middle of the grid (hover and open do not center)");
 assert(/function toggle\(\)[\s\S]{0,160}root\.keysOwn = false/.test(qml),
   "an open starts without key ownership (centering before the card has a size hid the first row)");
-assert(/onTextChanged:[\s\S]{0,120}positionViewAtBeginning\(\)/.test(qml),
-  "a new filter jumps back to the first match");
 assert(/onVisibleChanged:[\s\S]{0,220}positionViewAtBeginning\(\)/.test(qml),
   "opening the grid starts at the top");
 assert(/function armKeys\(\)/.test(qml) && /Key_Down[\s\S]{0,80}armKeys\(\)/.test(qml),
   "arrow keys take the selection from the pointer");
 assert(/keysOwn[\s\S]{0,400}< 8/.test(qml),
   "a scroll jitter under the cursor does not retarget the highlight");
+assert(/model: ScriptModel \{ values: root\.appIds \}/.test(qml) && /onAppsChanged: Qt\.callLater\(root\.syncIds\)/.test(qml),
+  "the grid's model is the app ids, taken once per rescan (a new entry array reset the selection to the first app)");
+assert(/return \(l\.deApps \|\| \[\]\)/.test(qml) && !/applications\.values/.test(qml),
+  "apps from the launcher's deApps (the last finished scan), never applications.values");
+assert(/required property string modelData[\s\S]{0,400}DesktopEntries\.byId\(modelData\)/.test(qml) && /cell\.entry\?\.icon/.test(qml),
+  "cells look their entry up by id, null-safe (a rescan deletes the swapped-out entry objects)");
+assert(/function syncIds\(\)[\s\S]{0,200}syncedQuery[\s\S]{0,120}grid\.currentIndex = 0\s+grid\.positionViewAtBeginning\(\)/.test(qml)
+  && /onTextChanged: root\.query = text$/m.test(qml),
+  "a new query selects the first app once the ids moved (reset at the keystroke, the diff carried it to the old first app)");
 
 if (failed) {
   console.log(failed + " failed");

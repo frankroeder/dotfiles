@@ -65,9 +65,10 @@ Singleton {
     tempAvg = n > 0 ? Math.round(sum / n / 1000) : -1
   }
 
-  // Locked (asahi-lock holds $XDG_RUNTIME_DIR/asahi-locked for the whole lock): the bar is covered, so its polling
-  // pauses (stats every 3 s repainted every bar, the 30 s network script, Ccu's refresh and chip roll); each runs
-  // once on unlock (triggeredOnStart). nmcli monitor's pushes keep working.
+  // Locked (asahi-lock holds $XDG_RUNTIME_DIR/asahi-locked for the whole lock) or the saver up (an overlay on every
+  // output, up to 12.5 min per AC idle): the bar is covered, so its polling pauses (`paused`: stats every 3 s
+  // repainted every bar, the 30 s network poll, Ccu's refresh and chip roll); each runs once when it ends
+  // (triggeredOnStart). nmcli monitor's pushes keep working.
   property bool locked: false
   FileView {
     path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-locked"
@@ -79,6 +80,7 @@ Singleton {
   }
   // The screensaver is up (it holds $XDG_RUNTIME_DIR/asahi-saver while a scene shows): toasts wait under it.
   property bool saverUp: false
+  readonly property bool paused: locked || saverUp
   FileView {
     path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-saver"
     watchChanges: true
@@ -100,7 +102,7 @@ Singleton {
     onFileChanged: { root.clockEpoch++; root.wokeAt = Date.now() }
   }
 
-  Timer { interval: 3000; running: !root.locked; repeat: true; triggeredOnStart: true; onTriggered: root.sampleStats() }
+  Timer { interval: 3000; running: !root.paused; repeat: true; triggeredOnStart: true; onTriggered: root.sampleStats() }
   FileView { id: procStat; path: "/proc/stat"; blockLoading: true }
   FileView { id: procMeminfo; path: "/proc/meminfo"; blockLoading: true }
   FileView { id: heatpipeFile; path: root.heatpipePath; blockLoading: true }
@@ -199,22 +201,26 @@ Singleton {
   property var hyprClients: []
   property int wsWindowVersion: 0
   property int wsIconRefreshes: 0
+  property bool clientsAgain: false   // asked during a run: that run's list may predate the change (one more run)
   // refreshMonitors: Quickshell applies `workspace` before `focusedmon` (stale activeWorkspace).
   function refreshWorkspaceIcons(retries) {
     wsWindowVersion = (wsWindowVersion + 1) % 10000
     Hyprland.refreshMonitors()
-    if (!hyprClientsProc.running) hyprClientsProc.running = true
+    if (hyprClientsProc.running) root.clientsAgain = true; else hyprClientsProc.running = true
     if (retries > wsIconRefreshes) wsIconRefreshes = retries
     if (wsIconRefreshes > 0 && !wsIconRefreshTimer.running) wsIconRefreshTimer.restart()
   }
   Process {
     id: hyprClientsProc
     command: ["hyprctl", "clients", "-j"]
+    onExited: if (root.clientsAgain) { root.clientsAgain = false; Qt.callLater(root.refreshWorkspaceIcons, 0) }
     stdout: StdioCollector {
       onStreamFinished: {
         try {
           root.hyprClients = JSON.parse(text.trim())
           root.wsWindowVersion = (root.wsWindowVersion + 1) % 10000
+          // Every window has its class: the retries after an open (8 × 180 ms, for a class that comes late) are done.
+          if (!root.clientsAgain && root.hyprClients.every(c => c.class)) { root.wsIconRefreshes = 0; wsIconRefreshTimer.stop() }
         } catch (e) {}
       }
     }
@@ -284,11 +290,12 @@ Singleton {
       "e=$(nmcli -w 30 connection up uuid \"$2\" 2>&1) || notify-send -a Network 'VPN reconnect failed' \"$e\"",
       "sh", name, uuid])
   }
-  // A refresh asked for during a run runs once after it (dropped, the change waited for the 30 s poll).
+  // A refresh asked for during a run runs once after it (dropped, the change waited for the next push).
   property bool netAgain: false
   function refreshNet() { if (netProc.running) root.netAgain = true; else netProc.running = true }
-  // An off counts until 15 s after the last sample that saw the VPN up, not 15 s of clock: the next sample can come
-  // much later (a dropped refresh, the poll paused while locked) and toasted "VPN dropped" for his own off.
+  // An off counts until 15 s after the last time the VPN was seen up, not 15 s of clock: the next sample can come much
+  // later (a dropped refresh, while locked) and toasted "VPN dropped" for his own off. Seen = a sample, or a 30 s tick
+  // while up (NM pushes every change: no push = still up; else a switch's stamp hid a later real drop for good).
   property real vpnSeenAt: 0
   Process {
     id: netProc
@@ -320,7 +327,42 @@ Singleton {
     stdout: SplitParser { onRead: netDebounce.restart() }
   }
   Timer { id: netDebounce; interval: 500; onTriggered: root.refreshNet() }
-  Timer { interval: 30000; running: !root.locked; repeat: true; triggeredOnStart: true; onTriggered: root.refreshNet() }
+  // NetworkManager pushes every change (nmcli monitor); the 30 s tick only follows the Wi-Fi signal: the link level
+  // from /proc/net/wireless, no fork (the script is 40 tasks a run). A tick after a pause (start, unlock, saver gone)
+  // runs the whole script once.
+  FileView { id: wirelessFile; path: "/proc/net/wireless"; blockLoading: true; printErrors: false }
+  function sampleSignal() {
+    if (BarModel.wifiGlyphs.indexOf(root.netText) < 0) return   // not on Wi-Fi: nothing to follow
+    wirelessFile.reload()
+    // A reading is negative dBm with the kernel's "updated" dot; no station info prints the line with a bare 0 (full bars).
+    const m = /^\s*\w+:\s+\S+\s+\S+\s+(-\d+)\./m.exec(wirelessFile.text())
+    if (m) root.netText = BarModel.wifiGlyph(m[1])
+  }
+  Timer {
+    interval: 30000; running: !root.paused; repeat: true; triggeredOnStart: true
+    property real last: 0
+    onTriggered: {
+      if (Date.now() - last > 31000) root.refreshNet()
+      else { root.sampleSignal(); if (root.vpnUp) root.vpnSeenAt = Date.now() }
+      last = Date.now()
+    }
+  }
+
+  // ---- Agent usage (asahi-ccu): one run feeds every bar's usage chip (a Process per bar ran it twice a tick, the
+  // second waiting on ccu.lock). timeout: a provider fetch that never answered held a run (25 MB) for minutes. ----
+  property var ccuData: null
+  signal ccuFailed()   // unreadable output: the chips show "CCu ?"
+  function refreshCcu() { if (!ccuProc.running) ccuProc.running = true }
+  Process {
+    id: ccuProc
+    command: ["timeout", "60", "/usr/bin/python3", root.binDir + "/asahi-ccu"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { root.ccuData = JSON.parse(text.trim()) } catch (e) { root.ccuFailed() }
+      }
+    }
+  }
+  Timer { interval: 5 * 60 * 1000; running: !root.paused; repeat: true; triggeredOnStart: true; onTriggered: root.refreshCcu() }
 
   // ---- Airplane mode (asahi-airplane): every radio blocked. rfkill's own event stream — each radio at start, then
   // every change, the Wi-Fi / Bluetooth switches' too — so nothing polls (BarModel.rfkillAirplane). ----

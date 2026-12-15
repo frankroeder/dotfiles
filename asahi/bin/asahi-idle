@@ -215,8 +215,16 @@ fi
 if on_ac; then source=ac; t=("${idle_ac[@]}"); else source=battery; t=("${idle_battery[@]}"); fi
 # A fullscreen window (slides, a PDF, a paused film; a playing video inhibits idle itself; idea: Gren-95): he may be
 # watching, so the steps come late and without the saver. Shown on an external display (projecting): no step at all.
+# The focused window's own output counts, not any external that is on (docked, a laptop-side fullscreen never locked).
+focused_on_external() {
+  local m
+  m=$(hyprctl activewindow -j 2>/dev/null | jq -r '.monitor // -1')
+  # Not FALLBACK (external_on's rule): an unplugged external leaves its windows there until eDP-1 is lit again.
+  hyprctl monitors -j 2>/dev/null | jq -e --argjson m "${m:--1}" \
+    'any(.[]; .id == $m and .name != "eDP-1" and .name != "FALLBACK")' >/dev/null
+}
 if fullscreen_focused && ! lock_running; then
-  if external_on; then exit 0; fi
+  if focused_on_external; then exit 0; fi
   source="$source fullscreen"; t=("${idle_fullscreen[@]}")
 fi
 # saver and dim fire at their own threshold only (a later one must not dim twice).
@@ -246,8 +254,8 @@ case "$step" in
     if woke; then log "$step raced a wake"; wake; fi
     ;;
   off)
-    # One off loop at a time: the lock surface's
-    # fake motion restarts the listeners while the first loop still waits to sleep.
+    # One off loop at a time: the lock surface's fake motion restarts the listeners while the first loop still watches
+    # the display.
     exec {off_lock}>"$(runtime_dir)/asahi-idle-off.lock"
     # A losing off swaps the EXIT trap: it must not delete the winner's locking flag.
     if ! flock -n "$off_lock"; then log "off already running"; trap 'rm -f "$started"' EXIT; exit 0; fi
@@ -264,13 +272,7 @@ case "$step" in
     "$bin/asahi-idle-brightness" keyboard-off
     "$bin/asahi-dpms" off
     sleep 1
-    # Real input relights the panel (key_press_enables_dpms); undo the rest.
-    for _ in $(seq 1 60); do
-      if woke; then exit 0; fi
-      if display_lit; then log "input relit display"; wake; exit 0; fi
-      sleep 1
-    done
-    # No idle sleep: keep watching for input until the display is back.
+    # No idle sleep: real input relights the panel (key_press_enables_dpms); watch for that (or a wake), undo the rest.
     while ! woke; do
       if display_lit; then log "input relit display"; wake; exit 0; fi
       sleep 5

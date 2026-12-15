@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# The shell's region picker (quickshell remix modules/system/RegionPicker.qml) for asahi-capture-region: prints
+# slurp's "X,Y WxH". Exit 0 = picked, 1 = cancelled, 2 = no picker answered (the caller falls back to slurp).
+# A `qs ipc call` returns at once, so the picker answers through a FIFO (empty line = cancelled / another capture
+# took it). ASAHI_SHOT_GEOMETRY (the picker re-running another capture after Tab) is passed through unasked.
+set -u
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
+
+if [ -n "${ASAHI_SHOT_GEOMETRY:-}" ]; then
+  echo "$ASAHI_SHOT_GEOMETRY"
+  exit 0
+fi
+
+# The capture that asked (asahi-capture-region's parent: an asahi-cmd-* or its $(…) subshell): the picker opens on
+# its chip. Bare calls (a terminal, a test) open on Shot.
+for_what() {
+  local pp argv=()
+  pp=$(ps -o ppid= -p "$PPID" | tr -d ' ')
+  [ -n "$pp" ] && mapfile -d '' -t argv 2>/dev/null <"/proc/$pp/cmdline"
+  case " ${argv[*]##*/} " in
+  *" asahi-cmd-ocr "*) echo ocr ;;
+  *" asahi-cmd-qr "*) echo qr ;;
+  *" asahi-cmd-record "*) echo record ;;
+  *" asahi-cmd-screenshot "*" --clip "*) echo clip ;;
+  *) echo shot ;;
+  esac
+}
+
+fifo=$(mktemp -u "$(runtime_dir)/asahi-region.XXXXXX")
+mkfifo -m 600 "$fifo" || exit 2
+trap 'rm -f "$fifo"' EXIT
+exec 3<>"$fifo" # read-write: the open never blocks, read -t can time out
+r=$(timeout 2 qs -c remix ipc --any-display call region pick "$(for_what)" "$fifo" 2>/dev/null)
+case "$r" in
+ok) ;;
+cancelled) exit 1 ;; # pressed again while it was up (slurp: a second run cancels)
+*) # a late "ok" (busy shell past the 2 s) must not leave the picker up beside slurp
+  timeout 2 qs -c remix ipc --any-display call region cancel "$fifo" >/dev/null 2>&1
+  exit 2 ;;
+esac
+# 10 min without an answer (picker left up, shell restarted mid-pick): take it down, else a late pick writes nowhere.
+IFS= read -r -t 600 -u 3 geo || { timeout 2 qs -c remix ipc --any-display call region cancel "$fifo" >/dev/null 2>&1; exit 1; }
+[ -n "$geo" ] || exit 1
+echo "$geo"

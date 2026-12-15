@@ -108,9 +108,22 @@ for line in (proc.stdout or "").splitlines():
         "summary": "",
         "source": "dnf",
     })
+# Download sizes (idea: shell-ninja/hyprconf pkgupdate-notifier): one repoquery for exactly the listed builds, from the
+# cache the check just refreshed (no network, ~0.9 s). Flatpak's remote-ls prints its own (decimal, "87.4 MB").
+specs = [f"{r['name']}-{r['version']}.{r['arch']}" for r in rows if r["arch"]]
+sizes = {}
+if specs:
+    q = subprocess.run(["dnf", "repoquery", "--cacheonly", "--qf", "%{name}.%{arch} %{downloadsize}\n"] + specs,
+                       capture_output=True, text=True)
+    for line in q.stdout.splitlines():
+        f = line.split()
+        if len(f) == 2 and f[1].isdigit():
+            sizes[f[0]] = int(f[1])
+for r in rows:
+    r["size"] = sizes.get(r["name"] + "." + r["arch"], 0)
 # Flatpaks (apps and runtimes; idea: shell-ninja/hyprconf pkg-check): remote-ls fetches the remotes' metadata,
 # offline the cache. Not a tty: tab-separated, no header.
-cols = ["flatpak", "remote-ls", "--updates", "--columns=application,version,branch,origin"]
+cols = ["flatpak", "remote-ls", "--updates", "--columns=application,version,branch,origin,download-size"]
 try:
     fp = None if metered else subprocess.run(cols, capture_output=True, text=True, timeout=60)
     if fp is None or fp.returncode != 0:
@@ -118,10 +131,12 @@ try:
     fp_out = fp.stdout or ""
 except (OSError, subprocess.TimeoutExpired):
     fp_out = ""
+units = {"bytes": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9}
 for line in fp_out.splitlines():
-    f = (line.split("\t") + ["", "", "", ""])[:4]
+    f = (line.split("\t") + ["", "", "", "", ""])[:5]
     if not f[0].strip() or f[0] == "Application ID":
         continue
+    num, _, unit = f[4].replace("\xa0", " ").strip().partition(" ")
     rows.append({
         "name": f[0].strip(),
         "arch": "",
@@ -129,10 +144,12 @@ for line in fp_out.splitlines():
         "repo": ("flatpak · " + f[3].strip()).rstrip(" ·"),
         "summary": "",
         "source": "flatpak",
+        "size": int(float(num) * units.get(unit, 0)) if num.replace(".", "", 1).isdigit() else 0,
     })
 print(json.dumps({
     "error": "",
     "packages": rows,
+    "downloadBytes": sum(r["size"] for r in rows),
     "available": len(rows) > 0,
     "metered": metered,
 }, ensure_ascii=False))

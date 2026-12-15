@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sqlite3
+import unicodedata
 from urllib.parse import quote
 
 ZDIR = os.environ.get("ASAHI_ZOTERO_DIR") or os.path.expanduser("~/Zotero")
@@ -116,9 +117,16 @@ def creators(last):
   return " & ".join(last)
 
 
+def fold(s):
+  """Lowercase without accents (idea: omarchy #22660): "scholkopf" finds Schölkopf without dead keys; casefold: ß → ss."""
+  if s.isascii():   # most rows: no NFKD pass
+    return s.lower()
+  return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).casefold()
+
+
 def search(query, limit, text=False):
   db = sqlite3.connect(f"file:{quote(ZDIR + '/zotero.sqlite')}?immutable=1&mode=ro", uri=True)
-  words = query.lower().split()
+  words = fold(query).split()
   phrase = " ".join(words)
   rows = load(db)
   hits = []
@@ -126,15 +134,16 @@ def search(query, limit, text=False):
     year = r.get("date", "")[:4]
     r["year"] = year if year.isdigit() and year != "0000" else ""
     hay = " ".join([r.get("title", ""), " ".join(r["names"]), r["year"], r.get("citationKey", ""), r.get("DOI", ""), r.get("url", "")])
+    hay = fold(hay) if words else ""   # once per row, not per word
     if not words:   # recent: newest added first
       hits.append(((r["added"],), r))
-    elif all(w in hay.lower() for w in words):
-      first = r["last"][0].lower() if r["last"] else ""
-      hits.append(((phrase in r.get("title", "").lower(), first in words, r["year"]), r))
+    elif all(w in hay for w in words):
+      first = fold(r["last"][0]) if r["last"] else ""
+      hits.append(((phrase in fold(r.get("title", "")), first in words, r["year"]), r))
   hits.sort(key=lambda h: h[0], reverse=True)
   top = [r for _, r in hits[:limit]]
   if text and (len(words) > 1 or len(phrase) >= 5) and os.path.isfile(ZDIR + "/fulltext.sqlite"):
-    top += in_text(db, rows, phrase, {r["id"] for r in top})
+    top += in_text(db, rows, " ".join(query.lower().split()), {r["id"] for r in top})   # as typed: the index folds itself, snippets are literal
   out = []
   details(db, top)
   for r in top:

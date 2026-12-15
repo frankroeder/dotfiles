@@ -380,7 +380,10 @@ ok("chipFresh" in qml_src, "Ccu.qml dims a stale chip")
 ok("stale, last ok" in qml_src, "Ccu.qml popup marks a stale card with last-ok")
 ok("stale, last refresh failed" in qml_src, "Ccu.qml popup falls back when no last-ok")
 ok("onEntered" not in qml_src, "Ccu.qml does not refresh on hover")
-ok("5 * 60 * 1000" in qml_src, "Ccu.qml polls usage every 5 min")
+# One asahi-ccu run per 5 min feeds every bar (BarData), not a Process per bar.
+bar_data = (qml.parent.parent.parent.parent / "services" / "BarData.qml").read_text()
+ok("5 * 60 * 1000" in bar_data and "refreshCcu" in bar_data and "Services.BarData.refreshCcu()" in qml_src and "ccuProc" not in qml_src,
+   "usage polled every 5 min once for all bars (BarData)")
 ok("interval: 10000" in qml_src, "Ccu.qml still rotates chips every 10s")
 ok("usageColor" in qml_src, "Ccu.qml keeps absolute usage bands")
 ok("nextChip" in qml_src, "Ccu.qml still rotates chips")

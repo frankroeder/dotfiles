@@ -78,7 +78,39 @@ Scope {
     resultsList.currentIndex = i
     root.selectedIndex = i
   }
-  property int deVersion: 0
+  // Rows glide to their new slot while typing (keys ≥ 150 ms apart, same category, plain search, no reduced motion), on the
+  // card's size curve; a shorter list keeps the card's old geometry until the glide ends, then shrinks. FLIP: the list lays
+  // out at once and each row that was on screen is drawn from where it was. Rows that were not on screen (or would cross
+  // another) wait for the glide, then fade in place.
+  property double typedAt: 0
+  property string typedKind: ""
+  property var glideGeom: null
+  Timer { id: glideTimer; interval: Style.menuAnimMs; onTriggered: root.glideGeom = null }
+  function rowKey(d) { return d.modelData.id || d.dName }   // System rows and category nav rows carry no id
+  function shownRows() {   // row key → drawn y of the rows on screen (view px: listToTop may scroll before the glide)
+    const m = {}, top = resultsList.contentY, bottom = top + resultsList.height
+    for (let i = 0; i < resultsList.count; i++) {
+      const d = resultsList.itemAtIndex(i)
+      if (d && d.glideIn > 0 && d.y + d.glideY + d.height > top && d.y + d.glideY < bottom) m[root.rowKey(d)] = d.y + d.glideY - top
+    }
+    return m
+  }
+  function glideRows(from, geom) {   // from: shownRows() before the change, null = snap; geom: launcherGeom before it
+    resultsList.forceLayout()
+    const rows = []
+    for (let i = 0; i < resultsList.count; i++) { const d = resultsList.itemAtIndex(i); if (d) rows.push(d) }
+    // Of the rows that were on screen, the longest run that keeps its order glides (no two rows cross); the rest wait.
+    const kept = from ? rows.filter(d => root.rowKey(d) in from) : []
+    const y0 = kept.map(d => from[root.rowKey(d)]), run = kept.map(() => 1), back = kept.map(() => -1)
+    for (let i = 0; i < kept.length; i++)
+      for (let j = 0; j < i; j++) if (y0[j] < y0[i] && run[j] >= run[i]) { run[i] = run[j] + 1; back[i] = j }
+    const glides = new Map()
+    for (let i = run.indexOf(Math.max(...run)); i >= 0; i = back[i]) glides.set(kept[i], y0[i] + resultsList.contentY - kept[i].y)
+    for (const d of rows) d.glide(glides.get(d) || 0, !!from && !glides.has(d), !from)
+    if (from) root.syncResultCount()   // the card's height starts on the glide's frame
+    root.glideGeom = from && root.freeGeom.cardHeight < geom.cardHeight ? geom : null
+    if (from) glideTimer.restart(); else glideTimer.stop()
+  }
   property int dictVersion: 0
   property string dictStatus: ""
   property string dictPendingTerm: ""
@@ -349,7 +381,8 @@ Scope {
     return 1920
   }
   readonly property bool compactLauncher: !root.quickMode && !root.sideActive
-  readonly property var launcherGeom: LauncherGeom.launcherLayout({
+  readonly property var launcherGeom: root.glideGeom || root.freeGeom
+  readonly property var freeGeom: LauncherGeom.launcherLayout({
     screenH: root.launcherScreenH,
     screenW: root.launcherScreenW,
     look: Style.uiScale,
@@ -1261,7 +1294,7 @@ Scope {
         return n + " commands · cluster live"
       }
       if (root.categoryFilter === "App") {
-        const n = (DesktopEntries.applications.values || []).filter(d => !d.noDisplay && !root.isHiddenApp(d)).length
+        const n = root.deApps.filter(d => !d.noDisplay && !root.isHiddenApp(d)).length
         return c + " " + matches + " · " + n + " total"
       }
       if (root.categoryFilter === "Actions") {
@@ -1283,7 +1316,7 @@ Scope {
       return c + " " + matches + " · " + n + " total"
     }
     if (qq.length === 0) {
-      const total = (root.launcherItems || []).length + (DesktopEntries.applications.values || []).length
+      const total = (root.launcherItems || []).length + root.deApps.length
       return c + " entries · " + total + " total"
     }
     return c + " " + matches
@@ -1298,9 +1331,6 @@ Scope {
   onDictVersionChanged: root.resetDictSelection()
   onZotVersionChanged: if (resultsList && root.zotTerm(root.query)) { resultsList.currentIndex = 0; resultsList.positionViewAtBeginning() }
   onFileVersionChanged: { root.resetFileSelection(); if (root.fileMode) Qt.callLater(root.updateFilePreview) }
-  // App-dir changes only matter for the app list; in Quick mode the reset would destroy the open
-  // pane mid-action (Wi-Fi connect, BT pair, display revert).
-  onDeVersionChanged: if (!root.quickMode) { if (resultsList) resultsList.currentIndex = 0; root.selectedIndex = 0 }
   onShouldShowChanged: {
     if (root.shouldShow) {
       tmState.reload()   // rail dot: the backup state as of this open
@@ -1319,6 +1349,9 @@ Scope {
   }
 
   onCategoryFilterChanged: {
+    // The next text change snaps (goUp, Escape home, leaving Quick change the rows without a typed key): no kind is "\n".
+    root.typedKind = "\n"
+    if (glideTimer.running) root.glideRows(null, null)   // snap: a glide's held card size must not carry into another mode
     // openQuick picks its pane first: entering Quick on index 0 would build the Hub just to drop it.
     const start = root.categoryFilter === "Quick" ? root.quickStartIndex : 0
     root.quickStartIndex = 0
@@ -2178,7 +2211,7 @@ Scope {
   }
 
   // `#` Zotero search (asahi-zotero: zotero.sqlite read-only), 250 ms debounce like the file search. The last rows stay up
-  // while a newer term runs (`stale`: Enter waits for this term's); Enter opens the PDF (else the item in Zotero),
+  // while a newer term runs (`stale`: Enter is ignored until this term's land); Enter opens the PDF (else the item in Zotero),
   // Shift+Enter copies \cite{citekey}.
   function zotTerm(q) {
     const value = (q || "").trim()
@@ -2411,9 +2444,20 @@ Scope {
     onLoadFailed: root.parseWebsearchConfig("")
   }
 
+  // Quickshell rescans the app dirs on any create / rename in them or their parents (~ included) and sends this after
+  // each scan, mostly with the same apps: entries two data dirs share (flatpak links in ~/.local/share/applications)
+  // come back as new objects, each a remove + insert on `applications.values`. Bindings read `deApps`, the list as of
+  // the last finished scan: the in-between lists moved the selection, and a reset to the first row ran on every scan.
+  // filteredApps matches rows by id, so the selection stays; the icon index only rescans when the apps or icons changed.
+  property var deApps: []
+  property string deIds: ""
   Connections {
     target: DesktopEntries
-    function onApplicationsChanged() { root.deVersion++; iconIndexDebounce.restart() }
+    function onApplicationsChanged() {
+      root.deApps = DesktopEntries.applications.values || []
+      const ids = root.deApps.map(d => d.id + " " + d.icon).sort().join("\n")   // an update may rename its Icon=
+      if (ids !== root.deIds) { root.deIds = ids; iconIndexDebounce.restart() }
+    }
   }
 
   // --- Icon fallback index: one find over the XDG icon dirs into name -> path.
@@ -2424,7 +2468,10 @@ Scope {
       'IFS=":"; for d in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do dirs="$dirs $d/icons"; done; unset IFS;',
       '{ for ext in svg png; do',
       '  for base in $dirs; do',
-      '    [ -d "$base" ] && find "$base" \\( -path "*/apps/*" -o -path "*/devices/*" \\) -name "*.$ext" 2>/dev/null;',
+      // Own icon dirs skip dangling links (RPM-era grok-bot.png links: first seen won, "Cannot open"); a stat per link
+      // in /usr/share took the scan from 0.2 to 1.1 s.
+      '    x=; case $base in "$HOME"/*) x="-xtype f";; esac;',
+      '    [ -d "$base" ] && find "$base" \\( -path "*/apps/*" -o -path "*/devices/*" \\) -name "*.$ext" $x 2>/dev/null;',
       '  done;',
       '  find /usr/share/pixmaps -maxdepth 1 -name "*.$ext" 2>/dev/null;',
       'done; } | awk -F/ \'{ n = $NF; sub(/\\.[^.]*$/, "", n); if (!(n in seen)) { seen[n] = 1; print } }\''
@@ -2598,7 +2645,7 @@ Scope {
   readonly property string activeId: String(ToplevelManager.activeToplevel?.appId || "").toLowerCase()
   function appKeys(d) {
     const out = []
-    for (const s of [d.id, d.startupClass]) {
+    for (const s of [d?.id, d?.startupClass]) {
       const k = String(s || "").toLowerCase()
       if (k) out.push(k, k.split(".").pop())
     }
@@ -2674,7 +2721,10 @@ Scope {
     function onValuesChanged() { root.maybeFinishLaunchFeedback() }
   }
 
-  Component.onCompleted: iconIndexScan.running = true
+  Component.onCompleted: {
+    root.deApps = DesktopEntries.applications.values || []
+    iconIndexScan.running = true
+  }
 
   function parseWebsearchConfig(text) {
     try {
@@ -2691,7 +2741,7 @@ Scope {
   // Default browser (xdg-open) first, then every WebBrowser desktop entry (gtk-launch fills %u, flatpak too).
   function urlResults(url) {
     const out = [{ id: "url", name: url, comment: "Enter to open in default browser", icon: "󰖟", special: "url", url: url }]
-    for (const a of DesktopEntries.applications.values || []) {
+    for (const a of root.deApps) {
       if (a.noDisplay || root.isHiddenApp(a) || (a.categories || []).indexOf("WebBrowser") < 0) continue
       out.push({ id: "url-" + a.id, name: a.name, comment: url, icon: "󰖟", rawIcon: a.icon || "", special: "url", url: url, app: a.id })
     }
@@ -2883,7 +2933,7 @@ Scope {
       const it = {
         id: "win-" + w.address, title: w.title || app, comment: app, accessory: w.workspace ? "ws " + w.workspace.name : "",
         rawIcon: de ? (de.icon || "") : "", glyph: de ? "" : "󰖯", category: "Windows", special: "window", address: w.address,
-        _t: (w.title || "").toLowerCase(), _k: (app + " " + cls).toLowerCase()
+        _t: Data.fold(w.title), _k: Data.fold(app + " " + cls)
       }
       if (terms.length === 0 || root.scoreItem(it, terms) > 0) out.push(it)
     }
@@ -2916,8 +2966,8 @@ Scope {
         copy: e.g,
         category: "Emoji",
         special: "emoji",
-        _t: (e.n || "").toLowerCase(),
-        _k: (e.k || "").toLowerCase(),
+        _t: Data.fold(e.n),
+        _k: Data.fold(e.k),
         _c: "emoji"
       })
     }
@@ -2979,8 +3029,8 @@ Scope {
       command: a.command || [],
       query: a.query || "",
       toggle: a.toggle || "",
-      _t: (a.name || "").toLowerCase(),
-      _k: ((a.key || "") + " " + (a.aliases || []).join(" ")).toLowerCase()
+      _t: Data.fold(a.name),
+      _k: Data.fold((a.key || "") + " " + (a.aliases || []).join(" "))
     }
   }
 
@@ -2995,8 +3045,8 @@ Scope {
       special: "doc",
       url: e.url,
       prefix: e.prefix,
-      _t: (e.name || "").toLowerCase(),
-      _k: ((e.prefix || "") + " " + (e.description || "")).toLowerCase(),
+      _t: Data.fold(e.name),
+      _k: Data.fold((e.prefix || "") + " " + (e.description || "")),
       _c: "websearch"
     }
   }
@@ -3041,9 +3091,12 @@ Scope {
   }
 
   readonly property var queryTokens: {
-    const q = (root.query || "").trim().toLowerCase()
+    const q = Data.fold(root.query).trim()
     return q.length === 0 ? [] : q.split(/\s+/)
   }
+
+  // The terms a row name can show: a leading category prefix (">", ":", "#", …) is no letter of a name.
+  readonly property var markTokens: root.queryTokens.map((t, i) => i === 0 ? t.replace(/^[>,:?@;#=!~]/, "") : t).filter(t => t !== "")
 
   readonly property var navRows: Data.categoryNav
 
@@ -3070,7 +3123,7 @@ Scope {
   }
 
   function computeFiltered() {
-    root.deVersion; root.dictVersion; root.fileVersion; root.zotVersion; root.webVersion; root.appUsageVersion
+    root.dictVersion; root.fileVersion; root.zotVersion; root.webVersion; root.appUsageVersion
     root.hiddenVersion; root.nightVersion; root.keysVersion; root.appActionsOn; root.pinnedApps; root.nowPlayingOn
 
     const tokens = root.queryTokens
@@ -3140,13 +3193,13 @@ Scope {
 
     // desktops ONLY for root search (tokens>0 && no drill or App) + App drill (per review)
     if ((tokens.length > 0 && (filter === "" || filter === "App")) || filter === "App") {
-      const vals = DesktopEntries.applications.values || []
+      const vals = root.deApps
       for (let i = 0; i < vals.length; i++) {
         const a = vals[i]
         if (a.noDisplay || root.isHiddenApp(a)) continue
-        const t = String(a.name || "").toLowerCase()
+        const t = Data.fold(a.name)
         const kws = Data.desktopKeywords(a)
-        const k = String((a.genericName || "") + " " + (a.comment || "") + " " + kws + " " + (a.id || "")).toLowerCase()
+        const k = Data.fold((a.genericName || "") + " " + (a.comment || "") + " " + kws + " " + (a.id || ""))
         const aid = "app-" + (a.id || a.name || i)
         pool.push({
           id: aid, title: a.name, accessory: root.isPinned(a) ? "󰐃 APP" : "APP",
@@ -3164,7 +3217,7 @@ Scope {
           if (!act || !act.name) continue
           pool.push({
             id: aid + "-action-" + j, title: act.name + " · " + a.name, accessory: "ACTION",
-            _t: String(act.name).toLowerCase(), _k: t + " " + k, _c: "app",
+            _t: Data.fold(act.name), _k: t + " " + k, _c: "app",
             category: "App", icon: "󰀻", rawIcon: act.icon || a.icon || "", special: "app-action", raw: a, action: act
           })
         }
@@ -3181,7 +3234,7 @@ Scope {
       if (filter !== "" && filter !== "Quick") {
         if (filter === "App") {
           const tail = []
-          let allApps = (DesktopEntries.applications.values || []).filter(d => !d.noDisplay && !root.isHiddenApp(d))
+          let allApps = root.deApps.filter(d => !d.noDisplay && !root.isHiddenApp(d))
           allApps = allApps.sort((a, b) => {
             if (root.pinRank(a) !== root.pinRank(b)) return root.pinRank(a) - root.pinRank(b)
             const au = root.appScore(a); const bu = root.appScore(b)
@@ -3381,7 +3434,6 @@ Scope {
     id: filteredApps
     objectProp: "id"
     values: {
-      root.deVersion
       root.dictVersion
       root.fileVersion
       root.zotVersion
@@ -3660,6 +3712,7 @@ Scope {
             }
 
             onTextChanged: {
+              const from = root.shownRows(), geom = root.launcherGeom   // before the query moves the rows
               root.openWithPath = ""   // typing goes back to the files
               if (!root.calcHistLock) root.calcHistIndex = -1
               root.query = root.argArmed ? ArgCommands.join(root.argCommand, text) : text
@@ -3699,6 +3752,12 @@ Scope {
               root.scheduleZotLookup()
               root.listToTop()   // an unchanged row set sends no valuesChanged: the power-warn skip runs here too
               if (root.fileMode) root.updateFilePreview()
+              const kind = root.categoryFilter + (root.isPrefixSpecial(shown) ? shown.trim().charAt(0) : "")
+              const slow = Date.now() - root.typedAt >= 150 && kind === root.typedKind && !root.isPrefixSpecial(shown)
+                && !Style.reduceMotion && root.chromeReveal === 1
+              root.typedAt = Date.now()
+              root.typedKind = kind
+              if (slow || glideTimer.running) root.glideRows(slow ? from : null, geom)
             }
 
             Keys.onEscapePressed: root.handleEscape()
@@ -3887,14 +3946,14 @@ Scope {
               highlight: Menu.MenuStretchPill {
                 radius: Style.menuSelRadius
                 animate: root.chromeReveal === 1   // snaps while the card opens (slid from the last row to row 0)
-                opacity: resultsList.currentItem ? resultsList.currentItem.enterT : 1   // arrives with its row
+                opacity: resultsList.currentItem ? resultsList.currentItem.enterT * resultsList.currentItem.glideIn : 1   // with its row
                 width: resultsList.rowW
                 targetTop: resultsList.currentItem ? resultsList.currentItem.y + resultsList.currentItem.capH + 1 : 0
                 targetBottom: resultsList.currentItem ? resultsList.currentItem.y + resultsList.currentItem.height - 1 : 0
               }
 
-              // Deferred: launcherGeom's tallRows reads filteredApps.values, whose diff changes this count, so a write here landed
-              // inside launcherGeom's own evaluation ("Binding loop detected for property launcherGeom", leaving Windows mode).
+              // Deferred: freeGeom's tallRows reads filteredApps.values, whose diff changes this count, so a write here landed
+              // inside freeGeom's own evaluation (a binding loop on the launcher geometry, leaving Windows mode).
               onCountChanged: if (!root.quickMode) Qt.callLater(root.syncResultCount)
               // Hidden in Quick, where selectedIndex is the rail's: its model reset wrapped deck index 8+
               // (Storage, Backup, Clipboard; Super+Ctrl+R / V opened Dashboard, Screenshots, Media instead).
@@ -3922,10 +3981,27 @@ Scope {
                 Accessible.name: dName
 
                 property real enterT: 1
-                opacity: enterT
-                transform: Translate { y: Math.round((1 - delegateRoot.enterT) * 16) }
+                // Typing glide (root.glideRows): drawn glideY off its slot, easing to 0; glideIn hides a row until the glide ends.
+                property real glideY: 0
+                property real glideIn: 1
+                function glide(dy, wait, snap) {
+                  glideAnim.stop()
+                  glideY = dy
+                  if (dy) glideAnim.start()
+                  if (wait && glideIn > 0) { glideIn = 0; glideInAnim.restart() }   // a pending wait runs on (steady typing)
+                  if (snap) { glideInAnim.stop(); glideIn = 1 }
+                }
+                Menu.MenuAnim { id: glideAnim; target: delegateRoot; property: "glideY"; to: 0; effects: true }
+                SequentialAnimation {
+                  id: glideInAnim
+                  PauseAnimation { duration: Style.menuAnimMs }
+                  NumberAnimation { target: delegateRoot; property: "glideIn"; to: 1; duration: Style.menuStateMs }
+                }
+                opacity: enterT * glideIn
+                transform: Translate { y: Math.round((1 - delegateRoot.enterT) * 16 + delegateRoot.glideY) }
                 function enter() { if (delegateRoot.index < 12) { delegateRoot.enterT = 0; rowEnter.restart() } }
-                Component.onCompleted: if (root.cascadeNow()) delegateRoot.enter()
+                // A row made while rows glide (the list grew on the card's new height) waits and fades in like the others.
+                Component.onCompleted: if (root.cascadeNow()) delegateRoot.enter(); else if (glideTimer.running) delegateRoot.glide(0, true, false)
                 Connections { target: root; function onOpenGenChanged() { if (root.cascadeNow()) delegateRoot.enter() } }
                 SequentialAnimation {
                   id: rowEnter
@@ -4018,8 +4094,11 @@ Scope {
 
                     Text {
                       Layout.fillWidth: true
-                      textFormat: Text.PlainText
-                      text: delegateRoot.dName
+                      // The typed letters in the accent where they sit in the name (idea: end-4); escaped, else plain.
+                      readonly property string marked: root.markTokens.length
+                        ? Data.markMatch(delegateRoot.dName, root.markTokens, Style.m3primary) : ""
+                      textFormat: marked !== "" ? Text.StyledText : Text.PlainText
+                      text: marked !== "" ? marked : delegateRoot.dName
                       color: Style.m3onSurface
                       font.pixelSize: root.fontPx(14)
                       font.family: root.uiSans

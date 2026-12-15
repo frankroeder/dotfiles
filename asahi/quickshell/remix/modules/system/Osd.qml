@@ -242,6 +242,7 @@ Scope {
   PanelWindow {
     visible: root.visible || osdCard.opacity > 0   // mapped until the exit faded it (no unmap / remap ghost)
     focusable: false
+    mask: Region {}   // no input: a click under the card reaches the window beneath (it has nothing to click)
     color: "transparent"
     screen: root.osdScreen
     exclusionMode: ExclusionMode.Ignore

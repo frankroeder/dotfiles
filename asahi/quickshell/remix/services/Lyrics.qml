@@ -11,7 +11,8 @@ import "lyrics.js" as LyricsJs
 Singleton {
   id: root
 
-  // {trackId, title, artist, synced, lines: [{t, text}]}; null until the app sent its first one.
+  // {trackId, title, artist, synced, lines: [{t, e, text, words: [{t, e, text}]}]} (`e`, `words` where the TTML has them);
+  // null until the app sent its first one.
   property var rec: null
   // MediaCard strip on / off: one word in ~/.local/state/asahi/media-lyrics (on | off; missing = on).
   property bool enabled: true
@@ -22,7 +23,7 @@ Singleton {
   readonly property bool available: root.appleMusic && root.rec !== null
   // MusicKit fills the Media Session from the same item, so title and artist match the MPRIS ones.
   readonly property bool current: root.available && root.rec.title === Players.title && root.rec.artist === Players.artist
-  readonly property var lines: root.current ? root.rec.lines || [] : []
+  readonly property var lines: root.current ? LyricsJs.withBreaks(root.rec.lines || [], 5) : []
   readonly property bool synced: root.current && root.rec.synced === true && root.lines.length > 0
   // MediaCard's strip: kept up to 4 s while a new track's record is on its way (no jump between tracks), gone for a
   // track without lyrics (its record has no lines) or whose record never matches (titles differ: no empty strip).
@@ -38,6 +39,7 @@ Singleton {
   Timer { id: waitT; interval: 4000; onTriggered: root.waiting = false }
   readonly property bool shown: root.available && root.enabled && (root.current ? root.lines.length > 0 : root.waiting)
   function indexAt(s) { return LyricsJs.indexAt(root.lines, s) }
+  function sungShare(line, s, width) { return LyricsJs.sungShare(line, s, width) }
 
   FileView {
     path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-apple-music-lyrics.json"

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Services.Mpris
 import Quickshell.Widgets
@@ -81,28 +82,43 @@ Rectangle {
   Timer { id: seekHold; interval: 1000; onTriggered: card.heldPos = -1 }
 
   // Upstream IconButton look: surface0 rounded square; prev/next glyph subtext0 → text on hover,
-  // play text → accent on hover. `active` (shuffle / loop on) tints the glyph.
+  // play text → accent on hover. `active` (shuffle / loop on) tints the glyph. Play says the state by shape
+  // (end-4): paused = tonal circle, playing = solid accent squircle. Every button answers a press (layer + give).
   component CtlBtn: Rectangle {
+    id: btn
     property string icon
     property int size: 32
     property bool primary: false
     property bool active: false
     property bool available: true
+    readonly property bool down: btnMa.pressed
+    readonly property bool solid: primary && card.playing
     signal clicked()
-    implicitWidth: size; implicitHeight: size; radius: Style.radius
-    color: primary ? Qt.alpha(card.accent, btnMa.containsMouse ? 0.28 : 0.18)
+    implicitWidth: size; implicitHeight: size
+    radius: primary && !card.playing ? size / 2 : primary ? Style.menuRadiusMd : Style.radius
+    Behavior on radius { enabled: card.live; Menu.MenuAnim { fast: true } }   // play / pause also flips while hidden
+    scale: down && !Style.reduceMotion ? 0.94 : 1
+    Behavior on scale { Menu.MenuAnim { fast: true } }
+    color: solid ? card.accent : primary ? Qt.alpha(card.accent, btnMa.containsMouse ? 0.28 : 0.18)
       : btnMa.containsMouse ? Style.m3containerHigh : Style.m3container
     opacity: available ? 1 : 0.35
-    Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
+    Behavior on color { enabled: card.live; ColorAnimation { duration: Style.menuStateMs } }
+    Rectangle {
+      anchors.fill: parent; radius: parent.radius
+      color: Style.m3statePress
+      opacity: btn.down ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
+    }
     Text {
       anchors.centerIn: parent
       text: parent.icon
-      color: parent.active ? card.accent
+      color: parent.solid ? Style.menuOnAccent
+        : parent.active ? card.accent
         : parent.primary ? card.accent
         : btnMa.containsMouse ? Style.m3onSurface : Style.m3onSurfaceVariant
       font.family: Style.fontMono
       font.pixelSize: Math.round(parent.size * (parent.primary ? 0.42 : 0.38))
-      Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
+      Behavior on color { enabled: card.live; ColorAnimation { duration: Style.menuStateMs } }
     }
     MouseArea {
       id: btnMa
@@ -412,8 +428,8 @@ Rectangle {
     Transport { Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: card.px(8) }
   }
 
-  // Lyrics: three fixed rows (the card never jumps with the text), the sung line in the middle in the accent; a line
-  // change scrolls one row, a click seeks to the line. Unsynced lyrics: plain rows, the wheel reads on.
+  // Lyrics: three fixed rows (the card never jumps with the text), the sung line in the middle in the accent (word-timed:
+  // filling word by word); a line change scrolls one row, a click seeks to the line. Unsynced lyrics: plain rows.
   ListView {
     id: lyr
     readonly property real rowH: card.px(22)
@@ -427,18 +443,23 @@ Rectangle {
     boundsBehavior: Flickable.StopAtBounds
     currentIndex: -1
     model: Services.Lyrics.lines
-    // Before the first line it waits in the bottom row.
+    // Before the first row (no intro break) it waits in the bottom row.
     contentY: Services.Lyrics.synced ? (lyr.cur - 1) * lyr.rowH : 0
     Behavior on contentY { enabled: card.live; NumberAnimation { duration: Style.reduceMotion ? 0 : 320; easing.type: Easing.OutCubic } }
     delegate: Text {
+      id: row
       required property var modelData
       required property int index
       readonly property bool now: index === lyr.cur
+      // Word-timed current line: the sung share of its width (Services.Lyrics.sungShare), -1 otherwise. Aimed one 250 ms
+      // tick ahead while the fill glides there (fillB), so it lands on time instead of a tick late.
+      readonly property real sung: now && modelData.words
+        ? Services.Lyrics.sungShare(modelData, card.pos + (fillB.enabled && card.playing ? 0.25 : 0), s => rowFm.advanceWidth(s)) : -1
       width: lyr.width; height: lyr.rowH
       horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
       textFormat: Text.PlainText
-      text: modelData.text
-      color: now ? card.accent : Style.m3onSurfaceVariant
+      text: modelData.text   // a break row has none (its ring below)
+      color: !now ? Style.m3onSurfaceVariant : sung >= 0 ? Qt.alpha(Style.m3onSurface, 0.6) : card.accent
       opacity: now || !Services.Lyrics.synced ? 1 : 0.6
       scale: now || !Services.Lyrics.synced ? 1 : 0.92
       font.family: Style.menuSans; font.pixelSize: card.px(14); font.weight: now ? Font.DemiBold : Font.Medium
@@ -446,6 +467,47 @@ Rectangle {
       elide: Text.ElideRight
       Behavior on color { ColorAnimation { duration: Style.menuAnimMs } }
       Behavior on scale { NumberAnimation { duration: Style.reduceMotion ? 0 : 250; easing.type: Easing.OutCubic } }
+      FontMetrics { id: rowFm; font: row.font }
+      // The sung part: an accent copy over the unsung ink, clipped at the sung share of the drawn (fitted) width; only the
+      // colour edge moves.
+      Item {
+        clip: true
+        visible: row.sung >= 0
+        height: row.height
+        width: row.sung < 0 ? 0 : (row.width - row.contentWidth) / 2 + row.sung * row.contentWidth
+        Behavior on width { id: fillB; enabled: card.live && !Style.reduceMotion; NumberAnimation { duration: 250 } }
+        Text {
+          width: row.width; height: row.height
+          horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+          textFormat: Text.PlainText
+          text: row.text
+          color: card.accent
+          font: row.font
+          fontSizeMode: Text.HorizontalFit; minimumPixelSize: row.minimumPixelSize
+          elide: Text.ElideRight
+        }
+      }
+      // An instrumental break: a ring that fills once over it (no loop), the next line waiting below.
+      Shape {
+        id: brkRing
+        readonly property real share: parent.now
+          ? Math.max(0, Math.min(1, (card.pos - parent.modelData.t) / (parent.modelData.e - parent.modelData.t))) : 0
+        visible: !!parent.modelData.brk
+        anchors.centerIn: parent
+        width: card.px(14); height: width
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+          fillColor: "transparent"; strokeColor: Qt.alpha(card.accent, 0.25); strokeWidth: 2
+          PathAngleArc { centerX: brkRing.width / 2; centerY: brkRing.height / 2; radiusX: brkRing.width / 2 - 1; radiusY: radiusX; sweepAngle: 360 }
+        }
+        ShapePath {
+          fillColor: "transparent"; strokeColor: card.accent; strokeWidth: 2; capStyle: ShapePath.RoundCap
+          PathAngleArc {
+            centerX: brkRing.width / 2; centerY: brkRing.height / 2; radiusX: brkRing.width / 2 - 1; radiusY: radiusX
+            startAngle: -90; sweepAngle: 360 * brkRing.share
+          }
+        }
+      }
       MouseArea {
         anchors.fill: parent
         enabled: Services.Lyrics.synced && !!(card.p && card.p.canSeek)

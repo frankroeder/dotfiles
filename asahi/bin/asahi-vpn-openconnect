@@ -27,7 +27,9 @@ trap 'rm -f "$err"' EXIT
 if ! out=$(openconnect "${args[@]}" "$gw" 2>"$err"); then
   # The server's own words ("Login failed."), not openconnect's connection chatter. No form = never reached the server.
   msg=$(grep -v -E '^(POST |GET |Connected |SSL negotiation|XML POST|Please enter|Username:|Password:|User input required|Failed to complete authentication)' "$err" | tail -n 2 || true)
-  if grep -q '^Please enter' "$err"; then
+  # Only the server's refusal re-asks: a second form (group, second factor: "User input required") or a link that
+  # dropped after the form also fails under --non-inter, and asking for the password again would loop.
+  if grep -qi '^Login failed' "$err"; then
     echo "${msg:-Login failed}" >&2
     exit 2
   fi

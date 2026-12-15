@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import "../menu" as Menu
 import "../launcher/launcher_layout.js" as LauncherGeom
 import "../../"
+import "../../services" as Services
 
 Scope {
   id: root
@@ -121,10 +122,12 @@ Scope {
           const data = JSON.parse(text || "{}")
           root.packages = data.packages || []
           root.metered = !!data.metered
+          const bytes = data.downloadBytes || 0   // what the listed updates download (dnf's sizes + Flatpak's)
           if (data.error === "empty-query") root.status = "Type a package name"
           else if (data.error) root.status = "Query failed: " + data.error
           else if (root.packages.length === 0) root.status = "No packages"
           else root.status = root.packages.length + (root.packages.length === 1 ? " package" : " packages")
+            + (bytes > 0 ? " · " + Services.Recorder.fmtBytes(bytes) + " to download" : "")   // "120.5 MiB", like dnf
         } catch (e) {
           root.packages = []
           root.status = "Parse failed"
@@ -324,7 +327,9 @@ Scope {
                   Text {
                     Layout.fillWidth: true
                     visible: text !== ""
-                    text: pkgRow.modelData.summary || pkgRow.modelData.repo || ""
+                    text: pkgRow.modelData.summary
+                      || [pkgRow.modelData.repo, pkgRow.modelData.size > 0 ? Services.Recorder.fmtBytes(pkgRow.modelData.size) : ""]
+                      .filter(x => x).join(" · ")
                     textFormat: Text.PlainText
                     color: Style.m3onSurfaceVariant
                     font.family: Style.menuSans; font.pixelSize: root.px(10)

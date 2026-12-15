@@ -31,7 +31,9 @@ send_file
 dir=$(dirname "$scheme")
 base=$(basename "$scheme")
 mkdir -p "$dir"
-inotifywait -q -m -e close_write,moved_to,create --format '%f' "$dir" | while read -r file; do
+# pdeathsig: a host killed outright (SIGKILL: no EXIT trap) took inotifywait with it only at its next write (one
+# outlived its host by a day).
+setpriv --pdeathsig TERM inotifywait -q -m -e close_write,moved_to,create --format '%f' "$dir" | while read -r file; do
   if [ "$file" = "$base" ]; then
     send_file
   fi

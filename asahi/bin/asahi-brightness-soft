@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Software brightness for a Hyprland output with no DDC (Asahi HDMI).
-# Usage: asahi-brightness-soft <monitor> raise|lower|+1|-1
+# Usage: asahi-brightness-soft <monitor> raise|lower|+1|-1|<percent>   (a percent: the Monitors pane slider)
 
 set -euo pipefail
 
@@ -25,7 +25,10 @@ read_current() {
   esac
 }
 
-target=$(step_percent "$(read_current)" "$step" 1) || exit 1
+case "$step" in
+  "" | *[!0-9]*) target=$(step_percent "$(read_current)" "$step" 1) || exit 1 ;;
+  *) target=$((10#$step < 1 ? 1 : 10#$step > 100 ? 100 : 10#$step)) ;;
+esac
 printf '%s\n' "$target" >"$state_file"
 
 qs -c remix ipc call dim set "$monitor" "$target" >/dev/null 2>&1 || true

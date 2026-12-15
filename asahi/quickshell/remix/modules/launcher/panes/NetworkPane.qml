@@ -395,11 +395,14 @@ Item {
     quickNetworkRoot.vpnSummary = QuickModels.nmSummary(runnable)
     quickNetworkRoot.maybeFetchPublicIp()
     // IPC `launcher vpnSignIn <uuid>` (the "VPN dropped" card): that profile's login, once it is listed (the first
-    // calls, from the tool checks, have no profiles yet).
+    // calls, from the tool checks, have no profiles yet). While a VPN action runs, tapVpn would drop it: the refresh
+    // after that action picks the request up.
     const signIn = root.vpnSignInUuid ? targets.find(t => t.uuid === root.vpnSignInUuid) : null
-    if (signIn) {
+    if (signIn && !quickNetworkRoot.vpnBusy) {
       root.vpnSignInUuid = ""
-      if (!signIn.active) quickNetworkRoot.tapVpn(signIn)
+      // Its login card already up (a refused login's re-ask, a second Reconnect): keep what is typed there.
+      const asking = quickNetworkRoot.showPasswordPrompt && quickNetworkRoot.vpnPrompt && quickNetworkRoot.vpnPrompt.uuid === signIn.uuid
+      if (!signIn.active && !asking) quickNetworkRoot.tapVpn(signIn)
     }
   }
   Connections {   // asked while the pane is open: read the list now
@@ -437,7 +440,11 @@ Item {
   Process {
     id: vpnUserProc
     stdout: StdioCollector {
-      onStreamFinished: { quickNetworkRoot.vpnPromptUser = String(text || "").trim(); quickNetworkRoot.showPasswordPrompt = true }
+      onStreamFinished: {
+        quickNetworkRoot.vpnPromptUser = String(text || "").trim()
+        if (quickNetworkRoot.showPasswordPrompt) passDialog.resetFields()   // already open (it was the Wi-Fi card): the user lands
+        else quickNetworkRoot.showPasswordPrompt = true
+      }
     }
   }
   function submitVpnLogin(user, pass) {
@@ -694,6 +701,7 @@ Item {
           quickNetworkRoot.pendingSsid = savedCheckProc.targetSsid
           quickNetworkRoot.pendingSec = savedCheckProc.targetSec
           quickNetworkRoot.passwordError = ""
+          quickNetworkRoot.vpnPrompt = null   // a Wi-Fi prompt (an open VPN login switches over)
           quickNetworkRoot.showPasswordPrompt = true
         }
       }
@@ -716,6 +724,7 @@ Item {
         // instead; saved profiles never re-prompt (those failures must not delete their settings).
         quickNetworkRoot.pendingSsid = connectProc.targetSsid
         quickNetworkRoot.passwordError = why.message
+        quickNetworkRoot.vpnPrompt = null
         quickNetworkRoot.showPasswordPrompt = true
       } else {
         // A saved profile never prompts: a refused stored key needs Forget + rejoin.
@@ -1814,14 +1823,21 @@ Item {
     radius: Style.menuRadiusLg
     color: Style.menuDim
     visible: quickNetworkRoot.showPasswordPrompt
-    // Clear the field and hand focus back on hide; otherwise keystrokes go into the invisible input.
-    onVisibleChanged: {
+    // Fresh fields for the prompt shown (the VPN user only on a shown VPN login), focus on the first empty one.
+    function resetFields() {
       netPassInput.text = ""
-      netUserInput.text = visible ? quickNetworkRoot.vpnPromptUser : ""
+      netUserInput.text = visible && vpnMode ? quickNetworkRoot.vpnPromptUser : ""
       quickNetworkRoot.passReveal = false
       if (visible) (vpnMode && netUserInput.text === "" ? netUserInput : netPassInput).forceActiveFocus()
-      else { quickNetworkRoot.vpnPrompt = null; root.focusLauncherInput() }
     }
+    // Clear the field and hand focus back on hide; otherwise keystrokes go into the invisible input.
+    onVisibleChanged: {
+      resetFields()
+      if (!visible) { quickNetworkRoot.vpnPrompt = null; root.focusLauncherInput() }
+    }
+    // A VPN login landing on the open Wi-Fi card (a refused login's re-ask, the toast's Reconnect) or the reverse: the
+    // typed text belongs to the other prompt (a half-typed Wi-Fi passphrase went to the VPN gateway on Enter).
+    onVpnModeChanged: if (visible) resetFields()
     z: 20
     MouseArea { anchors.fill: parent; onClicked: if (netPassInput.text === "") quickNetworkRoot.showPasswordPrompt = false }
     Rectangle {

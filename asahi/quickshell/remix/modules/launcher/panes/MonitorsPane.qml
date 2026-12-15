@@ -76,7 +76,11 @@ Item {
   // (ws 1-5 → the external in monitors.lua) have no display. Reload is the way
   // back: it wipes eval'd rules and its config.reloaded hook re-runs
   // asahi-hdmi sync / monitor-scale apply / clamshell apply.
-  function unmirrorMonitors() { quickMonitorsRoot.revertLayout("Unmirroring…") }
+  // A mode pick / arrange on probation: its undo Lua would run instead of the reload (the mirror stayed).
+  function unmirrorMonitors() {
+    if (quickMonitorsRoot.revertLua && quickMonitorsRoot.blockedByRevert()) return
+    quickMonitorsRoot.revertLayout("Unmirroring…")
+  }
   // Extend = back to the configured layout: drop kept HDMI / DP positions first,
   // then reload (config.reloaded runs asahi-hdmi sync, which reads the layout file).
   // External only leaves the clamshell flag (also once kept) and the reload's clamshell apply
@@ -133,16 +137,19 @@ Item {
     revertTimer.restart()
     monDelay.restart()
   }
-  // Lua that undoes a position-only change (arrange); reload would re-modeset HDMI.
+  // Lua that undoes a position-only change (arrange) or a mode pick; reload would re-modeset HDMI.
   property string revertLua: ""
+  property var revertScale: []   // [scale, output] a reverted mode pick remembers again (asahi-monitor-scale)
   function revertLayout(status) {
     quickMonitorsRoot.keepPositions = ({})
     const clamshell = quickMonitorsRoot.revertClamshell
     const lua = quickMonitorsRoot.revertLua
+    const scale = quickMonitorsRoot.revertScale
     quickMonitorsRoot.revertClamshell = false
     quickMonitorsRoot.revertLua = ""
     quickMonitorsRoot.disarmRevert()
     quickMonitorsRoot.monStatus = status
+    if (scale.length) Quickshell.execDetached([root.binDir + "/asahi-monitor-scale", "remember"].concat(scale))
     if (lua)
       Quickshell.execDetached(["hyprctl", "eval", lua])
     else if (clamshell)
@@ -152,6 +159,7 @@ Item {
     monDelay.restart()
   }
   function disarmRevert() {
+    quickMonitorsRoot.revertScale = []
     quickMonitorsRoot.revertLeft = 0
     quickMonitorsRoot.refused = false
     revertTimer.stop()
@@ -219,6 +227,32 @@ Item {
     onTriggered: Quickshell.execDetached(["brightnessctl", "-e2", "set", quickMonitorsRoot.brightness + "%"])
   }
 
+  // ---- Externals: no DDC on Asahi, so the keys dim them with a black shade (DimOverlay; asahi-brightness-soft keeps
+  // the level per output). The same level here, from that state file (key presses show too). ----
+  readonly property string shadeFile: Quickshell.env("XDG_RUNTIME_DIR") + "/asahi-brightness/"
+    + String(quickMonitorsRoot.focusedMon ? quickMonitorsRoot.focusedMon.name : "").replace(/[^A-Za-z0-9._-]/g, "_")
+  property int shade: 100
+  FileView {
+    path: quickMonitorsRoot.shadeFile
+    watchChanges: true; printErrors: false; blockLoading: true   // the slider starts at the level, no ease from 100
+    onFileChanged: reload()
+    // A read mid-rewrite (echo / printf truncate first) is empty: keep the last level, no jump to 100.
+    onLoaded: { const v = parseInt(text(), 10); if (v > 0 && !shadeSet.running) quickMonitorsRoot.shade = v }
+    onLoadFailed: quickMonitorsRoot.shade = 100
+  }
+  property string shadeMon: ""   // the output the slider moved for (taken at the move: the selection may change within 90 ms)
+  function setShade(pct) {
+    quickMonitorsRoot.shade = pct
+    quickMonitorsRoot.shadeMon = quickMonitorsRoot.focusedMon ? quickMonitorsRoot.focusedMon.name : ""
+    if (!shadeSet.running) shadeSet.start()
+  }
+  Timer {
+    id: shadeSet
+    interval: 90
+    onTriggered: if (quickMonitorsRoot.shadeMon)   // the keys' script: state file + DimOverlay
+      Quickshell.execDetached([root.binDir + "/asahi-brightness-soft", quickMonitorsRoot.shadeMon, String(quickMonitorsRoot.shade)])
+  }
+
   // ---- Auto-brightness: Aurora's aurora-display-light (ambient light → built-in level) ----
   // Settings: ~/.config/aurora-display-lightrc (Enabled / Profile via asahi-display-auto; the service re-reads it).
   // Status: its runtime file (lux, state: holding = a level someone set, kept until the light changes ~3×).
@@ -275,7 +309,7 @@ Item {
   // ---- Resolution / refresh for the focused monitor ----
   readonly property var resolutionOpts: {
     const m = quickMonitorsRoot.focusedMon
-    return m ? QuickModels.resolutionOptions(m.availableModes, 6) : []
+    return m ? QuickModels.resolutionOptions(m.availableModes, 6, m) : []
   }
   readonly property var refreshOpts: {
     const m = quickMonitorsRoot.focusedMon
@@ -284,10 +318,24 @@ Item {
   function applyMode(w, h, hz) {
     const m = quickMonitorsRoot.focusedMon
     if (!m) { quickMonitorsRoot.monStatus = "No focused monitor"; return }
+    if (w === m.width && h === m.height && QuickModels.sameRefresh(hz, m.refreshRate)) return   // the live mode tapped
+    // A mirror takes its source's picture (its eval carries only `mirror =`), and the undo below skips mirrors.
+    if (QuickModels.isMirroring(m)) { quickMonitorsRoot.monStatus = "Unmirror first"; return }
+    if (quickMonitorsRoot.blockedByRevert()) return
     const mode = w + "x" + h + "@" + Number(hz).toFixed(2)
     // The scale must stay legal for the NEW mode dimensions.
     const scale = QuickModels.cleanScale(m.scale || 1, w, h) || "1"
+    // A mode the cable or the screen cannot carry leaves it black while Hyprland says "set" (omarchy #18105): on
+    // probation like mirror. Revert puts back the old mode and scale and every display where it was.
+    const undo = QuickModels.enabledMonitors(quickMonitorsRoot.mons).filter(o => !QuickModels.isMirroring(o))
+      .map(o => "hl.monitor({ output = " + quickMonitorsRoot.luaString(o.name)
+        + (o.name === m.name ? ", mode = " + quickMonitorsRoot.luaString(QuickModels.monitorModeString(o)) + ", scale = " + (o.scale || 1) : "")
+        + ", position = " + quickMonitorsRoot.luaString((o.x || 0) + "x" + (o.y || 0)) + " })")
     quickMonitorsRoot.applyMonitorConfig(m, mode, scale, m.name + " → " + mode + "…")
+    quickMonitorsRoot.revertLua = undo.join("\n")
+    quickMonitorsRoot.revertScale = [String(m.scale || 1), m.name]
+    quickMonitorsRoot.revertLeft = 15
+    revertTimer.restart()
   }
   // Lua config (Hyprland 0.56): `hyprctl keyword` is legacy-parser only —
   // apply through hl.monitor via eval, like mirror/external-only do. The
@@ -916,6 +964,26 @@ Item {
             }
             Text {
               text: quickMonitorsRoot.brightness + "%"
+              color: Style.m3onSurface; font.pixelSize: root.fontPx(10); font.family: root.uiSans; font.weight: Font.DemiBold
+              font.features: Style.fontTabular
+              Layout.preferredWidth: root.fontPx(30); horizontalAlignment: Text.AlignRight
+            }
+          }
+        }
+        // Externals: the software shade (the keys' level).
+        SettingRow {
+          label: "Brightness"; hint: "software shade"
+          visible: !!dispCol.fm && dispCol.fm.name !== "eDP-1" && !dispCol.fm.disabled
+          RowLayout {
+            width: parent.width; spacing: 12
+            Menu.MenuSlider {
+              Layout.fillWidth: true
+              fontScale: root.uiFontScale; detents: true
+              value: quickMonitorsRoot.shade / 100
+              onMoved: function(v) { quickMonitorsRoot.setShade(Math.max(1, Math.round(v * 100))) }
+            }
+            Text {
+              text: quickMonitorsRoot.shade + "%"
               color: Style.m3onSurface; font.pixelSize: root.fontPx(10); font.family: root.uiSans; font.weight: Font.DemiBold
               font.features: Style.fontTabular
               Layout.preferredWidth: root.fontPx(30); horizontalAlignment: Text.AlignRight

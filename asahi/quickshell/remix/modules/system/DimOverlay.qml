@@ -48,7 +48,8 @@ Scope {
     id: restoreProc
     command: [
       "bash", "-c",
-      "d=\"" + root.stateDir + "\"; [ -d \"$d\" ] || exit 0; " +
+      // mkdir: the Monitors pane's FileView sees a level file appear only in a folder that exists.
+      "d=\"" + root.stateDir + "\"; mkdir -p \"$d\" || exit 0; " +
       "for f in \"$d\"/*; do [ -f \"$f\" ] || continue; " +
       "printf '%s %s\\n' \"$(basename \"$f\")\" \"$(tr -d '\\n' < \"$f\")\"; done"
     ]
