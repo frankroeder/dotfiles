@@ -32,6 +32,15 @@ save_device() {
   brightnessctl --device="$device" get > "$state"
 }
 
+# Keys already at 0 are aurora-kbd-light's own call (bright room, displays asleep, lid shut): nothing to save. A saved
+# 0 written back after it relit them reads to it as "turned off" and latches them off until a manual change (keys
+# dark after an unlock).
+save_keyboard() {
+  local cur
+  cur=$(brightnessctl --device="$1" get 2>/dev/null) || return 0
+  if [ "$cur" -gt 0 ]; then save_device keyboard "$1"; fi
+}
+
 # Keys fade; the panel snaps. Never two of us at once: an off fade racing a restore fade
 # would land between them and read as a manual change to aurora-kbd-light.
 fade_device() {
@@ -91,7 +100,7 @@ case "$action" in
       set_device "$device" 0
     done
     if device="$(keyboard_device)"; then
-      save_device keyboard "$device"
+      save_keyboard "$device"
       fade_device "$device" 0
     fi
     ;;
@@ -99,7 +108,7 @@ case "$action" in
     # Idle display-off: DPMS powers the panel down; a zeroed panel backlight
     # would stay black when a key press re-enables DPMS.
     if device="$(keyboard_device)"; then
-      save_device keyboard "$device"
+      save_keyboard "$device"
       fade_device "$device" 0
     fi
     ;;

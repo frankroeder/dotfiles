@@ -251,7 +251,9 @@ relabel filter.
   `/etc/default/aurora-kbd-light` (README `/usr/share/doc/aurora-kbd-light`; ours = `asahi/default/aurora-kbd-light`,
   installed by `comp_asahi_system`, restarts the unit on change: `IDLE_SECONDS=0` — its 30 s idle timer counts key
   presses only, so trackpad / mouse never relit the keys; hypridle's 30 s keys listener dims instead, any input relights). Any other writer wins (keys, idle-off holds
-  until turned on; restoring the last auto level resumes auto); off with the lid closed / all displays off. Run by hand
+  until turned on; restoring the last auto level resumes auto); off with the lid closed / all displays off. Any 0 it
+  did not write latches it off until a manual change: `asahi-idle-brightness` never saves keys already at 0 (its call:
+  bright room, displays asleep) — a saved 0 written back after it relit them left the keys dark after unlock. Run by hand
   as a user it can't open evdev ("lid switch not found" is harmless). Idle off/restore and keys share
   `$XDG_RUNTIME_DIR/asahi-idle-brightness.lock` (`brightness_lock` in `lib/common.sh`); a key while idled off / dimmed
   steps from the saved level. hypridle 30 s listener (`ignore_inhibit`) fades keys off; `asahi-idle keys` relights

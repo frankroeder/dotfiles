@@ -256,6 +256,23 @@ mc asahi-media-control keyboard-brightness raise
 [[ $(<"$tmp/mc-led") == 153 ]] || fail_at "plain key raise 55 % -> 60 % (got $(<"$tmp/mc-led"))"
 pass "keyboard key while idled off steps from the saved level"
 
+# Keys already off (aurora-kbd-light: bright room, displays asleep): no saved 0, so a restore after it relit them
+# leaves them lit (a written-back 0 latched the daemon off: dark keys after unlock).
+rm -f "$tmp/mc-state/keyboard"; echo 0 >"$tmp/mc-led"
+mc asahi-idle-brightness keyboard-off
+mc asahi-idle-brightness off
+[[ ! -e $tmp/mc-state/keyboard ]] || fail_at "keys at 0 saved a level to restore ($(<"$tmp/mc-state/keyboard"))"
+rm -f "$tmp"/mc-state/display-*   # the stub has one LED for every device: off saved the panel's 0 from it
+echo 128 >"$tmp/mc-led"
+mc asahi-idle-brightness restore
+[[ $(<"$tmp/mc-led") == 128 ]] || fail_at "restore turned the daemon's relit keys off (got $(<"$tmp/mc-led"))"
+echo 128 >"$tmp/mc-led"
+mc asahi-idle-brightness keyboard-off
+[[ $(<"$tmp/mc-led") == 0 && $(<"$tmp/mc-state/keyboard") == 128 ]] || fail_at "keyboard-off from 128 (led $(<"$tmp/mc-led"))"
+mc asahi-idle-brightness keyboard-restore
+[[ $(<"$tmp/mc-led") == 128 ]] || fail_at "keyboard-restore back to 128 (got $(<"$tmp/mc-led"))"
+pass "keys off by the daemon are left to it; lit keys idle off and back"
+
 # Display key while idle-dimmed: same (a lower used to end at the pre-dim level after the restore).
 cp "$tmp/bin/hyprctl" "$tmp/mc-bin/hyprctl"
 echo 69 >"$tmp/mc-led"; echo 153 >"$tmp/mc-state/display-apple-panel-bl"
