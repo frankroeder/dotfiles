@@ -38,6 +38,17 @@ Singleton {
         }
     }
     function name(p) { return !p ? "" : root.appleMusic[p.dbusName] ? "Apple Music" : p.identity || "Player" }
+    // Its app icon (idea: DMS): Apple Music's own entry, else the player's desktop entry, else the bus name's app part
+    // (org.mpris.MediaPlayer2.<app>.instance…), else its identity; the entry's icon, a bare name only (as the mixer's
+    // rows: a path / URL would be opened). "" = none.
+    function iconName(p) {
+        if (!p) return ""
+        const id = root.appleMusic[p.dbusName] ? "asahi-apple-music"
+            : p.desktopEntry || p.dbusName.replace(/^org\.mpris\.MediaPlayer2\./, "").split(".")[0] || p.identity
+        const e = id ? DesktopEntries.heuristicLookup(id) : null
+        const icon = String((e && e.icon) || id || "")
+        return /^[\w.+-]+$/.test(icon) ? icon : ""
+    }
 
     readonly property bool hasPlayer: active !== null
     readonly property bool isPlaying: active?.isPlaying ?? false
@@ -49,6 +60,22 @@ Singleton {
         if (!p) return ""
         return String(p.trackArtUrl || (p.metadata && p.metadata["mpris:artUrl"]) || "")
     }
+    // Chromium blanks its metadata for 200–400 ms between tracks: the bar chip holds the last track through a blank of
+    // the same player (≤ 1.5 s) instead of flashing "Media" + the placeholder and re-laying out the bar twice.
+    property var lastTrack: null   // { player, title, artist, art } of the last track with a title
+    function remember() { if (title !== "") lastTrack = { player: active, title: title, artist: artist, art: artUrl } }
+    onTitleChanged: Qt.callLater(remember)   // after the whole metadata change: art may go blank before the title
+    onArtistChanged: Qt.callLater(remember)
+    onArtUrlChanged: Qt.callLater(remember)
+    readonly property bool blank: hasPlayer && title === ""
+    property bool blankLong: false   // the blank outlasted the hold: show it as it is
+    onBlankChanged: { blankLong = false; if (blank) blankHold.restart() }
+    Timer { id: blankHold; interval: 1500; onTriggered: root.blankLong = root.blank }
+    readonly property bool holding: blank && !blankLong && lastTrack?.player === active
+    readonly property string shownTitle: holding ? lastTrack.title : title
+    readonly property string shownArtist: holding ? lastTrack.artist : artist
+    readonly property string shownArt: holding ? lastTrack.art : artUrl
+
     // The cover's quantized colours, once per track for every MediaCard (each card quantizing its own landed after the
     // card was built: the Media pane eased from the theme accent to the cover's on every visit).
     ColorQuantizer { id: artQ; source: root.artUrl; depth: 2; rescaleSize: 32 }

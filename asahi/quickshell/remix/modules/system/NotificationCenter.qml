@@ -49,6 +49,8 @@ Scope {
   readonly property string historyPath: Quickshell.env("HOME") + "/.local/state/asahi/notifications.json"
   readonly property int maxHistory: 100
   readonly property string binDir: Quickshell.env("HOME") + "/.dotfiles/asahi/bin"
+  // Pictures sent as image data (cacheImage), private like the history file.
+  readonly property string imageCache: Quickshell.env("HOME") + "/.cache/asahi/notify-img"
 
   function focusedScreen() {
     const mon = Hyprland.focusedMonitor
@@ -95,6 +97,28 @@ Scope {
       else if (seg !== "" && seg !== ".") parts.push(seg)
     }
     return !["proc", "sys", "dev"].includes(parts[0])
+  }
+  // Image data (Signal, Telegram, browsers) lives as long as its Notification: live toasts only (tracked).
+  function liveImage(value) {
+    return String(value || "").startsWith("image://qsimage/")
+  }
+  // The live toast's picture, grabbed once while shown (at twice the tile: sharp on a 1× or 2× screen) into the cache;
+  // its history entry points there (localImage accepts the path). Code cards keep no image in history: nothing to save.
+  function cacheImage(entry, item) {
+    const url = entry.image
+    if (!root.history.some(e => e.key === entry.key && e.image === url)) return
+    const path = root.imageCache + "/" + entry.key + "-" + Qt.md5(url).slice(0, 8) + ".png"
+    item.grabToImage(r => {
+      if (r.saveToFile(path)) root.history = root.history.map(e => e.key === entry.key && e.image === url ? Object.assign({}, e, { image: path }) : e)
+    }, Qt.size(72, 72))
+  }
+  // Pictures no history entry points at (dismissed, cleared, past 100) go at load and when the sheet closes; a minute's
+  // grace for a grab in flight.
+  function pruneImages() {
+    const own = root.history.map(e => String(e.image || "")).filter(p => p.startsWith(root.imageCache + "/"))
+    Quickshell.execDetached(["sh", "-c", "cd \"$1\" 2>/dev/null || exit 0; shift; find . -maxdepth 1 -name '*.png' -mmin +1 | " +
+      "while read -r f; do case \" $* \" in *\" ${f#./} \"*) ;; *) rm -f -- \"$f\" ;; esac; done",
+      "sh", root.imageCache].concat(own.map(p => p.slice(root.imageCache.length + 1))))
   }
 
   // Firefox and Ghostty send no app name, only a desktop entry id: show the entry's Name.
@@ -147,9 +171,14 @@ Scope {
     return e
   }
 
-  // Upstream relative times; clockTick re-evaluates them every 10 s while a card is on screen.
+  // Upstream relative times; clockTick re-evaluates them every 10 s while a card is on screen (not under the lock / saver;
+  // fresh again the moment they go).
   property int clockTick: 0
-  Timer { interval: 10000; repeat: true; running: root.historyVisible || root.toasts.length > 0; onTriggered: root.clockTick++ }
+  Timer {
+    interval: 10000; repeat: true; triggeredOnStart: true
+    running: (root.historyVisible || root.toasts.length > 0) && !Services.BarData.paused
+    onTriggered: root.clockTick++
+  }
   function relTime(ts, _tick) {
     const d = new Date(ts || 0), sec = (Date.now() - d) / 1000
     if (sec < 60) return "now"
@@ -290,9 +319,14 @@ Scope {
   }
   onDeckLayoutChanged: Qt.callLater(root.dropStaleDeck)
 
-  // One countdown tick for every toast (a Timer per card woke the shell up to 80 times a second).
+  // One countdown tick for every toast (a Timer per card woke the shell up to 80 times a second); stopped while every
+  // countdown waits (the cards' own `paused`: a toast under an overnight lock ticked 4× a second until unlock).
   property int toastTick: 0
-  Timer { interval: 250; repeat: true; running: root.toasts.length > 0; onTriggered: root.toastTick++ }
+  Timer {
+    interval: 250; repeat: true
+    running: root.toasts.length > 0 && root.openDeck === "" && !root.historyVisible && !Services.BarData.paused
+    onTriggered: root.toastTick++
+  }
   function noteHeight(key, h) {
     if (Math.abs((root.heights[key] || 0) - h) < 0.5) return
     const next = Object.assign({}, root.heights)
@@ -339,7 +373,9 @@ Scope {
     if (!old) return
     const entry = Object.assign(snapshot(n, key), { count: old.count })
     replaceToast(entry)
-    root.history = root.history.map(e => e.key === key ? Model.historyCopy(entry) : e)
+    // The same picture keeps its saved copy (a replace with an unchanged image is not decoded again: no new grab).
+    root.history = root.history.map(e => e.key !== key ? e
+      : Object.assign(Model.historyCopy(entry), entry.image === old.image && e.image ? { image: e.image } : {}))
   }
   // An identical repeat of a card still up: ×N on that card, one history entry, a fresh timer. The card
   // comes to the front, its deck to the top (a back card's ×N was a hidden sliver); in place while a
@@ -523,7 +559,7 @@ Scope {
     // The toast window unmaps under a pointer that may rest on an open deck: no hover-leave comes, and
     // the held cards would wait for it.
     if (historyVisible) openDeck = ""
-    else armGrab.armed = false
+    else { armGrab.armed = false; pruneImages() }
   }
 
   function clearHistory() {
@@ -590,10 +626,11 @@ Scope {
     onNotification: (n) => root.handleNotification(n)
   }
 
-  // Private file (0600, non-atomic writes keep the mode); load only after it exists.
+  // Private file (0600, non-atomic writes keep the mode) and picture cache (0700); load only after it exists.
   Process {
     running: true
-    command: ["sh", "-c", "umask 077; mkdir -p \"$(dirname \"$1\")\" && touch \"$1\" && chmod 600 \"$1\"", "sh", root.historyPath]
+    command: ["sh", "-c", "umask 077; mkdir -p \"$(dirname \"$1\")\" \"$2\" && touch \"$1\" && chmod 600 \"$1\"", "sh",
+      root.historyPath, root.imageCache]
     onExited: histFile.path = root.historyPath
   }
 
@@ -611,6 +648,7 @@ Scope {
       // Only after the merge: loading must not write the file back (a second instance or a
       // config reload re-saving on load could race a write and persist a short history).
       root.historyLoaded = true
+      root.pruneImages()
     }
   }
 
@@ -623,6 +661,13 @@ Scope {
     function act(): void { root.act() }
     function dismissOne(): void { root.dismissOne() }
     function dismissAll(): void { root.dismissAll() }
+  }
+  // Super+Ctrl+comma and F6 (bindings.lua hl.dsp.global): no qs client per press.
+  GlobalShortcut {
+    appid: "quickshell"
+    name: "notifications-dnd"
+    description: "Toggle Do Not Disturb"
+    onPressed: root.toggleDnd()
   }
 
   PanelWindow {
@@ -1120,8 +1165,8 @@ Scope {
         Layout.alignment: Qt.AlignTop
         // A picture (screenshot, avatar, cover; image-path hints arrive as image://icon//<path>) fills the tile and the
         // sender's icon rides on it as a badge (idea: caelestia); an icon name stays the small icon below.
-        readonly property bool picture: !!card.entry && root.localImage(card.entry.image)
-          && /^(file:|\/|image:\/\/icon\/\/)/.test(String(card.entry.image))
+        readonly property bool picture: !!card.entry && (card.live && root.liveImage(card.entry.image)
+          || root.localImage(card.entry.image) && /^(file:|\/|image:\/\/icon\/\/)/.test(String(card.entry.image)))
         readonly property string badge: iconTile.picture ? root.appIconFor(card.entry) : ""
 
         ClippingRectangle {
@@ -1130,12 +1175,17 @@ Scope {
           radius: Style.menuRadiusMd - 2
           color: Style.menuControlBg
           Image {
+            id: pictureImg
             anchors.fill: parent
             source: iconTile.picture ? card.entry.image : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true   // a sender's path must not stall the shell while it loads
             retainWhileLoading: true   // a replaced card (-r) keeps its picture until the new one decodes
             sourceSize: Qt.size(72, 72)
+            // Image data: saved for the history once decoded on a shown toast (a hidden window grabs nothing).
+            readonly property bool grabbable: status === Image.Ready && card.live && root.liveImage(source)
+              && !!pictureImg.Window.window && pictureImg.Window.window.visible
+            onGrabbableChanged: if (grabbable) root.cacheImage(card.entry, pictureImg)
           }
         }
         Rectangle {

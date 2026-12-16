@@ -20,13 +20,15 @@ PopupWindow {
   readonly property string binDir: Quickshell.env("HOME") + "/.dotfiles/asahi/bin"
 
   // Schedule (asahi-nightlight schedule): "from to" in nightlight-schedule beside the state file, none = off.
+  // "from to sun": today's sunset → sunrise, the script moves them each day.
   property string schedule: ""
+  readonly property bool sunMode: root.schedule.split(" ")[2] === "sun"
   // The picker's times (minutes), ahead of the file while stepping; sent 600 ms after the last step.
   property int fromMin: 21 * 60
   property int toMin: 7 * 60
   onScheduleChanged: {
     const t = root.schedule.split(" ")
-    if (t.length === 2 && !sendSchedule.running) { root.fromMin = root.minutes(t[0]); root.toMin = root.minutes(t[1]) }
+    if (t.length >= 2 && !sendSchedule.running) { root.fromMin = root.minutes(t[0]); root.toMin = root.minutes(t[1]) }
   }
   function minutes(hm) { const p = hm.split(":"); return Number(p[0]) * 60 + Number(p[1]) }
   function hhmm(m) {
@@ -44,16 +46,17 @@ PopupWindow {
     interval: 600
     onTriggered: Quickshell.execDetached([root.binDir + "/asahi-nightlight", "schedule", root.hhmm(root.fromMin), root.hhmm(root.toMin)])
   }
-  // One time: ‹ 21:00 ›, 30 min a click, 15 min a wheel notch.
+  // One time: ‹ 21:00 ›, 30 min a click, 15 min a wheel notch. Sun times are the script's: no steppers.
   component TimeStep: RowLayout {
     property string which
     spacing: 0
-    Menu.MenuIconBtn { icon: "󰅁"; onClicked: root.stepTime(parent.which, -30) }
+    Menu.MenuIconBtn { icon: "󰅁"; visible: !root.sunMode; onClicked: root.stepTime(parent.which, -30) }
     Text {
       text: root.hhmm(parent.which === "from" ? root.fromMin : root.toMin)
       color: Style.m3onSurface
       font.family: Style.menuSans; font.pixelSize: Style.typeLead; font.weight: Font.DemiBold; font.features: Style.fontTabular
       WheelHandler {
+        enabled: !root.sunMode
         property real acc: 0
         onWheel: ev => {
           acc += ev.angleDelta.y
@@ -61,7 +64,7 @@ PopupWindow {
         }
       }
     }
-    Menu.MenuIconBtn { icon: "󰅂"; onClicked: root.stepTime(parent.which, 30) }
+    Menu.MenuIconBtn { icon: "󰅂"; visible: !root.sunMode; onClicked: root.stepTime(parent.which, 30) }
   }
   FileView {
     path: (Quickshell.env("ASAHI_NIGHTLIGHT_STATE") || Quickshell.env("HOME") + "/.local/state/asahi/nightlight.json")
@@ -166,6 +169,16 @@ PopupWindow {
           text: "Schedule"
           color: Style.m3onSurface; font.family: Style.menuSans; font.pixelSize: Style.typeBody; font.weight: Font.Medium
         }
+        // Fixed times or sunset → sunrise (offline, from the time zone; asahi-nightlight schedule sun).
+        Menu.MenuSegmented {
+          visible: root.schedule !== "" || sendSchedule.running
+          model: [{ label: "Times" }, { label: "Sun" }]
+          current: root.sunMode ? 1 : 0
+          onActivated: i => {
+            if (i === 1) { sendSchedule.stop(); Quickshell.execDetached([root.binDir + "/asahi-nightlight", "schedule", "sun"]) }
+            else sendSchedule.restart()
+          }
+        }
         Menu.MenuSwitch {
           checked: root.schedule !== ""
           onToggled: {
@@ -178,11 +191,18 @@ PopupWindow {
       RowLayout {
         visible: root.schedule !== "" || sendSchedule.running
         Layout.fillWidth: true
+        Layout.minimumHeight: 30   // the steppers' height: sun mode has none, the popup keeps its size
         spacing: 4
-        Text { text: "From"; color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption }
+        Text {
+          text: root.sunMode ? "Sunset" : "From"
+          color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption
+        }
         TimeStep { which: "from" }
         Item { Layout.fillWidth: true }
-        Text { text: "To"; color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption }
+        Text {
+          text: root.sunMode ? "Sunrise" : "To"
+          color: Style.m3onSurfaceVariant; font.family: Style.menuSans; font.pixelSize: Style.typeCaption
+        }
         TimeStep { which: "to" }
       }
 

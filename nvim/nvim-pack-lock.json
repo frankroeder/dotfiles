@@ -23,15 +23,15 @@
       "src": "https://github.com/catppuccin/nvim"
     },
     "conform.nvim": {
-      "rev": "a4938f667f36de219b97becb363c6d2296150ef2",
+      "rev": "d016443b1275c990cb7b278777e1129ee403191f",
       "src": "https://github.com/stevearc/conform.nvim"
     },
     "fzf-lua": {
-      "rev": "ab9617d6f61075aec53d648416d61aa9c0b1f8cf",
+      "rev": "eabc3960f3b6748f4d799ab7d5774538b5150f4c",
       "src": "https://github.com/ibhagwan/fzf-lua"
     },
     "gitsigns.nvim": {
-      "rev": "18afa45c4ca6dc8aaf6dacaca7559fc5c290cb48",
+      "rev": "af9d944f1975414b5642cc189fb80af65f04d547",
       "src": "https://github.com/lewis6991/gitsigns.nvim"
     },
     "lazydev.nvim": {
@@ -51,7 +51,7 @@
       "src": "https://github.com/MunifTanjim/nui.nvim"
     },
     "nvim-lint": {
-      "rev": "6bf29b9dbdad60b38b489b23309c22ba6d4c915a",
+      "rev": "232133d6aac0863e839abd81260c37da4c03f051",
       "src": "https://github.com/mfussenegger/nvim-lint"
     },
     "nvim-surround": {
@@ -64,11 +64,11 @@
       "version": "'master'"
     },
     "nvim-web-devicons": {
-      "rev": "55ded669f2adc8bbf486a2f1a4c27e25d67f0e5e",
+      "rev": "75fe5a7f3097cc31acefe72d8da20edafd6e4ce5",
       "src": "https://github.com/nvim-tree/nvim-web-devicons"
     },
     "oil.nvim": {
-      "rev": "a4f13bead0adbae0744ed8b9920144c9852e8a0f",
+      "rev": "4111fbea7a68b1f64527f3e531f78be895b286ee",
       "src": "https://github.com/stevearc/oil.nvim"
     },
     "plenary.nvim": {
@@ -80,11 +80,11 @@
       "src": "https://github.com/MeanderingProgrammer/render-markdown.nvim"
     },
     "snacks.nvim": {
-      "rev": "882c996cf28183f4d63640de0b4c02ec886d01f2",
+      "rev": "c3c86b1f7bd0b5da81f04d6a36b137ae50f2f44e",
       "src": "https://github.com/folke/snacks.nvim"
     },
     "vim-latex": {
-      "rev": "42873e106035627818982e739faf124a660d84d8",
+      "rev": "fe5f36bf024b12388c70b1027a75568d3b763146",
       "src": "https://github.com/lervag/vim-latex"
     }
   }

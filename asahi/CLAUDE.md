@@ -334,11 +334,15 @@ relabel filter.
   cgroup, so a live qs restarted from a terminal is skipped too: restart it with Super+Ctrl+Alt+W); also root on LUKS, no disk key / header
   copy on `/boot`, xART guard on with SEP `matching` not `blocked` (`unverified` = steady state under the guard: PASS),
   no Thunderbolt device awaiting bolt approval; dnf, `wpa_supplicant`, not
-  pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Test: `asahi/bin/asahi_debug_test.sh`. Not in `make doctor`; must not flag
+  pacman/iwd/SDDM; Wi-Fi radio off on purpose = PASS). Live session rows (idea: dms doctor): secrets owner = gnome-keyring +
+  a `default` alias, settings portal `color-scheme` = gsettings, `hyprctl configerrors` / `deprecated-config` empty (SKIP
+  outside Hyprland); busctl calls use `--auto-start=no` (a check must not start a daemon). Test:
+  `asahi/bin/asahi_debug_test.sh` (stubs; the test sets a dead session bus). Not in `make doctor`; must not flag
   Hyprland on generic Linux.
 - **Night light**: menu-only (Launcher > Actions → `asahi-nightlight`, hyprsunset); on = the last temperature (else
-  `hyprsunset.conf`'s), off = `hyprctl hyprsunset identity`; **schedule** (round 6): `asahi-nightlight schedule HH:MM HH:MM | off`
-  writes `~/.local/state/asahi/nightlight-schedule` + one user timer (`~/.config/systemd/user/asahi-nightlight.timer`, both
+  `hyprsunset.conf`'s), off = `hyprctl hyprsunset identity`; **schedule** (round 6): `asahi-nightlight schedule HH:MM HH:MM | sun | off`
+  writes `~/.local/state/asahi/nightlight-schedule` (`from to`, plus a third field `sun`: today's sunset → sunrise from the
+  zone's zone1970.tab city, offline, moved by each `auto`; none for UTC / polar night) + one user timer (`~/.config/systemd/user/asahi-nightlight.timer`, both
   times in one `OnCalendar` list, `Persistent=true`: missed while asleep → on resume) running `auto` (on inside the window
   with the last temperature, off outside; skips without a live Hyprland); autostart runs `auto` 1 s after hyprsunset; a
   manual toggle holds until the next boundary (`schedule` itself only turns it on, inside the window: it fell into `auto`
@@ -408,11 +412,14 @@ relabel filter.
   orange while recorded (`PwNodeLinkTracker`). Screen-share chip (red 󰹑, nothing to click) while a PipeWire node
   `xdph-streaming-*` exists (xdph's stream: an app shares a screen / window; the camera has its LED, our recorder and
   screenshots use screencopy, not xdph; bound to `Pipewire.nodes`). While locked or under the saver (`BarData.paused`) the 3 s stats,
-  30 s network tick, the 5 min `asahi-ccu` refresh and 10 s chip roll pause (under the lock Hyprland still sends frame callbacks:
+  30 s network tick, the 5 min `asahi-ccu` refresh and 30 s chip roll pause (under the lock Hyprland still sends frame callbacks:
   a looping test layer cost 17 ms/s; `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0` measured no change, not used). The bar clock
   is no poller, but Qt timers stand still through s2idle: `SystemClock` showed the time from before a sleep for up to
   a minute after wake. `BarData.clockEpoch` (the unlock, and `asahi-idle wake` touching `$XDG_RUNTIME_DIR/asahi-idle-wake`
-  at every resume / return from idle) re-enables it: re-reads the time at once (offscreen-tested). Low / critical
+  at every resume / return from idle) re-enables it: re-reads the time at once (offscreen-tested). A clock step / time
+  zone change: user `asahi-clock-resync.timer` (OnClockChange / OnTimezoneChange, no schedule) touches `asahi-clock`, not
+  the wake file (asahi-idle reads that as a wake). JS `Date` follows a zone change in a running qs by itself (rig:
+  /etc/localtime bound in a user + mount namespace); only `Qt.formatDateTime`'s `t` (zone name) stays stale. Low / critical
   battery cards = `modules/system/BatteryAlerts.qml` on UPower signals (`battery_alerts.js` + test; replaced the
   `asahi-battery-alertd` bash loop waking every 30 s; same `notify-send` cards; the installer stops and removes the
   old unit); the charger chimes on plug / unplug (freedesktop power-plug / -unplug, `paplay`; the first reading only
@@ -709,6 +716,9 @@ relabel filter.
   `autoremove -y`** (it took pactl 16 Nov and linux-firmware 30 Nov unasked): `dnf repoquery --unneeded` names go to the
   summary ("Kept N unneeded … · sudo dnf autoremove"); a replaced Hyprland gets `Hyprland --verify-config` at once
   (`upd_desktop`: "config ok · runs from the next login" or the file:line to fix), a replaced Quickshell a restart hint.
+  A replaced qt6-qtbase / qt6-qtdeclarative (Quickshell's private Qt API) runs `quickshell --private-check-compat` (exit 1 +
+  a red line when built Qt ≠ installed Qt, silent 0 otherwise; no display, no config): "needs a rebuild" on 1, else a
+  restart hint unless Quickshell itself changed (idea: end4).
   `--verify-config` fires `config.reloaded` (asahi-hdmi sync ×7, clamshell apply, …): the check runs with
   `ASAHI_VERIFY=1` (monitors.lua's hook returns) and without `HYPRLAND_INSTANCE_SIGNATURE` — never run it bare.
 - **Thunar right-click actions** = `asahi/Thunar/uca.xml` (symlinked; Thunar reads it at start: `thunar -q`, the next
@@ -850,7 +860,10 @@ relabel filter.
   `max_user_instances` 128 → 1024 (49 in use; running out takes the session D-Bus down; idea: Gren-95). AsahiLocker's `luks-fetch-cache.timer`
   (root `luksDump` of every LUKS disk, USB too, for fastfetch) is disabled by `asahi-system`.
 - **Notification images**: `localImage()` only `image://icon/`/`file:`/`/…`; never `image://qsimage/` (history outlives
-  the object: empty box; app icon instead), never `?path=` (icon provider reads that file), never `/proc`, `/sys`,
+  the object: empty box). Image data shows on live toasts only (`liveImage`): the shown toast grabs its tile once
+  (`cacheImage`; a hidden window grabs nothing: retried when it shows) into `~/.cache/asahi/notify-img/` (0700) and the
+  history entry points at that file; files no entry names go at load / sheet close (1 min grace for a grab in flight).
+  Never `?path=` (icon provider reads that file), never `/proc`, `/sys`,
   `/dev` — also as `image://icon//…` and as an absolute app icon (QIcon opens a path as a file) (resolve `..` /
   %-escapes first; a FIFO froze the shell; one elsewhere, e.g. `/tmp`, still blocks: no stat from QML, local processes
   only). `appLabel()`: desktop entry Name fallback (Firefox / Ghostty send none). `stripMarkup` drops known tags only
@@ -996,7 +1009,8 @@ relabel filter.
   in LauncherWindow (only this pane). Tests: `asahi/bin/asahi_bluetooth_monitor_test.py`, `services/bt_monitor_test.js`,
   `services/bt_i18n_test.js`.
 - **zram**: only swap. `./install.sh asahi-system` installs zstd (`zram-generator.conf.d`) +
-  `sysctl.d/99-asahi-zram.conf`.
+  `sysctl.d/99-asahi-zram.conf`. The desktop's `session-N.scope` never swaps (`systemd/system/session-.scope.d/10-asahi-desktop.conf`: `MemorySwapMax=0`,
+  `CPUWeight=500`; next login; apps in `app.slice` still swap). Check: `systemctl show session-N.scope -p MemorySwapMax`.
 - **Wi-Fi scans refused**: list shows only the connected AP; kernel
   `brcmf_cfg80211_scan: Scanning suppressed: status (4)`, `CTRL-EVENT-SCAN-FAILED ret=-11`, `nmcli … --rescan yes` still
   exits 0. Cause: a DHCP restart on an active link (Proton VPN's `device-reapply` of `ipv4.routes`): NM sends
@@ -1079,7 +1093,7 @@ relabel filter.
   row name with its match marked (`Data.markMatch`: the name escaped, only `<font color>` added; plain when nothing
   matched). PipeWire's `application.icon-name` is used only as a bare name (`^[\w.+-]+$`, Media pane): a URL / path
   would be fetched / opened.
-- **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n -c <module>`
+- **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n --no-detailed-logs -c <module>`
   (`asahi-restart-quickshell`: kills every qs **but the lock** — `pkill -x qs` killed a running lock screen; its guard
   relocked). Bar vanished → `asahi-debug` coredumps first. qs reloads on save (log
   `/run/user/$UID/quickshell/by-pid/<pid>/log.log`). `grim` blocks on a DPMS-off output — always `timeout`. zprofile

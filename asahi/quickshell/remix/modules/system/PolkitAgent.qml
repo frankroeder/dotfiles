@@ -103,6 +103,13 @@ Scope {
     implicitWidth: 440
     implicitHeight: col.implicitHeight + 28
     onVisibleChanged: if (visible) { root.wrong = false; field.text = ""; field.forceActiveFocus() }
+    // Esc cancels in every phase: while Touch ID goes first the field is off, so its own Esc never fired and the
+    // exclusive keyboard stayed held until a click on Cancel.
+    Shortcut {
+      sequences: ["Escape"]
+      enabled: root.shown
+      onActivated: if (root.flow) root.flow.cancelAuthenticationRequest()
+    }
 
     // Enter / exit like every popup card (MenuPopIn / MenuPopOut), dropping out of the notch like the Touch ID card.
     Connections {
@@ -210,7 +217,6 @@ Scope {
               clip: true
               Keys.onReturnPressed: root.submit()
               Keys.onEnterPressed: root.submit()
-              Keys.onEscapePressed: if (root.flow) root.flow.cancelAuthenticationRequest()
               Keys.onPressed: event => {
                 if (event.key === Qt.Key_R && (event.modifiers & Qt.ControlModifier)) { root.reveal = !root.reveal; event.accepted = true }
               }

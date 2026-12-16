@@ -32,8 +32,8 @@ if [ ! -e "$EVALS" ] && [ ! -e "$state" ]; then pass "off / reload without a sav
 
 saver on
 if jq -e '.blur == true and .opacity == 0.9 and .anim == true' "$state" >/dev/null \
-  && grep -qF 'blur = { enabled = false }, inactive_opacity = 1 }, animations = { enabled = false }' "$EVALS"; then
-  pass "on: keeps the live values, blur / translucency / animations off"
+  && grep -qF 'inactive_opacity = 1 }, animations = { enabled = false } }) asahi_translucency:set_enabled(false)' "$EVALS"; then
+  pass "on: keeps the live values, blur / translucency (option + rules.lua rule) / animations off"
 else
   fail_at "on: state=$(cat "$state" 2>/dev/null) evals=$(cat "$EVALS")"
 fi
@@ -54,8 +54,9 @@ else
 fi
 
 saver off
-if [ ! -e "$state" ] && tail -n 1 "$EVALS" | grep -qE 'blur = \{ enabled = true \}, inactive_opacity = 0\.850* \}, animations = \{ enabled = true \}'; then
-  pass "off: restores the saved values and forgets them"
+if [ ! -e "$state" ] && tail -n 1 "$EVALS" | grep -qF "blur = { enabled = true }" && tail -n 1 "$EVALS" \
+  | grep -qE 'inactive_opacity = 0\.850* \}, animations = \{ enabled = true \} \}\) asahi_translucency:set_enabled\(true\)$'; then
+  pass "off: restores the saved values (the rule back on) and forgets them"
 else
   fail_at "off: last eval=$(tail -n 1 "$EVALS")"
 fi

@@ -31,21 +31,53 @@ function parseMemTooltip(tooltip) {
   }
 }
 
-// ps "pcpu,comm,exe" by CPU → top n, skipping ps itself. exe is last (a path or "-"); comm may hold spaces
+// ps "pid,ppid,comm,exe" → { pid: { ppid, comm } }. exe is last (a path or "-"); comm may hold spaces
 // ("RDD Process"). A binary named by its version (Claude Code: …/claude/versions/2.1.339) reads as its folder ("claude").
-function parsePs(stdout, n) {
-  const out = []
-  const lines = String(stdout || "").split("\n")
-  for (let i = 0; i < lines.length && out.length < (n || 5); i++) {
-    const m = lines[i].match(/^\s*([0-9.]+)\s+(.+?)(?:\s+(\/.*?|-)(?: \(deleted\))?)?\s*$/)
-    if (!m || m[2].trim() === "ps") continue
-    let comm = m[2].trim()
-    const dirs = String(m[3] || "").split("/")
+function parsePs(stdout) {
+  const out = {}
+  for (const line of String(stdout || "").split("\n")) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.+?)(?:\s+(\/.*?|-)(?: \(deleted\))?)?\s*$/)
+    if (!m) continue
+    let comm = m[3].trim()
+    const dirs = String(m[4] || "").split("/")
     if (/^\d+(\.\d+)+$/.test(comm) && dirs.length > 3)
       comm = dirs[dirs.length - 2] === "versions" ? dirs[dirs.length - 3] : dirs[dirs.length - 2]
-    out.push({ cpu: Number(m[1]), comm: comm })
+    out[m[1]] = { ppid: m[2], comm: comm }
   }
   return out
+}
+
+// /proc/<pid>/stat lines → { pid: utime + stime } in clock ticks (fields 14 and 15, counted after the last ")": comm
+// may hold spaces and parens).
+function statTicks(text) {
+  const out = {}
+  for (const line of String(text || "").split("\n")) {
+    const f = line.slice(line.lastIndexOf(")") + 2).split(" ")
+    if (f.length > 12) out[parseInt(line)] = Number(f[11]) + Number(f[12])
+  }
+  return out
+}
+
+// Top n apps by CPU now (idea: DMS 640c359). `ps -o pcpu` is the lifetime average (an idle process that was busy
+// once stayed on top), so this is the tick delta over the last `secs` (100 ticks/s = one core). A process counts for its
+// app: the topmost ancestor below the session (systemd, Hyprland), wrappers skipped (Flatpak's bwrap): Firefox's
+// content processes are one row, a build in a terminal counts for the terminal.
+function topApps(procs, ticks, prev, secs, n) {
+  const app = p => {
+    const chain = [p]
+    for (let q = procs[p.ppid]; q && !/^(systemd|Hyprland|start-hyprland|login|kthreadd)$/.test(q.comm) && chain.length < 32; q = procs[q.ppid])
+      chain.push(q)
+    return chain.reverse().find(q => !/^(bwrap|sh|bash)$/.test(q.comm)) || p
+  }
+  const apps = {}
+  for (const pid in procs) {
+    if (!(pid in ticks)) continue
+    const name = app(procs[pid]).comm
+    const a = apps[name] || (apps[name] = { comm: name, count: 0, cpu: 0 })
+    a.count++
+    a.cpu += Math.max(0, ticks[pid] - (prev[pid] || 0)) / secs   // a process born since the last sample: all its ticks
+  }
+  return Object.values(apps).sort((a, b) => b.cpu - a.cpu).slice(0, n || 5)
 }
 
 function hottest(sensors, n) {
@@ -160,6 +192,8 @@ if (typeof module !== "undefined" && module.exports) {
     parseCpuTooltip: parseCpuTooltip,
     parseMemTooltip: parseMemTooltip,
     parsePs: parsePs,
+    statTicks: statTicks,
+    topApps: topApps,
     hottest: hottest,
     sensorLabel: sensorLabel,
     sparkPoints: sparkPoints,

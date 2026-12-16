@@ -48,11 +48,15 @@ Scope {
     const vol = Math.round(a.volume * 100)
     const moved = root.seenSink === root.sink && (vol !== root.seenVolume || a.muted !== root.seenMuted)
       && Date.now() >= root.settleUntil
+    const flipped = moved && a.muted !== root.seenMuted
     root.seenSink = root.sink
     root.seenVolume = vol
     root.seenMuted = a.muted
-    if (moved && !root.quietVolume)
+    if (moved) root.lastKey.volume = -1   // it moved: the next key reading is no "stuck" one
+    if (moved && !root.quietVolume) {
       root.show("volume", root.sinkIcon(root.sink, a.muted), root.sinkName(root.sink), vol, a.muted ? "Muted" : vol + "%")
+      if (flipped && !Style.reduceMotion) shake.restart()
+    }
   }
   // Volume cards name the output the keys act on, with its kind's glyph (headphones, Bluetooth, display; the speakers
   // keep the level glyph) — the Media pane's labels (idea: omarchy's output-switch OSD + audio panel).
@@ -88,6 +92,30 @@ Scope {
     visible = true
     hideTimer.interval = 1100
     hideTimer.restart()
+  }
+
+  // At a limit (idea: elifouts' OsdShared, macOS): the keys and the bar wheel ask over IPC after every press, so a key
+  // reading equal to the last one with nothing moved between = a press that did nothing. The fill then stretches a few px
+  // past its end (up at the top) or its start (down at the bottom) and springs back; a mute flip shakes the glyph once.
+  // Per press, never looping, off under reduceMotion.
+  property var lastKey: ({})
+  property int nudgeDir: 1
+  property real nudge: 0
+  function keyed(kind, pct) {
+    if (root.lastKey[kind] === pct && !Style.reduceMotion) { root.nudgeDir = pct >= 50 ? 1 : -1; nudgeAnim.restart() }
+    root.lastKey[kind] = pct
+  }
+  SequentialAnimation {
+    id: nudgeAnim
+    NumberAnimation { target: root; property: "nudge"; to: 1; duration: 70; easing.type: Easing.OutCubic }
+    Menu.MenuAnim { target: root; property: "nudge"; to: 0; fast: true }
+  }
+  SequentialAnimation {
+    id: shake   // −3 / 3 / −2 / 0 px, 45 ms each (the lock's wrong-password shake, small)
+    NumberAnimation { target: shakeX; property: "x"; to: -3; duration: 45; easing.type: Easing.OutQuad }
+    NumberAnimation { target: shakeX; property: "x"; to: 3; duration: 45; easing.type: Easing.OutQuad }
+    NumberAnimation { target: shakeX; property: "x"; to: -2; duration: 45; easing.type: Easing.OutQuad }
+    NumberAnimation { target: shakeX; property: "x"; to: 0; duration: 45; easing.type: Easing.OutQuad }
   }
 
   // Bar-less text toast (launch feedback). duration 0 = sticky until dismissToast().
@@ -169,7 +197,7 @@ Scope {
   Timer {
     id: hideTimer
     interval: 1100
-    onTriggered: root.visible = false
+    onTriggered: { root.visible = false; root.lastKey = ({}) }   // a nudge = a repeat within one burst (a level moved meanwhile)
   }
   // The window stays mapped while the card fades out (it used to unmap at once: no fade-out).
   // Enter / exit like every popup card (MenuPopIn / MenuPopOut, from the bottom edge).
@@ -193,11 +221,13 @@ Scope {
           const pct = data.percentage || 0
           if (root.pending === "volume") {
             root.show("volume", root.sinkIcon(root.sink, muted), root.sinkName(root.sink), pct, muted ? "Muted" : pct + "%")
+            root.keyed("volume", pct)
           } else {
             root.show("volume", muted ? "󰍭" : "󰍬", "Microphone", pct, muted ? "Muted" : pct + "%")
           }
         } else if (root.pending === "keyboard") {
           root.show("brightness", "󰌌", "Keyboard", Number(t) || 0, t + "%")
+          root.keyed("keyboard", Number(t) || 0)
         } else if (root.pending === "caps") {
           const on = t === "true"
           root.show("caps", on ? "󰪛" : "󰪚", "Caps Lock", on ? 100 : 0, on ? "On" : "Off")
@@ -219,6 +249,7 @@ Scope {
     function brightnessSet(value: string): void {
       const n = Number(value)
       root.show("brightness", "󰃠", "Brightness", n || 0, (Number.isFinite(n) ? String(n) : value) + "%")
+      root.keyed("brightness", n || 0)
     }
     function keyboard(): void {
       root.query("keyboard", [
@@ -274,6 +305,7 @@ Scope {
           color: root.accent
           Layout.preferredWidth: 34
           horizontalAlignment: Text.AlignHCenter
+          transform: Translate { id: shakeX }
           rotation: sun ? root.percent * 1.8 : 0
           scale: sun ? 0.74 + 0.26 * root.percent / 100 : 1
           // Only while shown (show() sets the kind + percent before `visible`): a fresh card turned from the last one's angle.
@@ -308,11 +340,13 @@ Scope {
           }
 
           Menu.MenuMeter {
+            id: meter
             visible: root.showBar
             Layout.fillWidth: true
             value: root.fillPct / 100
             animate: false
             fill: root.accent
+            transform: Scale { origin.x: root.nudgeDir > 0 ? 0 : meter.width; xScale: 1 + root.nudge * 5 / Math.max(1, meter.width) }
           }
         }
       }

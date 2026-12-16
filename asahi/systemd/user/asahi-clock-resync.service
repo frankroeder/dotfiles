@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell the bar clock to re-read the time
+
+[Service]
+Type=oneshot
+# BarData.qml watches it (clockEpoch): SystemClock re-reads now instead of at its next minute, in the old zone till then.
+ExecStart=/usr/bin/touch %t/asahi-clock

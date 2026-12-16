@@ -4,7 +4,8 @@
 # dhrruvsharma, serpantinum). set <K> (the bar popup's slider): that temperature, on, 1000–6000 K. One run at a time (flock): two at once read the same state and set their own
 # temperature in turns — the screen flickered and each run's check saw the other's value ("Night light failed").
 # schedule HH:MM HH:MM | schedule off: on in the evening, off in the morning (a user timer firing `auto` at both times;
-# missed while asleep or off = fires on resume / at the next start); auto = the state the clock asks for.
+# missed while asleep or off = fires on resume / at the next start); auto = the state the clock asks for. schedule sun:
+# today's sunset → sunrise (offline, see sun_times), moved by each `auto` run (twice a day, and at login).
 
 set -euo pipefail
 
@@ -118,10 +119,35 @@ write_schedule() {
   systemctl --user enable --now asahi-nightlight.timer >/dev/null 2>&1
 }
 
+# Today's sunset and sunrise as "HH:MM HH:MM" (local), offline: the time zone's coordinates from zone1970.tab (its main
+# city: Berlin for all of Germany, ± ~15 min) and NOAA's sunrise equation. Fails in polar day / night.
+sun_times() {
+  local zone day coord zi=/usr/share/zoneinfo
+  zone=${ASAHI_NIGHTLIGHT_ZONE:-$(readlink -f /etc/localtime)}   # env: tests
+  day=${ASAHI_NIGHTLIGHT_DATE:-today}
+  coord=$(awk -F'\t' -v z="${zone#*zoneinfo/}" '$3 == z { print $2; exit }' "$zi/zone1970.tab" "$zi/zone.tab")
+  [ -n "$coord" ] || return 1
+  awk -v c="$coord" -v doy="$(date -d "$day 12:00" +%j)" -v off="$(date -d "$day 12:00" +%z)" '
+    function hm(m) { m = (int(m + 0.5) % 1440 + 1440) % 1440; return sprintf("%02d:%02d", int(m / 60), m % 60) }
+    BEGIN {
+      match(c, /^([+-])([0-9]{2})([0-9]{2})([0-9]*)([+-])([0-9]{3})([0-9]{2})([0-9]*)$/, m)   # ±DDMM[SS]±DDDMM[SS]
+      lat = (m[1] "1") * (m[2] + m[3] / 60 + m[4] / 3600); lon = (m[5] "1") * (m[6] + m[7] / 60 + m[8] / 3600)
+      r = atan2(0, -1) / 180; g = 2 * atan2(0, -1) / 365 * (doy - 1)
+      eq = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g))
+      dec = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g)
+      dec += -0.002697 * cos(3 * g) + 0.00148 * sin(3 * g)
+      x = cos(90.833 * r) / (cos(lat * r) * cos(dec)) - sin(lat * r) / cos(lat * r) * sin(dec) / cos(dec)   # cos of the hour angle
+      if (x < -1 || x > 1) exit 1
+      ha = atan2(sqrt(1 - x * x), x) / r
+      tz = (substr(off, 1, 1) "1") * (substr(off, 2, 2) * 60 + substr(off, 4, 2))
+      print hm(720 - 4 * (lon - ha) - eq + tz) " " hm(720 - 4 * (lon + ha) - eq + tz)
+    }'
+}
+
 # Inside the evening window (it may wrap midnight)?
 in_window() {
   local now from to
-  read -r from to <"$SCHEDULE"
+  read -r from to _ <"$SCHEDULE"   # "21:00 07:00", or "16:02 08:12 sun"
   now=${ASAHI_NIGHTLIGHT_NOW:-$(date +%H:%M)}   # env: tests
   [[ $from != "$to" ]] || return 1   # an old equal pair: no window
   if [[ $from < $to ]]; then [[ ! $now < $from && $now < $to ]]; else [[ ! $now < $from || $now < $to ]]; fi
@@ -134,10 +160,20 @@ case "${1:-toggle}" in
       systemctl --user disable --now asahi-nightlight.timer >/dev/null 2>&1 || true
       exit 0
     fi
+    sun=""
+    if [ "${2:-}" = sun ]; then
+      t=$(sun_times) || {
+        why="polar day / night, or a time zone without a city (UTC): timedatectl set-timezone Europe/Berlin"
+        echo "$0: no sunset / sunrise today: $why" >&2
+        notify-send -a nightlight -t 6000 "Night light: no sun times" "$why" 2>/dev/null || true   # the popup runs it detached
+        exit 2
+      }
+      set -- schedule $t; sun=" sun"
+    fi
     # Two different times: equal ones made a window of the whole day (on around the clock).
     [[ ${2:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ && ${3:-} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ && $2 != "$3" ]] \
-      || { echo "usage: $0 schedule HH:MM HH:MM (two different times) | off" >&2; exit 2; }
-    printf '%s %s\n' "$2" "$3" >"$SCHEDULE"
+      || { echo "usage: $0 schedule HH:MM HH:MM (two different times) | sun | off" >&2; exit 2; }
+    printf '%s %s%s\n' "$2" "$3" "$sun" >"$SCHEDULE"
     write_schedule "$2" "$3"
     # On now inside the window, never off (`auto` turned it off at every step outside it; a toggle holds until the boundary).
     if hyprctl version >/dev/null 2>&1 && in_window && [[ $(read_on) != "true" ]]; then set_temperature "$(read_temp)"; fi
@@ -145,6 +181,8 @@ case "${1:-toggle}" in
   auto)
     [[ -f $SCHEDULE ]] || exit 0
     hyprctl version >/dev/null 2>&1 || exit 0   # no live session (timer after logout): the login's autostart runs auto
+    read -r from to mode <"$SCHEDULE"
+    if [[ $mode == sun ]] && t=$(sun_times) && [[ $t != "$from $to" ]]; then printf '%s sun\n' "$t" >"$SCHEDULE"; write_schedule $t; fi
     if in_window; then [[ $(read_on) == "true" ]] || set_temperature "$(read_temp)"; else [[ $(read_on) != "true" ]] || set_identity; fi
     ;;
   toggle)
@@ -174,7 +212,7 @@ case "${1:-toggle}" in
     set_temperature "$t"
     ;;
   *)
-    echo "usage: $0 [toggle|warmer [n]|cooler [n]|set <K>|schedule HH:MM HH:MM|schedule off|auto]" >&2
+    echo "usage: $0 [toggle|warmer [n]|cooler [n]|set <K>|schedule HH:MM HH:MM|schedule sun|schedule off|auto]" >&2
     exit 2
     ;;
 esac

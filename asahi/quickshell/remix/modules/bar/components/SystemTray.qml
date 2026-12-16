@@ -145,6 +145,7 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: if (root.barHost) root.barHost.togglePanel("tray")
+        onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("tray", containsMouse)
       }
     }
   }

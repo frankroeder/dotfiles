@@ -120,6 +120,25 @@ grep -q 'asahi-screensaver stop' "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" &
 idle at 150
 grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'asahi-screensaver start' "$CALLS" \
   && pass "AC, locked by hand: the display goes dark" || fail_at "AC locked: $(cat "$CALLS")"
+# Lock after on power (Screensaver pane → idle-lock-ac): 10 min keeps the dim at 5, 5 min drops it; junk = 15 min.
+lock_ac="$tmp/state/asahi/idle-lock-ac"
+mkdir -p "${lock_ac%/*}" && echo 600 >"$lock_ac"
+FAKE_LOCKED=0 idle at 300
+grep -q 'asahi-idle-brightness dim' "$CALLS" && ! grep -q lock-session "$CALLS" && pass "lock after 10 min: still dims at 5 min" \
+  || fail_at "lock 600 at 300: $(cat "$CALLS")"
+FAKE_LOCKED=0 idle at 600
+grep -q lock-session "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" && pass "lock after 10 min: locks + off at 10 min" \
+  || fail_at "lock 600 at 600: $(cat "$CALLS")"
+echo 300 >"$lock_ac"
+FAKE_LOCKED=0 idle at 300
+grep -q lock-session "$CALLS" && ! grep -q 'brightness dim' "$CALLS" && pass "lock after 5 min: locks at 5 min, no dim first" \
+  || fail_at "lock 300: $(cat "$CALLS")"
+[ "$(idle modes | grep '^idle_ac=')" = "idle_ac=150 0 300 300" ] && pass "lock after 5 min: modes shows the steps" \
+  || fail_at "lock 300 modes: $(idle modes | grep '^idle_ac=')"
+echo 42 >"$lock_ac"
+[ "$(idle modes | grep '^idle_ac=')" = "idle_ac=150 300 900 900" ] && pass "lock after: an unknown value keeps 15 min" \
+  || fail_at "lock junk modes: $(idle modes | grep '^idle_ac=')"
+rm -f "$lock_ac"
 # Battery: dim at 150, lock + display off at 300; idle never suspends (the off loop ends on input, the 100th fake sleep).
 echo 0 >"$tmp/psy/ac/online"
 FAKE_LOCKED=0 idle at 150

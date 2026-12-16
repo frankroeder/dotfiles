@@ -101,6 +101,15 @@ Singleton {
     printErrors: false
     onFileChanged: { root.clockEpoch++; root.wokeAt = Date.now() }
   }
+  // A clock step (NTP) or a time zone change: asahi-clock-resync.timer (OnClockChange / OnTimezoneChange) touches
+  // asahi-clock. Not the wake file: asahi-idle reads that as a wake (a running idle step undoes itself). JS Date follows
+  // the new zone by itself (tested): only SystemClock's minute timer waited.
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-clock"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: root.clockEpoch++
+  }
 
   Timer { interval: 3000; running: !root.paused; repeat: true; triggeredOnStart: true; onTriggered: root.sampleStats() }
   FileView { id: procStat; path: "/proc/stat"; blockLoading: true }
@@ -198,34 +207,39 @@ Singleton {
   }
 
   // ---- Hyprland clients for the workspace icons ----
+  // Hyprland.refreshToplevels() reads j/clients over Quickshell's socket (a `hyprctl clients -j` fork per event before):
+  // each toplevel's lastIpcObject is its entry, so hyprClients keeps that shape.
   property var hyprClients: []
   property int wsWindowVersion: 0
   property int wsIconRefreshes: 0
-  property bool clientsAgain: false   // asked during a run: that run's list may predate the change (one more run)
   // refreshMonitors: Quickshell applies `workspace` before `focusedmon` (stale activeWorkspace).
   function refreshWorkspaceIcons(retries) {
     wsWindowVersion = (wsWindowVersion + 1) % 10000
     Hyprland.refreshMonitors()
-    if (hyprClientsProc.running) root.clientsAgain = true; else hyprClientsProc.running = true
+    clientsAsk.restart()
     if (retries > wsIconRefreshes) wsIconRefreshes = retries
     if (wsIconRefreshes > 0 && !wsIconRefreshTimer.running) wsIconRefreshTimer.restart()
   }
-  Process {
-    id: hyprClientsProc
-    command: ["hyprctl", "clients", "-j"]
-    onExited: if (root.clientsAgain) { root.clientsAgain = false; Qt.callLater(root.refreshWorkspaceIcons, 0) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        try {
-          root.hyprClients = JSON.parse(text.trim())
-          root.wsWindowVersion = (root.wsWindowVersion + 1) % 10000
-          // Every window has its class: the retries after an open (8 × 180 ms, for a class that comes late) are done.
-          if (!root.clientsAgain && root.hyprClients.every(c => c.class)) { root.wsIconRefreshes = 0; wsIconRefreshTimer.stop() }
-        } catch (e) {}
-      }
-    }
-    Component.onCompleted: root.refreshWorkspaceIcons(0)
+  // Quickshell drops a refreshToplevels() while one is in flight (that reply can predate the change: stale icons in 3 of
+  // 15 rapid-move rounds): ask once a burst of events is in.
+  Timer { id: clientsAsk; interval: 30; onTriggered: Hyprland.refreshToplevels() }
+  function readClients() {
+    const all = Hyprland.toplevels.values.map(t => t.lastIpcObject)
+    root.hyprClients = all.filter(c => c.address)
+    root.wsWindowVersion = (root.wsWindowVersion + 1) % 10000
+    // Every window has its class (a new one has none until the reply): the retries after an open are done.
+    if (all.every(c => c.class)) { root.wsIconRefreshes = 0; wsIconRefreshTimer.stop() }
   }
+  // A reply updates every toplevel's lastIpcObject: one read per reply.
+  Instantiator {
+    model: Hyprland.toplevels
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onLastIpcObjectChanged() { Qt.callLater(root.readClients) }
+    }
+  }
+  Component.onCompleted: refreshWorkspaceIcons(0)
   Connections {
     target: Hyprland
     function onRawEvent(event) {
@@ -239,7 +253,7 @@ Singleton {
   Connections {
     target: Hyprland.toplevels
     ignoreUnknownSignals: true
-    function onValuesChanged() { root.refreshWorkspaceIcons(4) }
+    function onValuesChanged() { root.refreshWorkspaceIcons(4); Qt.callLater(root.readClients) }
   }
   Connections {
     target: Hyprland.workspaces
@@ -363,6 +377,26 @@ Singleton {
     }
   }
   Timer { interval: 5 * 60 * 1000; running: !root.paused; repeat: true; triggeredOnStart: true; onTriggered: root.refreshCcu() }
+  // Ready again (idea: omarchy #23040): a main window that was at 90 %+ and rolled over (its reset moved on, early
+  // resets too) toasts once; same account only. No new polling: one timer refreshes at the soonest reset of a window
+  // at 90 %+ (+1 min for the provider), not up to 5 min later; past that time it waits for the 5 min tick.
+  property var ccuPrev: null
+  onCcuDataChanged: {
+    const prev = root.ccuPrev
+    root.ccuPrev = root.ccuData
+    let next = 0
+    for (const card of (root.ccuData && root.ccuData.overview) || []) {
+      const main = card.usage_line ? (card.limits || [])[0] : null
+      if (!main) continue
+      const old = prev && (prev.overview || []).find(c => c.id === card.id && c.ident === card.ident && c.usage_line)
+      const was = old ? old.limits[0] : null
+      if (was && was.used >= 90 && main.used < was.used && main.reset_unix > was.reset_unix + 300)
+        Quickshell.execDetached(["notify-send", "-a", "Usage", card.name + " is ready again", main.title + " reset · " + Math.round(main.used) + "% used"])
+      if (main.used >= 90 && main.reset_unix * 1000 > Date.now() && (!next || main.reset_unix < next)) next = main.reset_unix
+    }
+    if (next) { readyTimer.interval = Math.min(next * 1000 - Date.now() + 60000, 86400000); readyTimer.restart() } else readyTimer.stop()
+  }
+  Timer { id: readyTimer; onTriggered: root.refreshCcu() }   // a day at most (int ms); the next read re-arms it
 
   // ---- Airplane mode (asahi-airplane): every radio blocked. rfkill's own event stream — each radio at start, then
   // every change, the Wi-Fi / Bluetooth switches' too — so nothing polls (BarModel.rfkillAirplane). ----

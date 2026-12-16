@@ -4,7 +4,7 @@
 # window: dim at 10 min, lock + off at 15. Idle never sleeps the Mac (his call 2026-12-10): sleep = lid, power key,
 # Sleep in the menu / bind. The step comes from the power source when a threshold fires (`asahi-idle at <s>`).
 #
-#   battery: dim 150 s, lock + off 300 s     AC: saver 150 s, dim 300 s, lock + off 900 s
+#   battery: dim 150 s, lock + off 300 s     AC: saver 150 s, dim 300 s, lock + off 900 s (or 5 / 10 min: idle-lock-ac)
 #
 #   saver   start the shader screensaver
 #   dim     half-dim display, lower keyboard backlight
@@ -43,6 +43,14 @@ sys="${ASAHI_SYS_ROOT:-}"   # fake / for tests
 idle_battery=(0 150 300 300)
 idle_ac=(150 300 900 900)
 idle_fullscreen=(0 600 900 900)
+# Lock after on power: the Screensaver pane's pick (5 / 10 / 15 min; hypridle has a listener at each). Missing = 15 min.
+# A dim at or past the lock never runs.
+lock_ac=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/asahi/idle-lock-ac" 2>/dev/null || true)
+case $lock_ac in 300 | 600)
+  idle_ac[2]=$lock_ac idle_ac[3]=$lock_ac
+  if ((idle_ac[1] >= lock_ac)); then idle_ac[1]=0; fi
+  ;;
+esac
 
 log() {
   mkdir -p "${log_file%/*}"

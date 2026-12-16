@@ -97,5 +97,6 @@ Item {
     cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onClicked: function(mouse) { root.pressed(mouse.button) }
+    onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("sys", containsMouse)
   }
 }

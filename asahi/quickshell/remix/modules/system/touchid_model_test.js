@@ -124,12 +124,13 @@ eq([/echoMode: root\.reveal \|\| /.test(polkitQml), /Qt\.Key_R && \(event\.modif
 eq(/now !== was && \(now === "nomatch" \|\| \(now === "failed" && was !== "nomatch"\)\)/.test(card), true, "the card shakes once per miss");
 eq(["ready", "reading", "match", "nomatch", "retry", "failed", "off"].every((ph) => orb.includes('"' + ph + '"')), true, "the orb knows every phase view() names");
 eq([/Style\.vivid\b/.test(orb), /Style\.vivid2/.test(orb)], [true, true], "orb: the lock's accent pair");
-// Animated: scanning arc while reading, a pop as each result lands, the line rises in, the card
-// drops out from under the bar (his pick 2026-11-20: not over it); the polkit card too, no notch island and no dimmed
-// desktop (his pick 2026-12-01).
-// Nothing runs while hidden: loops are tied to `live`.
+// Animated: scanning arc while reading, a pop as each result lands (a miss squashes and shakes the orb), the line rises
+// in, the card drops out from under the bar (his pick 2026-11-20: not over it); the polkit card too, no notch island and
+// no dimmed desktop (his pick 2026-12-01).
+// Nothing runs while hidden: loops are tied to `live`; the one-shots too, and none under reduced motion.
 const lineQml = read("TouchIdLine.qml");
-eq([/RotationAnimator on rotation/.test(orb), /onPhaseChanged: if \(orb\.live && orb\.phase !== "ready" && orb\.phase !== "off"\) land\.restart\(\)/.test(orb),
+const lands = /if \(!orb\.live \|\| Style\.reduceMotion \|\| orb\.phase === "ready" \|\| orb\.phase === "off"\) return\n\s*landScale\.from = [^\n]*\n\s*landTurn\.from = [^\n]*\n\s*land\.restart\(\)/;
+eq([/RotationAnimator on rotation/.test(orb), lands.test(orb) && /if \(orb\.phase === "nomatch"\) squash\.restart\(\)/.test(orb),
   /onMessageChanged: if \(line\.live\) rise\.restart\(\)/.test(lineQml), /y: root\.shown \? 0 : -12/.test(card),
   /y: root\.shown \? 0 : -12/.test(polkitQml) && !/IslandCard|menuDim/.test(polkitQml)],
   [true, true, true, true, true], "animations: scan, land, rise, drop (Touch ID and polkit, no island / scrim)");

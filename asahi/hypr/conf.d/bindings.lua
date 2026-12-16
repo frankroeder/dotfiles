@@ -177,8 +177,8 @@ hl.bind(
   hl.dsp.exec_cmd "qs -c remix ipc call launcher openCategory Emoji",
   { desc = "Emoji picker" }
 )
-hl.bind(mod .. " + CONTROL + C", hl.dsp.exec_cmd "qs -c remix ipc call calendar toggle", { desc = "Calendar" })
-hl.bind(mod .. " + CONTROL + M", hl.dsp.exec_cmd "qs -c remix ipc call media panel", { desc = "Media panel" })
+hl.bind(mod .. " + CONTROL + C", hl.dsp.global "quickshell:calendar-toggle", { desc = "Calendar" })
+hl.bind(mod .. " + CONTROL + M", hl.dsp.global "quickshell:media-panel", { desc = "Media panel" })
 hl.bind(mod .. " + CONTROL + plus", hl.dsp.exec_cmd(scripts .. "/asahi-monitor-scale up"), { desc = "Display scale up" })
 hl.bind(mod .. " + CONTROL + minus", hl.dsp.exec_cmd(scripts .. "/asahi-monitor-scale down"), { desc = "Display scale down" })
 
@@ -257,7 +257,7 @@ hl.bind(
 )
 hl.bind(
   mod .. " + CONTROL + comma",
-  hl.dsp.exec_cmd "qs -c remix ipc call notifications toggleDnd",
+  hl.dsp.global "quickshell:notifications-dnd",
   { desc = "Toggle notification DND" }
 )
 hl.bind(
@@ -401,7 +401,7 @@ media_bind(
 
 media_bind("XF86AudioMute", "output-volume mute-toggle", { desc = "Mute" })
 -- F6 (moon) sends XF86Sleep; logind leaves it alone (HandleSuspendKey=ignore, 90-asahi-sleep.conf): Do Not Disturb.
-hl.bind("XF86Sleep", hl.dsp.exec_cmd "qs -c remix ipc call notifications toggleDnd", { submap_universal = true, desc = "Do not disturb" })
+hl.bind("XF86Sleep", hl.dsp.global "quickshell:notifications-dnd", { submap_universal = true, desc = "Do not disturb" })
 media_bind("SHIFT + XF86AudioMute", "output-switch", { desc = "Switch audio output" })
 media_bind("XF86AudioMicMute", "input-volume mute-toggle", { desc = "Mic mute" })
 

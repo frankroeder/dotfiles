@@ -93,7 +93,7 @@ Rectangle {
   readonly property int contentW: 440
 
   color: "transparent"
-  // Fixed width, so nothing shifts as chips rotate (every 10 s): the widest chip, measured, plus the same
+  // Fixed width, so nothing shifts as chips rotate (every 30 s): the widest chip, measured, plus the same
   // 3 px pad on both sides. The text is centred, so a shorter chip splits its slack evenly.
   readonly property int chipPad: 3
   implicitWidth: Math.max(56, chipBoxW + 2 * chipPad)
@@ -343,12 +343,13 @@ Rectangle {
 
       Item {
         id: chipRing
-        // Eases on a new reading and fills up from the last provider's share on rotation.
+        // Eases on a new reading; on rotation it fills up from the last provider's share in step with the ring's scale-in
+        // (320 ms: both settle together, no sweep left after the roll).
         property real used: root.hasValue ? Math.max(0, Math.min(100, Number(root.chipUsed))) : 0
         // The first reading snaps (the arc swept from 0 on every shell start / reload).
         property bool primed: false
         onUsedChanged: if (!chipRing.primed) Qt.callLater(() => chipRing.primed = true)
-        Behavior on used { enabled: chipRing.primed; NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+        Behavior on used { enabled: chipRing.primed; NumberAnimation { duration: chipSwap.running ? 320 : 400; easing.type: Easing.OutCubic } }
         width: root.ringSize
         height: root.ringSize
         anchors.verticalCenter: parent.verticalCenter
@@ -455,8 +456,9 @@ Rectangle {
     onTriggered: root.clockTick++
   }
 
+  // A roll is ~0.5 s of 120 Hz frames (~140 ms qs + ~60 ms Hyprland CPU): every 10 s it was half the bar's idle CPU.
   Timer {
-    interval: 10000
+    interval: 30000
     running: (root.chips || []).length > 1 && !Services.BarData.paused && root.claudeWaiting === 0
     repeat: true
     onTriggered: root.nextChip()
@@ -480,8 +482,8 @@ Rectangle {
         return
       }
       if (root.barHost) root.barHost.togglePanel("ccu")
-      if (popup.shouldShow) root.refresh()
     }
+    onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("ccu", containsMouse)
   }
 
   TooltipWindow {
@@ -496,7 +498,7 @@ Rectangle {
     id: popup
     readonly property bool shouldShow: !!root.barHost && root.barHost.openPanel === "ccu"
     visible: shouldShow || card.opacity > 0
-    onShouldShowChanged: if (shouldShow) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
+    onShouldShowChanged: if (shouldShow) { popOut.stop(); popIn.restart(); root.refresh() } else { popIn.stop(); popOut.restart() }
     color: "transparent"
     anchor.item: root
     anchor.edges: Edges.Bottom

@@ -19,6 +19,9 @@ Item {
 
   property var barHost: null
   property bool calendarOpen: false
+  // BarHost's edge strip (the margin right of the chip) lights / presses the chip too.
+  property bool edgeHover: false
+  property bool edgeDown: false
   signal calendarToggle()
 
   // On the monitor that was focused when it opened, not wherever focus wanders while it is up.
@@ -183,13 +186,14 @@ Item {
     }
   }
 
-  HoverTint { down: clockMouse.pressed; lit: clockMouse.containsMouse || root.showCalendar }
+  HoverTint { down: clockMouse.pressed || root.edgeDown; lit: clockMouse.containsMouse || root.edgeHover || root.showCalendar }
   MouseArea {
     id: clockMouse
     anchors.fill: parent
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: root.calendarToggle()
+    onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("calendar", containsMouse)
   }
 
   PopupWindow {

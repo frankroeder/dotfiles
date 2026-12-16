@@ -87,12 +87,25 @@ ShellRoot {
     target: "media"
     function panel(): void { shell.mediaPanelRequested() }
   }
+  // Keys are hl.dsp.global("quickshell:<name>") (bindings.lua): no qs client per press. IPC stays for scripts.
+  GlobalShortcut {
+    appid: "quickshell"
+    name: "media-panel"
+    description: "Toggle the media panel"
+    onPressed: shell.mediaPanelRequested()
+  }
 
   IpcHandler {
     target: "calendar"
     function toggle(): void {
       shell.calendarOpen = !shell.calendarOpen
     }
+  }
+  GlobalShortcut {
+    appid: "quickshell"
+    name: "calendar-toggle"
+    description: "Toggle the calendar"
+    onPressed: shell.calendarOpen = !shell.calendarOpen
   }
 
   Variants {

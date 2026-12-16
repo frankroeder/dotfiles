@@ -628,6 +628,9 @@ comp_asahi_system() {
   sudo_install "$DOTFILES/asahi/systemd/user.conf.d/10-asahi-stop-timeout.conf" /etc/systemd/user.conf.d/10-asahi-stop-timeout.conf
   sudo_install "$DOTFILES/asahi/systemd/system/fprintd.service.d/10-asahi-stop-timeout.conf" \
     /etc/systemd/system/fprintd.service.d/10-asahi-stop-timeout.conf
+  # The desktop (logind's session scope) stays out of swap, apps keep swapping; next login (daemon-reload below).
+  sudo_install "$DOTFILES/asahi/systemd/system/session-.scope.d/10-asahi-desktop.conf" \
+    /etc/systemd/system/session-.scope.d/10-asahi-desktop.conf
   # AsahiLocker's fastfetch helper: cryptsetup luksDump as root on every LUKS / BitLocker disk (USB too) every 15 min;
   # our fastfetch config never shows it.
   if [ "$(systemctl is-enabled luks-fetch-cache.timer 2>/dev/null)" = enabled ]; then
@@ -945,6 +948,9 @@ comp_asahi_desktop() {
   ln -sfn "$DOTFILES/asahi/bin/asahi-timemachine" "$HOME/.local/bin/asahi-timemachine"
   ln -sfn "$DOTFILES/asahi/systemd/user/asahi-timemachine.service" "$HOME/.config/systemd/user/asahi-timemachine.service"
   ln -sfn "$DOTFILES/asahi/systemd/user/asahi-timemachine.timer" "$HOME/.config/systemd/user/asahi-timemachine.timer"
+  # Bar clock re-reads the time after a clock step / time zone change (BarData.qml watches the file the service touches).
+  ln -sfn "$DOTFILES/asahi/systemd/user/asahi-clock-resync.service" "$HOME/.config/systemd/user/asahi-clock-resync.service"
+  ln -sfn "$DOTFILES/asahi/systemd/user/asahi-clock-resync.timer" "$HOME/.config/systemd/user/asahi-clock-resync.timer"
   mkdir -p "$HOME/.config/systemd/user/xdg-desktop-portal-hyprland.service.d"
   link_if_exists "$DOTFILES/asahi/systemd/user/xdg-desktop-portal-hyprland.service.d/10-asahi-pipewire.conf" \
     "$HOME/.config/systemd/user/xdg-desktop-portal-hyprland.service.d/10-asahi-pipewire.conf"
@@ -953,6 +959,7 @@ comp_asahi_desktop() {
   rm -f "$HOME/.local/bin/asahi-brightness-keyboard-auto" "$HOME/.config/systemd/user/asahi-brightness-keyboard-auto.service" \
     "$HOME/.config/systemd/user/hyprland-session.target.wants/asahi-brightness-keyboard-auto.service"
   systemctl --user daemon-reload
+  systemctl --user enable --now asahi-clock-resync.timer || { print_error "failed to enable asahi-clock-resync.timer"; exit 1; }
   replace_with_symlink "$DOTFILES/asahi/hypr"      "$HOME/.config/hypr"
   replace_with_symlink "$DOTFILES/asahi/quickshell" "$HOME/.config/quickshell"
   replace_with_symlink "$DOTFILES/asahi/ghostty"   "$HOME/.config/ghostty"
@@ -1286,6 +1293,7 @@ comp_doctor() {
     check_link "$HOME/.config/kwalletrc"
     check_link "$HOME/.config/Thunar/uca.xml"
     report_check "timemachine timer" systemctl --user is-enabled asahi-timemachine.timer
+    report_check "clock resync timer" systemctl --user is-enabled asahi-clock-resync.timer
     report_check "vconsole.conf" test -f /etc/vconsole.conf
     report_check "zram config" test -f /etc/systemd/zram-generator.conf.d/90-asahi.conf
     report_check "zram sysctl" test -f /etc/sysctl.d/99-asahi-zram.conf

@@ -404,6 +404,76 @@ check_notifications() {
   esac
 }
 
+# Who answers org.freedesktop.secrets (browsers, nm, git credentials): gnome-keyring, not kwallet's ksecretd (kwalletrc
+# keeps it away), and a `default` alias, else apps ask to create a keyring (idea: DMS doctor). No auto-start.
+check_secrets() {
+  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || ! command -v busctl >/dev/null 2>&1; then
+    record SKIP secret-service "no session bus"
+    return
+  fi
+  local comm alias
+  comm=$(busctl --user --timeout=2 status org.freedesktop.secrets 2>/dev/null | sed -n 's/^Comm=//p')
+  case "$comm" in
+    gnome-keyring*) record PASS secret-service "gnome-keyring owns org.freedesktop.secrets" ;;
+    "") record WARN secret-service "nothing owns org.freedesktop.secrets: apps cannot keep passwords (pam_gnome_keyring)"; return ;;
+    *) record WARN secret-service "$comm owns org.freedesktop.secrets, not gnome-keyring (kwallet: asahi/kwalletrc)" ;;
+  esac
+  alias=$(busctl --user --timeout=2 --auto-start=no call org.freedesktop.secrets /org/freedesktop/secrets \
+    org.freedesktop.Secret.Service ReadAlias s default 2>/dev/null | sed -n 's/^o "\(.*\)"$/\1/p')
+  if [[ -n $alias && $alias != / ]]; then
+    record PASS keyring-default "default collection: ${alias##*/}"
+  else
+    record WARN keyring-default "no default keyring: apps ask to create one (Passwords and Keys: set login as default)"
+  fi
+}
+
+# Apps read light / dark from the settings portal (gtk backend: portals.conf); it must say what the theme set
+# (asahi/theme/apply.py: gsettings color-scheme). A stale portal keeps apps on the other mode (idea: DMS doctor).
+check_portal() {
+  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || ! command -v busctl >/dev/null 2>&1; then
+    record SKIP portal-color-scheme "no session bus"
+    return
+  fi
+  local got want names=("no preference" dark light)
+  got=$(busctl --user --timeout=2 --auto-start=no call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop \
+    org.freedesktop.portal.Settings ReadOne ss org.freedesktop.appearance color-scheme 2>/dev/null | sed -n 's/^v u //p')
+  case "$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null)" in
+    *prefer-dark*) want=1 ;;
+    *prefer-light*) want=2 ;;
+    *) want=0 ;;
+  esac
+  if [[ $got != [012] ]]; then
+    record WARN portal-color-scheme "the settings portal gives no color-scheme: apps miss light / dark (portals.conf: gtk)"
+  elif [[ $got != "$want" ]]; then
+    record WARN portal-color-scheme "portal says ${names[got]}, the theme ${names[want]}: systemctl --user restart xdg-desktop-portal-gtk"
+  else
+    record PASS portal-color-scheme "settings portal answers ${names[got]}, as the theme"
+  fi
+}
+
+# Hyprland's own verdict on the running config: Lua errors and deprecated keys (0.57 `deprecated-config`; idea: DMS).
+check_hypr_config() {
+  if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    record SKIP hypr-config "no running Hyprland"
+    return
+  fi
+  local raw errs dep
+  raw=$(hyprctl -j configerrors 2>/dev/null)
+  if [ -z "$raw" ]; then
+    record SKIP hypr-config "hyprctl gave no answer"
+    return
+  fi
+  errs=$(jq -r '.[] | select(. != "")' <<<"$raw" 2>/dev/null)
+  dep=$(hyprctl -j deprecated-config 2>/dev/null | jq 'length' 2>/dev/null)
+  if [[ -n $errs ]]; then
+    record WARN hypr-config "$(grep -c . <<<"$errs") config error(s): $(sed -n '1{s|.*/hypr/|hypr/|;p}' <<<"$errs") (hyprctl configerrors)"
+  elif ((${dep:-0} > 0)); then
+    record WARN hypr-config "$dep deprecated key(s): hyprctl deprecated-config"
+  else
+    record PASS hypr-config "no config errors, no deprecated keys"
+  fi
+}
+
 check_gpu() {
   local dri cards renders icd_dir icds
   dri=$(diag_path /dev/dri)
@@ -652,6 +722,9 @@ check_zram
 check_rtc
 check_bluetooth
 check_notifications
+check_secrets
+check_portal
+check_hypr_config
 check_gpu
 check_backlight
 check_battery

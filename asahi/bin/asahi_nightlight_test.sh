@@ -154,6 +154,17 @@ ASAHI_NIGHTLIGHT_NOW=22:30 run schedule 21:00 07:00
 [ "$(jq -r '.on' "$tmp/state/nightlight.json")" = true ] && [ "$(cat "$tmp/temp")" = 2500 ] \
   && pass "schedule inside its window: on at the last warmth" \
   || fail_at "schedule inside: $(cat "$tmp/state/nightlight.json")"
+# schedule sun: today's sunset → sunrise from the zone's coordinates (zone1970.tab), offline; each `auto` moves the times.
+sun() { TZ=Europe/Berlin ASAHI_NIGHTLIGHT_ZONE=/usr/share/zoneinfo/Europe/Berlin ASAHI_NIGHTLIGHT_DATE=$1 ASAHI_NIGHTLIGHT_NOW=$2 run "${@:3}"; }
+sun 2026-12-15 12:00 schedule sun
+[ "$(cat "$tmp/state/nightlight-schedule")" = "15:53 08:10 sun" ] \
+  && grep -q 'OnCalendar=\*-\*-\* 15:53:00' "$tmp/config/systemd/user/asahi-nightlight.timer" \
+  && pass "schedule sun: Berlin, Dec 15 = 15:53 → 08:10" || fail_at "schedule sun: $(cat "$tmp/state/nightlight-schedule")"
+sun 2026-06-21 22:00 auto
+[ "$(cat "$tmp/state/nightlight-schedule")" = "21:33 04:43 sun" ] && [ "$(jq -r '.on' "$tmp/state/nightlight.json")" = true ] \
+  && pass "auto moves a sun schedule (Jun 21 = 21:33 → 04:43), on at 22:00" || fail_at "auto sun: $(cat "$tmp/state/nightlight-schedule")"
+ASAHI_NIGHTLIGHT_ZONE=/usr/share/zoneinfo/Arctic/Longyearbyen ASAHI_NIGHTLIGHT_DATE=2026-12-15 run schedule sun 2>/dev/null \
+  && fail_at "schedule sun in polar night accepted" || pass "schedule sun refuses polar night"
 run schedule off
 [ ! -e "$tmp/state/nightlight-schedule" ] && pass "schedule off" || fail_at "schedule off left $(cat "$tmp/state/nightlight-schedule")"
 run toggle

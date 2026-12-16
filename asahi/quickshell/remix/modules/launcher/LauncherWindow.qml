@@ -71,12 +71,14 @@ Scope {
   property int launcherWorkspaceId: 1
   property int resultCount: 0
   function syncResultCount() { if (!root.quickMode && resultsList) root.resultCount = resultsList.count }
-  function listToTop() {
+  // scroll: a new query / category / project list (not a row set changing under a wheel-scrolled list).
+  function listToTop(scroll) {
     if (root.quickMode || !resultsList) return
     const v = filteredApps.values || []
     const i = v.length > 1 && v[0] && v[0].id === "power-warn" ? 1 : 0
     resultsList.currentIndex = i
     root.selectedIndex = i
+    if (scroll) resultsList.positionViewAtBeginning()
   }
   // Rows glide to their new slot while typing (keys ≥ 150 ms apart, same category, plain search, no reduced motion), on the
   // card's size curve; a shorter list keeps the card's old geometry until the glide ends, then shrinks. FLIP: the list lays
@@ -106,7 +108,10 @@ Scope {
       for (let j = 0; j < i; j++) if (y0[j] < y0[i] && run[j] >= run[i]) { run[i] = run[j] + 1; back[i] = j }
     const glides = new Map()
     for (let i = run.indexOf(Math.max(...run)); i >= 0; i = back[i]) glides.set(kept[i], y0[i] + resultsList.contentY - kept[i].y)
-    for (const d of rows) d.glide(glides.get(d) || 0, !!from && !glides.has(d), !from)
+    for (const d of rows) {
+      const cur = d.index === resultsList.currentIndex   // the selected row never waits: its pill would blink out
+      d.glide(glides.get(d) || 0, !!from && !glides.has(d) && !cur, !from || cur)
+    }
     if (from) root.syncResultCount()   // the card's height starts on the glide's frame
     root.glideGeom = from && root.freeGeom.cardHeight < geom.cardHeight ? geom : null
     if (from) glideTimer.restart(); else glideTimer.stop()
@@ -1359,12 +1364,12 @@ Scope {
     root.selectedIndex = start
     // Again once the list holds its new rows: the ScriptModel diff carries the current row along (leaving Windows mode
     // landed on the last row, "System", and Enter ran it).
-    if (root.categoryFilter !== "Quick") Qt.callLater(root.listToTop)
+    if (root.categoryFilter !== "Quick") Qt.callLater(() => root.listToTop(true))
     if (root.categoryFilter === "Keys") root.scanKeyBinds()
     if (root.categoryFilter === "System") root.checkPower()
     if (root.categoryFilter === "Windows") { Hyprland.refreshToplevels(); winRefresh.restart() }
     if (root.fileMode) root.scheduleFileLookup()
-    else { root.fileItems=[]; root.fileStatus=""; root.filePreviewText=""; root.filePreviewMeta=""; root.pdfPreviewPath=""; root.pdfPreviewVersion=0 }
+    else { root.fileItems=[]; root.fileStatus=""; root.filePreviewText=""; root.filePreviewMeta=""; root.pdfPreviewPath="" }
     if (root.categoryFilter === "Quick") root.setSearchQuery("")
     const prefix = Data.categoryPrefix[root.categoryFilter]
     if (prefix && (root.query || "").trim() === "") root.setSearchQuery(prefix)
@@ -1489,20 +1494,40 @@ Scope {
   property bool openedByShortcut: false  // opened straight into a pane/category (IPC): Esc closes
   // Hover waits for a real pointer move after open / each layer change: Qt also
   // sends position events when rows reflow under a resting cursor (the cursor
-  // shield over launcherBox swallows them until then).
+  // shield over launcherBox swallows them until then). After that a row takes the selection only on a real move, and
+  // typing / arrows own it until the pointer moves 8 px (the app grid's rule): rows gliding or scrolling under a
+  // resting cursor sent position events that took it, and Enter opened the row under the mouse.
   property point lastPointer: Qt.point(NaN, NaN)
   property bool pointerLive: false
-  function pointerMoved(g) {
+  property bool keysOwn: false
+  property point keysPointer: Qt.point(NaN, NaN)
+  function armKeys() {
+    root.keysOwn = true
+    root.keysPointer = root.lastPointer
+  }
+  function pointerMoved(g) {   // true = a real move
+    if (root.keysOwn) {
+      const ax = isNaN(root.keysPointer.x) ? g.x : root.keysPointer.x
+      const ay = isNaN(root.keysPointer.y) ? g.y : root.keysPointer.y
+      if (isNaN(root.keysPointer.x)) root.keysPointer = g
+      if (Math.abs(g.x - ax) < 8 && Math.abs(g.y - ay) < 8) {
+        root.lastPointer = g
+        return false
+      }
+      root.keysOwn = false
+    }
     // NaN = unseen; global coords go negative on outputs left of / above eDP-1.
     const seen = !isNaN(root.lastPointer.x)
     const moved = seen && (Math.abs(g.x - root.lastPointer.x) > 1 || Math.abs(g.y - root.lastPointer.y) > 1)
     if (!seen || moved) root.lastPointer = g
     if (moved) root.pointerLive = true
+    return moved
   }
 
   function openLauncher() {
     root.lastPointer = Qt.point(NaN, NaN)
     root.pointerLive = false
+    root.keysOwn = false
     root.openedByShortcut = false
     const mon = Hyprland.focusedMonitor
     launcherScreen = mon
@@ -1728,9 +1753,10 @@ Scope {
     if (p.from) return [row("night-set", "Night light schedule · " + p.from + " → " + p.to, "warm every evening from " + p.from + ", off at " + p.to, ["schedule", p.from, p.to])]
     if (p.off) return [row("night-off", "Night light schedule · off", "the light stays as it is now", ["schedule", "off"])]
     const toggle = row("night-toggle", root.nightLightOn ? "Night light · turn off" : "Night light · turn on",
-      sched.length === 2 ? "now, until the next scheduled change" : "now", ["toggle"])
-    return [toggle, sched.length === 2
-      ? row("night-sched-off", "Schedule · " + sched[0] + " → " + sched[1], "↩ turns the schedule off · :night 22:00 6:30 changes it", ["schedule", "off"])
+      sched.length >= 2 ? "now, until the next scheduled change" : "now", ["toggle"])
+    return [toggle, sched.length >= 2   // "from to", or "from to sun" (today's sunset → sunrise)
+      ? row("night-sched-off", "Schedule · " + (sched[2] === "sun" ? "sunset " : "") + sched[0] + " → " + (sched[2] === "sun" ? "sunrise " : "") + sched[1],
+        "↩ turns the schedule off · :night 22:00 6:30 changes it", ["schedule", "off"])
       : { id: "night-sched-hint", name: "No schedule · :night 21:00 7:00", comment: "warm every evening, off in the morning", glyph: "󰖔", special: "noop" }]
   }
 
@@ -2652,7 +2678,6 @@ Scope {
     return out
   }
   function windowCount(d) { return Math.max(0, ...root.appKeys(d).map(k => root.runningIds[k] || 0)) }
-  function isRunning(d) { return root.windowCount(d) > 0 }
   // An app's open windows (app grid tooltip): title + workspace, at most `max`.
   function windowsOf(d, max) {
     const keys = root.appKeys(d)
@@ -2994,7 +3019,7 @@ Scope {
       onStreamFinished: {
         const first = !root.projects.length
         root.projects = text.trim() ? JSON.parse(text) : []
-        if (first && root.projectMode) Qt.callLater(root.listToTop)   // rows replaced the "Scanning" one: select the first
+        if (first && root.projectMode) Qt.callLater(() => root.listToTop(true))   // rows replaced the "Scanning" one: select the first
       }
     }
   }
@@ -3320,7 +3345,6 @@ Scope {
   property var fileFacts: null   // Data.fileFacts of the selected file
   property string pdfPreviewPath: ""
   property string pdfPreviewFor: ""   // the file the shown PDF page / video frame belongs to
-  property int pdfPreviewVersion: 0
 
   function currentFilePath() {
     const it = resultsList.currentItem ? resultsList.currentItem.modelData : null
@@ -3341,10 +3365,10 @@ Scope {
   }
 
   function updateFilePreview() {
-    if (!root.fileSide) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0; return }
+    if (!root.fileSide) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; return }
     const p = root.currentFilePath()
     if (!p) {
-      root.filePreviewText = ""; root.filePreviewMeta = ""; root.fileFacts = null; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0
+      root.filePreviewText = ""; root.filePreviewMeta = ""; root.fileFacts = null; root.pdfPreviewPath = ""
       return
     }
     // Kind, size, date and one fact of its kind (pixels, pages, length, lines) for the line under the path.
@@ -3353,12 +3377,11 @@ Scope {
       + "pdf) pdfinfo \"$1\" 2>/dev/null | grep '^Pages:';; text) wc -l < \"$1\";; "
       + "media) ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of default=nw=1:nk=1 \"$1\" 2>/dev/null;; "
       + "esac", "sh", p, kind])
-    if (root.isImageFile(p)) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; root.pdfPreviewVersion=0; return }
+    if (root.isImageFile(p)) { root.filePreviewText = ""; root.filePreviewMeta = ""; root.pdfPreviewPath = ""; return }
     if (root.isTextFile(p)) {
       // fire head for preview text (reuse style from file logic)
       root.filePreviewMeta = ""
       root.pdfPreviewPath = ""
-      root.pdfPreviewVersion = 0
       root.startPreview(headProc, p, ["head", "-c", "2048", p])
       return
     }
@@ -3367,7 +3390,6 @@ Scope {
       if (root.pdfPreviewPath && root.pdfPreviewFor === p) return
       root.filePreviewText = ""
       root.filePreviewMeta = "Preview…"
-      root.pdfPreviewVersion = 0
       root.pdfPreviewPath = ""
       // One file in the private runtime dir (one 0644 PNG per PDF in /tmp stayed readable until reboot).
       const base = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/launcher-pdf"
@@ -3377,13 +3399,12 @@ Scope {
         ? ["pdftoppm", "-png", "-f", "1", "-l", "1", "-r", "100", "-singlefile", p, base]
         : ["sh", "-c", "rm -f \"$2.png\"; set -- \"$1\" \"$2\" '-ss 0.5'; " + frame + " || { set -- \"$1\" \"$2\" ''; " + frame + "; }",
            "sh", p, base])
-      // on success, pdfProc onExited sets pdfPreviewPath and bumps version
+      // on success, pdfProc onExited sets pdfPreviewPath
       return
     }
     root.filePreviewText = ""
     root.filePreviewMeta = ""
     root.pdfPreviewPath = ""
-    root.pdfPreviewVersion = 0
   }
 
   Process {
@@ -3419,7 +3440,6 @@ Scope {
         if (base) root.pdfPreviewPath = "file://" + base + ".png"
         root.pdfPreviewFor = pdfProc.forPath
         root.filePreviewMeta = ""
-        root.pdfPreviewVersion = (root.pdfPreviewVersion || 0) + 1
       }
     }
   }
@@ -3750,7 +3770,8 @@ Scope {
               root.scheduleDictLookup()
               root.scheduleFileLookup()
               root.scheduleZotLookup()
-              root.listToTop()   // an unchanged row set sends no valuesChanged: the power-warn skip runs here too
+              root.armKeys()
+              root.listToTop(true)   // an unchanged row set sends no valuesChanged: the power-warn skip runs here too
               if (root.fileMode) root.updateFilePreview()
               const kind = root.categoryFilter + (root.isPrefixSpecial(shown) ? shown.trim().charAt(0) : "")
               const slow = Date.now() - root.typedAt >= 150 && kind === root.typedKind && !root.isPrefixSpecial(shown)
@@ -3843,11 +3864,13 @@ Scope {
               }
               if (ctrlDown || event.key === Qt.Key_Down || (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier))) {
                 event.accepted = true
+                root.armKeys()
                 resultsList.currentIndex = Math.min(resultsList.currentIndex + 1, max)
                 resultsList.positionViewAtIndex(resultsList.currentIndex, ListView.Contain)
               } else if (ctrlUp || event.key === Qt.Key_Up || event.key === Qt.Key_Backtab
                 || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
                 event.accepted = true
+                root.armKeys()
                 resultsList.currentIndex = Math.max(resultsList.currentIndex - 1, 0)
                 resultsList.positionViewAtIndex(resultsList.currentIndex, ListView.Contain)
               }
@@ -3944,12 +3967,17 @@ Scope {
               // Rows stop short of the scrollbar (0 wide when nothing overflows).
               readonly property real rowW: width - resultsScroll.width
               highlight: Menu.MenuStretchPill {
+                id: resultsPill
                 radius: Style.menuSelRadius
                 animate: root.chromeReveal === 1   // snaps while the card opens (slid from the last row to row 0)
-                opacity: resultsList.currentItem ? resultsList.currentItem.enterT * resultsList.currentItem.glideIn : 1   // with its row
+                readonly property var cur: resultsList.currentItem
+                opacity: cur ? cur.enterT * cur.glideIn : 1   // with its row
                 width: resultsList.rowW
-                targetTop: resultsList.currentItem ? resultsList.currentItem.y + resultsList.currentItem.capH + 1 : 0
-                targetBottom: resultsList.currentItem ? resultsList.currentItem.y + resultsList.currentItem.height - 1 : 0
+                targetTop: cur ? cur.y + cur.capH + 1 : 0
+                targetBottom: cur ? cur.y + cur.height - 1 : 0
+                // Rides its row's typing glide / entrance (the row's own Translate): the edges keep springing between slots
+                // only (a per-frame target starved the spring).
+                transform: Translate { y: resultsPill.cur ? Math.round((1 - resultsPill.cur.enterT) * 16 + resultsPill.cur.glideY) : 0 }
               }
 
               // Deferred: freeGeom's tallRows reads filteredApps.values, whose diff changes this count, so a write here landed
@@ -4201,7 +4229,7 @@ Scope {
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   acceptedButtons: Qt.LeftButton | Qt.RightButton
-                  onPositionChanged: resultsList.currentIndex = delegateRoot.index
+                  onPositionChanged: mouse => { if (root.pointerMoved(mapToGlobal(mouse.x, mouse.y))) resultsList.currentIndex = delegateRoot.index }
                   onPressed: mouse => { if (mouse.button === Qt.LeftButton) root.startHold(delegateRoot.modelData) }
                   onReleased: root.endHold()
                   onCanceled: root.endHold()

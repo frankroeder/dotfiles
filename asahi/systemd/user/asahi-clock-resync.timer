@@ -1,0 +1,10 @@
+[Unit]
+Description=Bar clock re-reads the time after a clock step or a time zone change
+
+[Timer]
+# No schedule: systemd fires it on the event (a timerfd / inotify on /etc/localtime), nothing polls.
+OnClockChange=yes
+OnTimezoneChange=yes
+
+[Install]
+WantedBy=timers.target

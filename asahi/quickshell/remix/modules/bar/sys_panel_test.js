@@ -21,11 +21,21 @@ if (mem.zramRatio !== "") throw new Error("no zram line → empty ratio");
 const z = S.parseMemTooltip("RAM 16.2/30.9 GiB (52%)\\nSwap 3.3/8.0 GiB (41%)\\nZram 3.1 GiB in 0.7 GiB (4.2x)");
 if (z.zramRatio !== "4.2") throw new Error("zram " + JSON.stringify(z));
 
-const ps = S.parsePs("%CPU COMMAND\n 12.0 firefox\n  8.1 RDD Process\n  0.1 ps\n");
-if (ps.length !== 2 || ps[0].comm !== "firefox" || ps[1].comm !== "RDD Process") throw new Error("ps " + JSON.stringify(ps));
-const psx = S.parsePs("%CPU COMMAND EXE\n  6.1 2.1.339 /home/u/.local/share/claude/versions/2.1.339\n  3.1 RDD Process /app/lib/firefox/firefox-bin\n"
-  + "  2.2 Hyprland /usr/bin/Hyprland (deleted)\n  0.5 kworker/u24:3-events -\n");
-if (psx.map(p => p.comm).join("|") !== "claude|RDD Process|Hyprland|kworker/u24:3-events") throw new Error("ps exe " + JSON.stringify(psx));
+const ps = S.parsePs("    PID    PPID COMMAND EXE\n    10       1 firefox -\n    11      10 RDD Process -\n");
+if (ps[10].comm !== "firefox" || ps[11].comm !== "RDD Process" || ps[11].ppid !== "10") throw new Error("ps " + JSON.stringify(ps));
+const psx = S.parsePs("  PID  PPID COMMAND EXE\n  20  1 2.1.339 /home/u/.local/share/claude/versions/2.1.339\n  21  1 RDD Process /app/lib/firefox/firefox-bin\n"
+  + "  22  1 Hyprland /usr/bin/Hyprland (deleted)\n  23  2 kworker/u24:3-events -\n");
+if ([20, 21, 22, 23].map(p => psx[p].comm).join("|") !== "claude|RDD Process|Hyprland|kworker/u24:3-events") throw new Error("ps exe " + JSON.stringify(psx));
+
+// CPU now: tick deltas over 2 s, helpers summed under the app below the session; wrappers (bwrap) skipped.
+const tk = S.statTicks("5 (bwrap) S 4 5 5 0 -1 0 0 0 0 0 1 1 0 0\n6 (my (odd) app) R 5 6 6 0 -1 0 0 0 0 0 150 50 0 0\n");
+if (tk[5] !== 2 || tk[6] !== 200) throw new Error("statTicks " + JSON.stringify(tk));
+const tree = S.parsePs("  PID PPID COMMAND EXE\n  1 0 systemd -\n  2 1 Hyprland -\n  3 2 bwrap -\n  4 3 firefox-bin -\n  5 4 Web Content -\n"
+  + "  6 4 Web Content -\n  7 2 ghostty -\n  8 7 zsh -\n  9 8 cc1 -\n  10 1 indexer -\n");
+const apps = S.topApps(tree, { 1: 0, 2: 10, 3: 0, 4: 20, 5: 50, 6: 30, 7: 2, 8: 0, 9: 400, 10: 9000 },
+  { 1: 0, 2: 0, 3: 0, 4: 10, 5: 30, 6: 10, 7: 0, 8: 0, 10: 9000 }, 2);
+if (apps.map(a => a.comm + ":" + a.count + ":" + a.cpu).join("|") !== "ghostty:3:201|firefox-bin:3:25|Hyprland:1:5|systemd:1:0|bwrap:1:0")
+  throw new Error("topApps " + JSON.stringify(apps));
 
 const hot = S.hottest([{ value: 40, label: "a" }, { value: 71, label: "b" }, { value: 55, label: "c" }], 2);
 if (hot[0].label !== "b" || hot[1].label !== "c") throw new Error("hottest");

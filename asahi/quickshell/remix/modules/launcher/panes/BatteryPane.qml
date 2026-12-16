@@ -746,7 +746,6 @@ Item {
           anchors.margins: Style.menuCardPad
           spacing: 6
           readonly property int firstW: Math.round(root.fontPx(11) * 6.2)
-          readonly property int lastW: Math.round(root.fontPx(9) * 9.4)
           readonly property real colW: (width - firstW - 4 * 12) / 4   // the idle table's columns
           RowLayout {
             Layout.fillWidth: true

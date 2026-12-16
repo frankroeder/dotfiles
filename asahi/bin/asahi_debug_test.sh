@@ -26,6 +26,9 @@ fi
 
 # Pin the kernel name; the live one may be Aurora's.
 export ASAHI_UNAME_R=7.1.13-402.asahi.fc44.aarch64+16k
+# Session rows run against stubs (busctl, gsettings below; hyprctl where a test sets one up), never the live session.
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
+unset HYPRLAND_INSTANCE_SIGNATURE
 
 # A mocked Apple tree plus command stubs — Fedora checks, not pacman/iwd/SDDM.
 diag="$tmp/root"
@@ -118,6 +121,21 @@ EOF
 cat >"$bin/ps" <<'EOF'
 #!/bin/sh
 printf '%s\n' "data-loop.0         20  RR"
+EOF
+# FAKE_SECRETS / FAKE_ALIAS / FAKE_SCHEME: set but empty = no owner / no answer.
+cat >"$bin/busctl" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *"status org.freedesktop.Notifications"*) echo "Comm=qs" ;;
+  *"status org.freedesktop.secrets"*) [ -n "${FAKE_SECRETS-gnome-keyring-d}" ] && echo "Comm=${FAKE_SECRETS-gnome-keyring-d}" ;;
+  *ReadAlias*) echo "o \"${FAKE_ALIAS-/org/freedesktop/secrets/collection/login}\"" ;;
+  *ReadOne*) [ -n "${FAKE_SCHEME-1}" ] && echo "v u ${FAKE_SCHEME-1}" ;;
+esac
+exit 0
+EOF
+cat >"$bin/gsettings" <<'EOF'
+#!/bin/sh
+echo "'prefer-dark'"
 EOF
 chmod +x "$bin"/*
 
@@ -335,6 +353,34 @@ rm -f "$bin/df" "$bin/btrfs"; cp "$tmp/systemctl.orig" "$bin/systemctl"
   fail_at "upkeep (got $got / $units)"
 got="$(dbg_status failed-units) $(dbg_status disk-root)"
 [ "$got" = "PASS PASS" ] && pass "upkeep: no failed units, room on / PASS" || fail_at "upkeep clean (got $got)"
+
+# Session rows: gnome-keyring + default alias + portal matching the theme + clean Hyprland config PASS; ksecretd, no alias,
+# a stale portal, a config error WARN; no owner stops at secret-service; deprecated keys WARN; no Hyprland SKIP.
+cat >"$bin/hyprctl" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *configerrors*) printf '[\n\t"%s"\n]\n' "${FAKE_HYPR_ERR:-}" ;;
+  *deprecated-config*) echo "${FAKE_HYPR_DEP:-[]}" ;;
+esac
+EOF
+chmod +x "$bin/hyprctl"
+session() {
+  PATH="$bin:$PATH" ASAHI_DIAG_ROOT="$diag" ASAHI_PROC_ROOT="$proc" ASAHI_SYS_ROOT="$sys" "$ROOT/asahi-debug" --json |
+    jq -r '[.checks[] | select(.id | test("^(secret-service|keyring-default|portal-color-scheme|hypr-config)$")) | .status] | join(" ")' || true
+}
+s1=$(HYPRLAND_INSTANCE_SIGNATURE=t session)
+s2=$(FAKE_SECRETS=ksecretd FAKE_ALIAS=/ FAKE_SCHEME=2 FAKE_HYPR_ERR="/home/ada/.config/hypr/conf.d/input.lua:12: bad key" \
+  HYPRLAND_INSTANCE_SIGNATURE=t session)
+s3=$(FAKE_SECRETS= FAKE_SCHEME= FAKE_HYPR_DEP='[{"a": 1}, {"b": 2}]' HYPRLAND_INSTANCE_SIGNATURE=t session)
+s4=$(session)
+err=$(FAKE_HYPR_ERR="/home/ada/.config/hypr/conf.d/input.lua:12: bad key" HYPRLAND_INSTANCE_SIGNATURE=t PATH="$bin:$PATH" \
+  ASAHI_DIAG_ROOT="$diag" ASAHI_PROC_ROOT="$proc" ASAHI_SYS_ROOT="$sys" "$ROOT/asahi-debug" --json |
+  jq -r '.checks[] | select(.id == "hypr-config") | .detail' || true)
+rm -f "$bin/hyprctl"
+[ "$s1|$s2|$s3|$s4" = "PASS PASS PASS PASS|WARN WARN WARN WARN|WARN WARN WARN|PASS PASS PASS SKIP" ] &&
+  [[ $err == "1 config error(s): hypr/conf.d/input.lua:12: bad key"* ]] &&
+  pass "session: Secret Service owner + default alias, portal vs theme, Hyprland config errors / deprecated keys" ||
+  fail_at "session rows (got $s1|$s2|$s3|$s4 / $err)"
 
 if grep -Eiq '[[:space:]]pacman([[:space:]]|$)|systemctl[^[:space:]]* sddm' "$ROOT/asahi-debug"; then
   fail_at "asahi-debug still calls pacman or sddm"

@@ -44,6 +44,12 @@ Item {
     onLoaded: root.showAll = true
     onLoadFailed: root.showAll = false
   }
+  // BarHost's edge strip (the margin left of the block) acts as the first pill.
+  property bool edgeHover: false
+  function pick(wsId) {
+    if (wsId === root.activeWorkspaceId && root.monitorFocused) root.toggleShowAll()
+    else root.controller.activateWorkspace(wsId)
+  }
   function toggleShowAll() {
     Quickshell.execDetached(["sh", "-c", 'if [ -e "$1" ]; then rm -f "$1"; else mkdir -p "${1%/*}" && : > "$1"; fi', "sh", root.showAllFlag])
   }
@@ -62,20 +68,45 @@ Item {
     return Array.from(ids).sort((a, b) => a - b)
   }
 
+  // A pill that left stays in the row, shrinking out, until its exit ends (a Behavior runs neither on creation nor on
+  // removal: a new pill popped in at full width, a closed one vanished at once). Not under reduced motion.
+  property var leaving: []
+  property var lastIds: []
+  onVisibleWorkspacesChanged: {
+    const gone = root.lastIds.filter(id => !root.visibleWorkspaces.includes(id))
+    if (gone.length > 0 && root.dur > 0 && controller.chipAnim) { root.leaving = root.leaving.concat(gone); dropLeaving.restart() }
+    root.lastIds = root.visibleWorkspaces
+  }
+  Timer { id: dropLeaving; interval: root.dur; onTriggered: root.leaving = [] }
+  readonly property var pillIds: [...new Set(root.visibleWorkspaces.concat(root.leaving))].sort((a, b) => a - b)
+
   function workspaceWindows(wsId) {
     controller.wsWindowVersion
     return controller.hyprClients.filter(t => t.workspace?.id === wsId)
   }
 
+  function appKey(t) { return String(t.class || t.initialClass || t.address).toLowerCase() }
   function appGroups(wsId) {
     const groups = []
     for (const t of root.workspaceWindows(wsId)) {
-      const key = String(t.class || t.initialClass || t.address).toLowerCase()
+      const key = root.appKey(t)
       const g = groups.find(g => g.key === key)
       if (g) g.count++
       else groups.push({ key: key, count: 1, client: t })
     }
     return groups
+  }
+
+  // An app icon's click focuses that app's window on that workspace (the workspace with it): its last used one, or
+  // while one of them has focus, the next one (Noctalia's workspace icons).
+  function focusApp(wsId, key) {
+    const wins = root.workspaceWindows(wsId).filter(t => root.appKey(t) === key)
+    if (wins.length === 0) return
+    const bare = a => String(a || "").replace(/^0x/, "")
+    const i = wins.findIndex(t => bare(t.address) === bare(Hyprland.activeToplevel?.address))
+    const w = i < 0 ? wins.reduce((a, b) => b.focusHistoryID < a.focusHistoryID ? b : a) : wins[(i + 1) % wins.length]
+    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ window = \"address:" + w.address + "\" })"])
+    controller.refreshWorkspaceIcons(2)
   }
 
   function stateGlyph(wsId) {
@@ -138,7 +169,8 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     width: edgeRight - edgeLeft
     height: root.pillH
-    radius: Style.radiusSm - 1
+    // Shape morph: rounder while it stretches between two pills (wider than its target), its own corners once settled.
+    radius: Math.min(height / 2, Style.radiusSm - 1 + Math.abs(width - (targetRight - targetLeft)) / 2)
     visible: activeIndex >= 0
     opacity: root.monitorFocused ? 1 : 0.5
     Behavior on opacity { NumberAnimation { duration: root.dur } }
@@ -162,7 +194,7 @@ Item {
 
     Repeater {
       // ScriptModel diffs the ids, so items survive refreshes and can animate open/closed.
-      model: ScriptModel { values: root.visibleWorkspaces }
+      model: ScriptModel { values: root.pillIds }
 
       Item {
         id: wsButton
@@ -173,18 +205,37 @@ Item {
         readonly property bool showIcons: isFocused || root.iconsAll
         readonly property int overflowCount: Math.max(0, groups.length - root.maxIcons)
         readonly property string glyph: root.stateGlyph(wsId)
+        // Born after the bar settled: grows in from nothing. Collapsed = -gap, so its Row spacing goes with it.
+        readonly property bool present: born && root.visibleWorkspaces.includes(wsId)
+        property bool born: !controller.chipAnim
+        Component.onCompleted: born = true
 
-        width: root.itemWidth(wsId)
+        width: present ? root.itemWidth(wsId) : -root.gap
         height: root.pillH
         anchors.verticalCenter: parent.verticalCenter
         clip: true
-        Behavior on width { NumberAnimation { duration: root.dur; easing.type: Easing.OutCubic } }
+        opacity: present ? 1 : 0
+        scale: present ? 1 : 0.5
+        // Springy: a pill opening (born or widening) overshoots a little and settles; closing stays on the calm curve.
+        Behavior on width {
+          id: wsWidth
+          property real last: -root.gap
+          property bool grows: false   // latched per change: narrowing (icons leaving) stays calm
+          onTargetValueChanged: { grows = targetValue > last; last = targetValue }
+          NumberAnimation {
+            duration: wsWidth.grows ? root.dur * 1.3 : root.dur
+            easing.type: wsWidth.grows ? Easing.OutBack : Easing.OutCubic
+            easing.overshoot: 1.4
+          }
+        }
+        Behavior on opacity { NumberAnimation { duration: root.dur; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: root.dur * 1.3; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
         Rectangle {
           anchors.fill: parent
           radius: Style.radiusSm - 1
           color: Style.wsHoverBg
-          opacity: wsMouse.containsMouse && !wsButton.isFocused ? 1 : 0
+          opacity: (wsMouse.containsMouse || root.edgeHover && wsButton.wsId === root.visibleWorkspaces[0]) && !wsButton.isFocused ? 1 : 0
           Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
         }
 
@@ -236,6 +287,7 @@ Item {
 
         Row {
           x: root.numW
+          z: 1   // the icons' clicks above the pill's own
           anchors.verticalCenter: parent.verticalCenter
           spacing: root.iconStep - Style.barWsIcon
 
@@ -275,16 +327,43 @@ Item {
               NumberAnimation { id: popIn; target: appSlot; property: "scale"; from: 0.4; to: 1; duration: Style.menuAnimMs; easing.type: Easing.OutCubic }
               Component.onCompleted: if (shown) popIn.start()
 
+              // Hover tint behind the icon: the click goes to this app (focusApp), the rest of the pill keeps its click.
+              // Expressive: a round tint on hover that squares up while pressed; the icon lifts on hover and squishes on press.
+              readonly property real lift: iconMouse.pressed ? 0.86 : iconMouse.containsMouse ? 1.14 : 1
+              Rectangle {
+                anchors.fill: parent
+                anchors.margins: -2
+                radius: iconMouse.pressed ? Style.radiusSm - 2 : width / 2
+                color: wsButton.isFocused ? Qt.alpha(Style.wsBadgeActiveText, 0.28) : Qt.alpha(Style.wsActive, 0.35)
+                opacity: iconMouse.containsMouse ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
+                Behavior on radius { NumberAnimation { duration: Style.reduceMotion ? 0 : Style.menuAnimMs; easing.type: Easing.OutCubic } }
+              }
+              MouseArea {
+                id: iconMouse
+                anchors.fill: parent
+                anchors.margins: -1   // icons sit 3 px apart
+                enabled: appSlot.shown
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.focusApp(wsButton.wsId, appSlot.modelData)
+                onWheel: wheel => root.wheelStep(wheel)
+              }
+
               IconImage {
                 id: appIcon
                 anchors.fill: parent
                 source: { controller.wsWindowVersion; return appSlot.client ? controller.appIconSource(appSlot.client) : "" }
                 visible: status === Image.Ready
+                scale: appSlot.lift
+                Behavior on scale { NumberAnimation { duration: Style.reduceMotion ? 0 : Style.menuAnimMs; easing.type: Easing.OutBack; easing.overshoot: 3 } }
               }
 
               Text {
                 anchors.fill: parent
                 visible: !appIcon.visible
+                scale: appSlot.lift
+                Behavior on scale { NumberAnimation { duration: Style.reduceMotion ? 0 : Style.menuAnimMs; easing.type: Easing.OutBack; easing.overshoot: 3 } }
                 text: { controller.wsWindowVersion; return appSlot.client ? controller.appFallbackText(appSlot.client) : "" }
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -334,10 +413,7 @@ Item {
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
           acceptedButtons: Qt.LeftButton
-          onClicked: {
-            if (wsButton.isFocused && root.monitorFocused) root.toggleShowAll()
-            else controller.activateWorkspace(wsButton.wsId)
-          }
+          onClicked: root.pick(wsButton.wsId)
           onWheel: wheel => root.wheelStep(wheel)
         }
       }

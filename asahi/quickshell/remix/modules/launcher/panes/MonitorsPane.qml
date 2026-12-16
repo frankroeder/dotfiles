@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.VectorImage
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import Quickshell.Widgets
 import "../../menu" as Menu
 import "../../wallpaper" as Wallpaper
@@ -579,6 +580,62 @@ Item {
       anchors.left: setRowText.right; anchors.right: parent.right; anchors.rightMargin: 16
       anchors.verticalCenter: parent.verticalCenter
       height: childrenRect.height
+    }
+  }
+
+  // Identify: while this pane shows, each display names itself in its bottom-left corner (model + connector, as on its
+  // tile) in its tile's colour: the selected one primary. Made with the pane; hidden while the launcher is closed.
+  Variants {
+    model: Quickshell.screens
+    PanelWindow {
+      id: idWin
+      required property var modelData
+      readonly property var mon: (quickMonitorsRoot.mons || []).find(m => m.name === idWin.modelData.name) || null
+      readonly property bool sel: !!idWin.mon && !!quickMonitorsRoot.focusedMon && quickMonitorsRoot.focusedMon.name === idWin.mon.name
+      screen: idWin.modelData
+      visible: !!idWin.mon && !idWin.mon.disabled && root.shouldShow && root.quickPaneKey === "monitors"
+      color: "transparent"
+      focusable: false
+      mask: Region {}
+      exclusionMode: ExclusionMode.Ignore
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.namespace: "quickshell-identify"
+      anchors { bottom: true; left: true }
+      margins { bottom: 28; left: 28 }
+      implicitWidth: idRow.implicitWidth + 44
+      implicitHeight: idRow.implicitHeight + 32
+      Rectangle {
+        anchors.fill: parent
+        radius: Style.menuRadiusLg
+        color: idWin.sel ? Style.m3primary : Style.m3surfaceSolid
+        border.width: idWin.sel ? 0 : 1
+        border.color: Style.m3outlineVariant
+        RowLayout {
+          id: idRow
+          anchors.centerIn: parent
+          spacing: 16
+          Text {
+            text: idWin.mon && idWin.mon.name === "eDP-1" ? "󰌢" : "󰍹"
+            color: idWin.sel ? Style.m3onPrimary : Style.m3primary
+            font.family: Style.fontMono; font.pixelSize: 34
+          }
+          Column {
+            spacing: 2
+            Text {
+              text: !idWin.mon ? "" : idWin.mon.name === "eDP-1" ? "Built-in display" : QuickModels.monitorTitle(idWin.mon)
+              color: idWin.sel ? Style.m3onPrimary : Style.m3onSurface
+              font.family: Style.menuSans; font.pixelSize: 26; font.weight: Font.DemiBold
+            }
+            Text {
+              text: !idWin.mon ? "" : idWin.mon.name + " · " + Math.round(quickMonitorsRoot.monitorLogicalWidth(idWin.mon)) + "×"
+                + Math.round(quickMonitorsRoot.monitorLogicalHeight(idWin.mon)) + " · " + QuickModels.formatScale(idWin.mon.scale || 1) + "×"
+              color: idWin.sel ? Style.m3onPrimary : Style.m3onSurfaceVariant
+              opacity: idWin.sel ? 0.85 : 1
+              font.family: Style.menuSans; font.pixelSize: 14; font.features: Style.fontTabular
+            }
+          }
+        }
+      }
     }
   }
 

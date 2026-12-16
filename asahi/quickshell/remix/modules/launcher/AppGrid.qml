@@ -99,10 +99,12 @@ Scope {
   // selection along with the old first app (Enter launched it, not the top match). A rescan keeps the selection.
   property string syncedQuery: ""
   function syncIds() {
+    grid.glide = !Style.reduceMotion && Date.now() - root.openedAt > 300   // the open ripple owns the first fill
     root.appIds = root.apps.map(d => d.id)
     if (root.query === root.syncedQuery) return
     root.syncedQuery = root.query
     grid.currentIndex = 0
+    scrollAnim.stop()   // a key's glide still running would carry the view back
     grid.positionViewAtBeginning()
   }
 
@@ -171,6 +173,8 @@ Scope {
           else if (event.key === Qt.Key_Right) { root.armKeys(); grid.moveCurrentIndexRight() }
           else if (event.key === Qt.Key_Up) { root.armKeys(); grid.moveCurrentIndexUp() }
           else if (event.key === Qt.Key_Down) { root.armKeys(); grid.moveCurrentIndexDown() }
+          else if (event.key === Qt.Key_PageDown) { root.armKeys(); grid.currentIndex = Math.min(grid.count - 1, grid.currentIndex + grid.pageStep) }
+          else if (event.key === Qt.Key_PageUp) { root.armKeys(); grid.currentIndex = Math.max(0, grid.currentIndex - grid.pageStep) }
           else return
           event.accepted = true
         }
@@ -199,14 +203,32 @@ Scope {
         clip: true
         model: ScriptModel { values: root.appIds }
         boundsBehavior: Flickable.StopAtBounds
-        // Arrows move currentIndex and pin the row to the bottom edge, so the focused
-        // app sits clipped. Center keeps that app in the middle of the card.
-        // Arrows only: hover keeps Qt's own scroll, and at open the card has no size yet
-        // (height -240: centring index 0 there left the grid at y 182, the first row hidden).
-        onCurrentIndexChanged: if (currentIndex >= 0 && root.keysOwn) {
-          const i = currentIndex
-          Qt.callLater(() => positionViewAtIndex(i, GridView.Center))
+        // Typing: the model's id diff moves the cells that stay, so they glide to their new slot (the launcher rows' curve);
+        // new cells fade in, dropped ones fade out (idea: vroomies' AppGrid).
+        property bool glide: false
+        displaced: Transition { enabled: grid.glide; Menu.MenuAnim { properties: "x,y"; effects: true } }
+        move: Transition { enabled: grid.glide; Menu.MenuAnim { properties: "x,y"; effects: true } }
+        add: Transition { enabled: grid.glide; Menu.MenuAnim { property: "enterT"; from: 0; to: 1; effects: true } }
+        remove: Transition { enabled: grid.glide; Menu.MenuAnim { property: "enterT"; to: 0; exit: true } }
+        // Keys scroll only as far as the selected row needs, with half a row of the next one showing,
+        // and glide there on the highlight's own spring (positionViewAtIndex jumped while the highlight sprang).
+        // Keys only: hover keeps Qt's own scroll, and at open the card has no size yet.
+        readonly property int cols: Math.max(1, Math.floor(width / cellWidth))
+        readonly property int pageStep: cols * Math.max(1, Math.floor(height / cellHeight))
+        onCurrentIndexChanged: if (currentIndex >= 0 && root.keysOwn) Qt.callLater(grid.follow)
+        function follow() {
+          const top = Math.floor(currentIndex / cols) * cellHeight + originY
+          const peek = cellHeight / 2
+          const lo = originY, hi = Math.max(lo, originY + contentHeight - height)
+          let y = scrollAnim.running ? scrollAnim.to : contentY
+          if (top - peek < y) y = top - peek
+          else if (top + cellHeight + peek > y + height) y = top + cellHeight + peek - height
+          y = Math.max(lo, Math.min(hi, y))
+          if (y === contentY) { scrollAnim.stop(); return }
+          scrollAnim.to = y
+          scrollAnim.restart()
         }
+        Menu.MenuAnim { id: scrollAnim; target: grid; property: "contentY" }
         Menu.MenuEdgeFade { parent: grid; surface: Style.m3surface; atTop: true }
         Menu.MenuEdgeFade { parent: grid; surface: Style.m3surface }
         // The launcher's selection: accent tint + hairline, moved on the shared spring.
@@ -233,7 +255,7 @@ Scope {
           readonly property var entry: { root.apps; return DesktopEntries.byId(modelData) }
           width: grid.cellWidth
           height: grid.cellHeight
-          readonly property bool hovered: root.hoverCell === cell
+          readonly property bool hovered: root.hoverCell === cell && !root.keysOwn   // keys moved on: no second lifted cell
           property real enterT: 1
           opacity: Math.min(1, enterT)
           scale: 0.85 + 0.15 * enterT
@@ -323,7 +345,7 @@ Scope {
       // The hovered app's open windows (≤ 3): title · workspace, under its cell (outside the grid's clip).
       Rectangle {
         id: winTip
-        readonly property var wins: root.hoverCell && root.launcher ? root.launcher.windowsOf(root.hoverCell.entry, 3) : []
+        readonly property var wins: root.hoverCell && !root.keysOwn && root.launcher ? root.launcher.windowsOf(root.hoverCell.entry, 3) : []
         readonly property point at: {
           grid.contentY   // re-map when the grid scrolls under a resting pointer
           return root.hoverCell ? root.hoverCell.mapToItem(card, root.hoverCell.width / 2, root.hoverCell.height - 10) : Qt.point(0, 0)

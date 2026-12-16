@@ -45,7 +45,7 @@ Item {
     Behavior on border.color { ColorAnimation { duration: 200 } }
     Text {
       anchors.centerIn: parent
-      visible: Services.Players.artUrl === ""
+      visible: Services.Players.shownArt === ""
       text: "󰎈"
       color: Style.accent
       font.family: Style.fontFamily
@@ -56,10 +56,10 @@ Item {
       anchors.margins: 1.5
       radius: 6
       color: "transparent"
-      visible: Services.Players.artUrl !== ""
+      visible: Services.Players.shownArt !== ""
       Image {
         anchors.fill: parent
-        source: Services.Players.artUrl
+        source: Services.Players.shownArt
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         retainWhileLoading: true   // the last cover until the new one decodes (it flashed the empty box per track)
@@ -89,7 +89,7 @@ Item {
       elide: sliding ? Text.ElideNone : Text.ElideRight
       Behavior on x { NumberAnimation { duration: Math.max(400, titleText.overflow * 18); easing.type: Easing.InOutSine } }
       textFormat: Text.PlainText
-      text: Services.Players.title || "Media"
+      text: Services.Players.shownTitle || "Media"
       font.family: Style.fontBar
       font.pixelSize: Style.barFontCaption + 1
       font.weight: Font.DemiBold
@@ -100,7 +100,7 @@ Item {
       y: titleText.height - 2
       width: textBox.width
       textFormat: Text.PlainText
-      text: Services.Players.artist || Services.Players.name(Services.Players.active)
+      text: Services.Players.shownArtist || Services.Players.name(Services.Players.active)
       font.family: Style.fontBar
       font.pixelSize: Style.barFontCaption - 1
       color: Style.barStripMuted
@@ -119,5 +119,6 @@ Item {
       else if (mouse.button === Qt.MiddleButton) Services.Players.playPause()
       else root.toggled()
     }
+    onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("media", containsMouse)
   }
 }

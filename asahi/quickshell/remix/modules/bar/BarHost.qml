@@ -42,6 +42,25 @@ Item {
     barWindow.closeHistory()
     barWindow.openPanel = barWindow.openPanel === name ? "" : name
   }
+  // macOS menu-bar rule: while one of this bar's popups (or its calendar) is open, resting 120 ms on another popup chip
+  // switches to that popup (the open one leaves as usual); nothing opens from rest. The rest keeps a sweep across the bar
+  // from flicking through every popup on the way.
+  property string hoveredChip: ""
+  function chipHovered(name, on) {
+    if (on) barWindow.hoveredChip = name
+    else if (barWindow.hoveredChip === name) barWindow.hoveredChip = ""
+    hoverSwitch.restart()
+  }
+  Timer {
+    id: hoverSwitch
+    interval: 120
+    onTriggered: {
+      const name = barWindow.hoveredChip
+      if (name === "" || barWindow.openPanel === "" && !clockBlock.showCalendar) return
+      if (name === "calendar") { if (!barWindow.calendarOpen) barWindow.calendarToggle() }
+      else if (barWindow.openPanel !== name) barWindow.togglePanel(name)
+    }
+  }
   // IPC `media panel` / Super+Alt+R (shell.qml signals): only the bar on the focused monitor answers. Media without
   // its chip (no player, or no room) opens the launcher's Media pane instead (Super+Ctrl+M did nothing).
   function requestPanel(name) {
@@ -236,6 +255,7 @@ Item {
     WorkspacesBlock {
       id: wsBlock
       controller: barWindow
+      edgeHover: leftEdge.containsMouse
       anchors.verticalCenter: parent.verticalCenter
       // Icons on every workspace only while the rest of the cluster, each chip in its smallest form, fits beside them.
       maxWidth: leftRegion.width - sysBlock.baseWidth - leftSection.spacing
@@ -363,11 +383,33 @@ Item {
       id: clockBlock
       barHost: barWindow
       calendarOpen: barWindow.calendarOpen
+      edgeHover: rightEdge.containsMouse
+      edgeDown: rightEdge.pressed
       onCalendarToggle: barWindow.calendarToggle()
     }
   }
   }
   }
+  }
+
+  // Fitts: the edge margins belong to the outermost chips, so a pointer thrown into a top corner still clicks
+  // (nothing visible moves; the chip lights as if hovered). Left = the first workspace pill, right = the clock.
+  MouseArea {
+    id: leftEdge
+    anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+    width: Style.barEdgeMargin
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: if (wsBlock.visibleWorkspaces.length > 0) wsBlock.pick(wsBlock.visibleWorkspaces[0])
+    onWheel: wheel => wsBlock.wheelStep(wheel)
+  }
+  MouseArea {
+    id: rightEdge
+    anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+    width: Style.barEdgeMargin
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: barWindow.calendarToggle()
   }
 
   BarComponents.SysPanel {

@@ -384,7 +384,7 @@ ok("onEntered" not in qml_src, "Ccu.qml does not refresh on hover")
 bar_data = (qml.parent.parent.parent.parent / "services" / "BarData.qml").read_text()
 ok("5 * 60 * 1000" in bar_data and "refreshCcu" in bar_data and "Services.BarData.refreshCcu()" in qml_src and "ccuProc" not in qml_src,
    "usage polled every 5 min once for all bars (BarData)")
-ok("interval: 10000" in qml_src, "Ccu.qml still rotates chips every 10s")
+ok("interval: 30000" in qml_src and "interval: 10000" not in qml_src, "Ccu.qml rotates chips every 30s (a roll every 10 s was half the idle CPU)")
 ok("usageColor" in qml_src, "Ccu.qml keeps absolute usage bands")
 ok("nextChip" in qml_src, "Ccu.qml still rotates chips")
 ok("updatedShort" not in qml_src, "Ccu.qml bar chip has no refresh age")

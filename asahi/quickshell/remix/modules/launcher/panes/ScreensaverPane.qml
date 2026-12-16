@@ -52,20 +52,33 @@ Item {
   // When the saver starts: asahi-idle's own thresholds (`modes`: idle_ac / idle_battery = saver dim lock off in s, 0 =
   // none), read once per open. The fixed text had gone stale ("3 min", now 2.5).
   property string startsText: ""
+  // Lock after on power (s): asahi-idle reads ~/.local/state/asahi/idle-lock-ac at each threshold (5 / 10 / 15 min).
+  readonly property var lockSteps: [300, 600, 900]
+  property int lockAc: 0
+  property int lockBattery: 0
   Process {
+    id: modesProc
     running: true
     command: [saverPane.root.binDir + "/asahi-idle", "modes"]
     stdout: StdioCollector {
       onStreamFinished: {
         const idle = Watts.sleepModes(text).idle   // the Battery pane's parse
         if (!idle.ac.length && !idle.battery.length) return   // no reading: the plain footer
-        const saverAt = steps => (steps.find(st => st.name === "saver") || {}).t || 0
+        const at = (steps, name) => (steps.find(st => st.name === name) || {}).t || 0
         const min = sec => (sec % 60 ? (sec / 60).toFixed(1) : sec / 60) + " min"
-        const ac = saverAt(idle.ac), bat = saverAt(idle.battery)
+        const ac = at(idle.ac, "saver"), bat = at(idle.battery, "saver")
         saverPane.startsText = (ac ? "Starts after " + min(ac) + " on power" : "Never on power")
           + (bat ? " · after " + min(bat) + " on battery" : " · never on battery")
+        saverPane.lockAc = at(idle.ac, "lock")
+        saverPane.lockBattery = at(idle.battery, "lock")
       }
     }
+  }
+  FileView { id: lockFile; path: saverPane.stateHome + "/asahi/idle-lock-ac"; printErrors: false; blockWrites: true }   // modes reads it next
+  function setLock(sec) {
+    saverPane.lockAc = sec
+    lockFile.setText(sec + "\n")
+    modesProc.running = true
   }
   function save(next) { saverPane.cfg = next; cfgFile.setText(JSON.stringify(next) + "\n") }
   function toggle(name) {
@@ -189,6 +202,27 @@ Item {
       Item { Layout.fillWidth: true }
       Text {
         text: (saverPane.startsText ? saverPane.startsText + " · " : "") + "any input ends it"
+        color: Style.m3onSurfaceVariant; font.pixelSize: saverPane.root.fontPx(9); font.family: saverPane.root.uiSans
+      }
+    }
+
+    // Lock after on power (idea: omarchy #23112); battery keeps its short lock.
+    RowLayout {
+      visible: saverPane.lockAc > 0
+      Layout.fillWidth: true; spacing: 12
+      Text {
+        text: "Lock after"
+        color: Style.m3onSurface; font.pixelSize: saverPane.root.fontPx(10); font.family: saverPane.root.uiSans; font.weight: Font.Medium
+      }
+      Menu.MenuSegmented {
+        fontScale: saverPane.root.uiFontScale; segHeight: 24; labelPx: saverPane.root.fontPx(9)
+        model: saverPane.lockSteps.map(s => ({ label: s / 60 + " min" }))
+        current: saverPane.lockSteps.indexOf(saverPane.lockAc)
+        onActivated: index => saverPane.setLock(saverPane.lockSteps[index])
+      }
+      Item { Layout.fillWidth: true }
+      Text {
+        text: "On power" + (saverPane.lockBattery ? " · " + saverPane.lockBattery / 60 + " min on battery" : "") + " · the display goes dark with it"
         color: Style.m3onSurfaceVariant; font.pixelSize: saverPane.root.fontPx(9); font.family: saverPane.root.uiSans
       }
     }

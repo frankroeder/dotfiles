@@ -19,6 +19,7 @@ PopupWindow {
   property var cpu: ({})
   property var mem: ({})
   property var procs: []
+  property var ticksPrev: null   // the last /proc/*/stat sample: { t, ticks }
   property var hot: []
   property var spark: []
   property var memSpark: []
@@ -38,6 +39,7 @@ PopupWindow {
     if (root.panelOpen) { popOut.stop(); popIn.restart() } else { popIn.stop(); popOut.restart() }
     if (!root.panelOpen) {   // a fresh minute per open (and no last open's rates for the first 2 s)
       root.ioPrev = null; root.ioHist = { rx: [], tx: [], rd: [], wr: [] }; root.io = { rx: 0, tx: 0, rd: 0, wr: 0 }
+      root.ticksPrev = null
     }
   }
   color: "transparent"
@@ -92,11 +94,24 @@ PopupWindow {
     onActivated: root.close()
   }
 
+  // CPU now: every process's ticks, then ps for names and parents (comm:64: not the last column, ps cut it to 15).
+  // The first sample of an open has nothing to compare with: a second one follows 1 s later (the last list shows till then).
   Process {
     id: psProc
-    command: ["ps", "-eo", "pcpu,comm:64,exe", "--sort=-pcpu"]   // comm:64: not the last column, ps cut it to 15
-    stdout: StdioCollector { onStreamFinished: root.procs = Sys.parsePs(text) }
+    command: ["sh", "-c", "cat /proc/[0-9]*/stat 2>/dev/null; echo @; exec ps -eo pid,ppid,comm:64,exe"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (!root.panelOpen) return   // closed meanwhile: its reset stays (no stale base for the next open)
+        const parts = text.split("\n@\n")
+        const now = { t: Date.now(), ticks: Sys.statTicks(parts[0]) }
+        const p = root.ticksPrev
+        root.ticksPrev = now
+        if (p && now.t > p.t) root.procs = Sys.topApps(Sys.parsePs(parts[1]), now.ticks, p.ticks, (now.t - p.t) / 1000)
+        else psAgain.restart()
+      }
+    }
   }
+  Timer { id: psAgain; interval: 1000; onTriggered: if (root.panelOpen && !psProc.running) psProc.running = true }
   Process {
     id: tempProc
     command: root.barHost ? [root.barHost.binDir + "/asahi-temperature", "--json"] : ["true"]
@@ -386,7 +401,7 @@ PopupWindow {
           }
         }
 
-        // Processes (ps, instant) above the sensors (asahi-temperature, ~150 ms
+        // Processes (the last list, instant; only the first open waits 1 s) above the sensors (asahi-temperature, ~150 ms
         // later) so the late sections extend the bottom instead of shoving rows down.
         SectionTitle { text: "top processes"; visible: root.procs.length > 0 }
         Repeater {
@@ -405,8 +420,8 @@ PopupWindow {
               anchors.fill: parent
               anchors.leftMargin: 8; anchors.rightMargin: 8
               Text {
-                Layout.fillWidth: true; text: modelData.comm; color: Style.menuInk; font.family: Style.fontUi; font.pixelSize: Style.typeBody
-                elide: Text.ElideRight
+                Layout.fillWidth: true; text: modelData.comm + (modelData.count > 1 ? " · " + modelData.count : "")
+                color: Style.menuInk; font.family: Style.fontUi; font.pixelSize: Style.typeBody; elide: Text.ElideRight
               }
               Text { text: modelData.cpu.toFixed(1) + "%"; color: Style.menuInkDeep; font.family: Style.fontUi; font.features: Style.fontTabular; font.pixelSize: Style.typeCaption }
             }

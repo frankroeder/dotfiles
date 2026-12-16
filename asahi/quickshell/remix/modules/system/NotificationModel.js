@@ -280,7 +280,7 @@ var SENDER_GLYPHS = {
   record: "󰑊", screenshot: "󰄀", session: "󰐥", idle: "󰒲",
   lock: "󰌾", nightlight: "󰖔", "asahi-restart": "󰑐", "asahi boot": "󰑓",
   "asahi timer": "󱎫", "time machine": "󰁯", bluetooth: "󰂯", network: "󰤨",
-  wallpaper: "󰸉", "asahi battery": "󰁹", "tui launcher": "󰆍"
+  wallpaper: "󰸉", "asahi battery": "󰁹", "tui launcher": "󰆍", usage: "󰊚", "stay awake": "󰅶"
 }
 var SUMMARY_GLYPHS = [
   [/screenshot/i, "󰄀"], [/record/i, "󰑊"], [/batter|charg|power/i, "󰁹"],

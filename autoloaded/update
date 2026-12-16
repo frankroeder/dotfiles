@@ -300,7 +300,9 @@ apt_update() {
 # -q: drops repo loading + per-package download / progress lines (~700 per big update); tables and errors stay.
 dnf_update() {
   # With the release: a Qt update rebuilds Quickshell under the same version, and the running one (Qt private API) needs a restart.
-  local desktop=$(rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}\n' hyprland quickshell 2>/dev/null | grep -v 'not installed')
+  # Qt itself too: qtbase (Core / Gui / WaylandClient) + qtdeclarative (Qml / Quick) hold the private API Quickshell links.
+  local desktop=$(rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}\n' hyprland quickshell qt6-qtbase qt6-qtdeclarative 2>/dev/null |
+    grep -v 'not installed')
   # No sleep while dnf runs kernel-install (lid close waits too), like asahi-pkg tui-upgrade.
   systemd-inhibit --what=sleep --who=update --why="dnf upgrade" sudo dnf upgrade --refresh -y -q;
   # Unneeded packages are listed, not removed: `autoremove -y` here took pactl (16 Nov) and linux-firmware
@@ -325,7 +327,7 @@ dnf_update() {
 # the next login: check it now (--verify-config; ASAHI_VERIFY keeps monitors.lua's reload hooks from acting, no
 # instance env = no IPC to the live session), so a broken config shows here, not as a session that won't start.
 upd_desktop() {  # $1 = "name version-release" lines from before the upgrade
-  local name old new check
+  local name old new check qt qs_new
   for name old in ${=1}; do
     new=$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$name" 2>/dev/null) || continue
     [[ $new == "$old" ]] && continue
@@ -337,9 +339,19 @@ upd_desktop() {  # $1 = "name version-release" lines from before the upgrade
         if [[ $check == "config ok" ]]; then notes+=("Hyprland $old → $new: config ok · runs from the next login")
         else notes+=("Hyprland $old → $new: fix before you log out · ${check:-config not checked}"); fi ;;
       quickshell)
+        qs_new=1
         notes+=("Quickshell $old → $new: restart the shell (Super+Ctrl+Alt+W)") ;;
+      qt6-*) qt=${qt:-"Qt $old → $new"} ;;
     esac
   done
+  # Qt changed: --private-check-compat exits 1 (+ a red warning) when Quickshell was built for another Qt version (likely
+  # crashes until a rebuilt package lands), 0 silently when they match (a release bump: the running shell still needs a restart).
+  [[ -n $qt && -n $commands[quickshell] ]] || return 0
+  if ! quickshell --private-check-compat >/dev/null 2>&1; then
+    notes+=("$qt: Quickshell needs a rebuild (built for the old Qt: a new shell / lock may crash)")
+  elif [[ -z $qs_new ]]; then
+    notes+=("$qt: restart the shell (Super+Ctrl+Alt+W)")
+  fi
 }
 
 flatpak_update() {

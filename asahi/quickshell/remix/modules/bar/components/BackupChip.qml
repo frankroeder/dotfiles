@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../../"
+import "../../../services" as Services
 
 // Backup chip (left of the notch, after CPU/RAM): only while asahi-timemachine runs
 // (glyph · percent · ETA over a thin progress bar), after a failure or a failed integrity check
@@ -58,10 +59,11 @@ Item {
       }
     }
   }
-  Timer {
+  Timer {   // display only, paused under the lock / saver (the backup itself runs on); polls at once when they end
     interval: 3000
     repeat: true
-    running: chip.backupState === "running"
+    triggeredOnStart: true
+    running: chip.backupState === "running" && !Services.BarData.paused
     onTriggered: if (!backupProc.running) backupProc.running = true
   }
   function backupEtaText(s) {

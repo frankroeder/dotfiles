@@ -11,8 +11,11 @@ function assert(cond, msg) {
   else { failed += 1; console.log("FAIL  " + msg); }
 }
 
-assert(/onCurrentIndexChanged: if \(currentIndex >= 0 && root\.keysOwn\) \{[\s\S]*positionViewAtIndex\(i, GridView\.Center\)/.test(qml),
-  "arrow keys keep the focused app in the middle of the grid (hover and open do not center)");
+assert(/onCurrentIndexChanged: if \(currentIndex >= 0 && root\.keysOwn\) Qt\.callLater\(grid\.follow\)/.test(qml)
+  && /function follow\(\)[\s\S]{0,700}scrollAnim\.restart\(\)/.test(qml) && !/positionViewAtIndex\(/.test(qml),
+  "arrow keys scroll only as far as the focused row needs, on the spring (hover and open do not scroll; no jump)");
+assert(/Key_PageDown[\s\S]{0,120}pageStep/.test(qml) && /Key_PageUp[\s\S]{0,120}pageStep/.test(qml),
+  "PageUp / PageDown move a screenful");
 assert(/function toggle\(\)[\s\S]{0,160}root\.keysOwn = false/.test(qml),
   "an open starts without key ownership (centering before the card has a size hid the first row)");
 assert(/onVisibleChanged:[\s\S]{0,220}positionViewAtBeginning\(\)/.test(qml),
@@ -27,7 +30,7 @@ assert(/return \(l\.deApps \|\| \[\]\)/.test(qml) && !/applications\.values/.tes
   "apps from the launcher's deApps (the last finished scan), never applications.values");
 assert(/required property string modelData[\s\S]{0,400}DesktopEntries\.byId\(modelData\)/.test(qml) && /cell\.entry\?\.icon/.test(qml),
   "cells look their entry up by id, null-safe (a rescan deletes the swapped-out entry objects)");
-assert(/function syncIds\(\)[\s\S]{0,200}syncedQuery[\s\S]{0,120}grid\.currentIndex = 0\s+grid\.positionViewAtBeginning\(\)/.test(qml)
+assert(/function syncIds\(\)[\s\S]{0,200}syncedQuery[\s\S]{0,120}grid\.currentIndex = 0\s+scrollAnim\.stop\(\)[^\n]*\n\s+grid\.positionViewAtBeginning\(\)/.test(qml)
   && /onTextChanged: root\.query = text$/m.test(qml),
   "a new query selects the first app once the ids moved (reset at the keystroke, the diff carried it to the old first app)");
 

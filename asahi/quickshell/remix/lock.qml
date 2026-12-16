@@ -15,7 +15,8 @@ import "modules/menu" as Menu
 // notch (his call: the island card was rejected). Run by asahi-lock (`qs -p <this file>`), never by the shell.
 // PAM from LOCK_PAM_DIR (asahi/quickshell/lockpam): `fingerprint` (pam_fprintd, re-armed until 3 no-matches) beside
 // `password` (pam_unix). "Unlocked, exiting!" on stderr: asahi-lock's guard and the wallpaper intro key on it. LOCK_DEMO=1: no PAM, states over IPC (screenshots only);
-// LOCK_IPC_SUBMIT=1: an IPC `submit` for tests (still PAM: it cannot unlock without the password).
+// LOCK_IPC_SUBMIT=1: an IPC `submit` for tests (still PAM: it cannot unlock without the password). A check that hangs
+// ends after 15 s (or on Esc) and asks again.
 ShellRoot {
   id: lock
 
@@ -30,19 +31,36 @@ ShellRoot {
   property bool fpReached: false        // this attempt reached the reader (it asked for a finger)
   property int fpFails: 0               // attempts in a row that never reached it (no reader, claim refused)
   property bool fpGaveUp: false         // 3 no-matches / MaxTries: password only for this lock
+  property bool ctrlHeld: false         // ⌃ down: this unlock keeps the Mac awake for an hour (a cup in the pill)
+  property bool awakeAfter: false       // the password went in with ⌃↩
   property var touch: ({ orb: "ready", tone: "accent", strong: "Touch ID ready", hint: "or type your password" })
 
   Timer { interval: 40; running: true; onTriggered: lock.shown = true }   // rise in once mapped
 
-  function submit() {
+  function submit(awake) {
     if (lock.pw === "" || lock.phase === "checking" || lock.phase === "ok") return
     lock.phase = "checking"
+    lock.notice = ""
+    lock.awakeAfter = !!awake
     if (lock.demo) return
-    pwPam.start()
+    if (!pwPam.start()) lock.endCheck("Could not check · try again")
   }
+  // A check that ends without PAM's answer asks again (idea: 43pr's lock): the watchdog (a module hangs, e.g. the Touch ID
+  // step's enclave call), Esc, PAM failing to start. Never unlocks: only pwPam's Success does.
+  property string notice: ""
+  function endCheck(why) {
+    if (lock.phase !== "checking") return
+    if (pwPam.active) pwPam.abort()
+    lock.pw = ""
+    lock.notice = why
+    lock.awakeAfter = false
+    lock.phase = "idle"
+  }
+  Timer { interval: 15000; running: lock.phase === "checking"; onTriggered: lock.endCheck("Took too long · try again") }
   function failed() {
     lock.wrong++
     lock.pw = ""
+    lock.awakeAfter = false
     lock.phase = "wrong"
   }
   // Success: tell asahi-lock, let the check land and the UI drop out, lift the lock off the desktop, let the session go.
@@ -53,6 +71,15 @@ ShellRoot {
     console.warn("Unlocked, exiting!")
     if (fpPam.active) fpPam.abort()
     if (lock.blanked) Quickshell.execDetached([lock.dpms, "on"])   // Touch ID in the dark: light up for the desktop
+    // ⌃↩, or ⌃ held as the finger lands (idea: end-4's coffee unlock): stay awake, only after PAM said yes. An hour,
+    // not open-ended: a forgotten one still lets the idle lock come back (the bar's cup counts it down). A card says so
+    // once the lock is gone; its button turns it off.
+    if (!lock.demo && (lock.awakeAfter || lock.ctrlHeld)) {
+      const end = Math.floor(Date.now() / 1000) + 3600
+      Quickshell.execDetached([lock.stayAwake, "until", String(end)])
+      Quickshell.execDetached(["bash", "-c", '[ "$(notify-send -a "Stay awake" -A off="Turn off" "$1" "$2")" = off ] && "$0" off',
+        lock.stayAwake, "Staying awake for an hour", "The idle lock comes back at " + Qt.formatTime(new Date(end * 1000), "HH:mm") + "."])
+    }
     lock.xray(true)
     liftOff.start()
   }
@@ -77,6 +104,7 @@ ShellRoot {
   // hypridle's step, 150 / 300 s). A key or a motion lights them again (Hyprland key_press / mouse_move_enables_dpms);
   // hypridle's later steps (off, suspend) run as before. asahi-dpms touches only outputs in the other state.
   readonly property string dpms: Quickshell.env("HOME") + "/.dotfiles/asahi/bin/asahi-dpms"
+  readonly property string stayAwake: Quickshell.env("HOME") + "/.dotfiles/asahi/bin/asahi-stay-awake"
   property bool blanked: false
   IdleMonitor {
     enabled: !lock.demo && lock.phase !== "ok"
@@ -96,8 +124,9 @@ ShellRoot {
     onResponseRequiredChanged: if (responseRequired) respond(lock.pw)
     onCompleted: result => {
       if (result === PamResult.Success) lock.unlock()
-      else lock.failed()
+      else if (lock.phase === "checking") lock.failed()   // not after endCheck: an error also completes (as Error)
     }
+    onError: lock.endCheck("Could not check · try again")
   }
 
   // Touch ID: a 50 s verify (lockpam/fingerprint: a longer one goes deaf in the enclave's re-armed captures),
@@ -105,8 +134,9 @@ ShellRoot {
   // lockout end it for this lock. After omarchy quattro's lock: an attempt that never reached the reader (fprintd
   // drops it while the lid is shut, a refused claim) backs off 5, 10, 20, 40 s instead of retrying every 5 s all lock
   // long; the end of the blank (key / motion), a key, or a display arriving (lid open while docked) tries again at
-  // once. No pause while the displays are off (tried 2026-11-23: a lid-open wake lights the panel without input, so
-  // Touch ID stayed off until a key).
+  // once. Dark displays: the running verify ends, nothing re-arms (it re-armed every ~51 s all night); the relight
+  // re-arms — a key / motion, a display arriving, or `asahi-idle wake` (lid open after a sleep lights the panel without
+  // input: its stamp, below; the 2026-11-23 try missed that case and left Touch ID off until a key).
   function startFingerprint() {
     if (lock.demo || lock.phase === "ok" || lock.fpGaveUp || fpPam.active) return
     lock.fpReached = false
@@ -118,7 +148,13 @@ ShellRoot {
     fpRetry.stop()
     lock.startFingerprint()
   }
-  Connections { target: Quickshell; function onScreensChanged() { lock.wakeFingerprint() } }
+  Connections { target: Quickshell; function onScreensChanged() { lock.blanked = false; lock.wakeFingerprint() } }
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-idle-wake"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: { lock.blanked = false; lock.wakeFingerprint() }
+  }
   PamContext {
     id: fpPam
     configDirectory: lock.pamDir
@@ -162,7 +198,7 @@ ShellRoot {
           Quickshell.execDetached(["systemctl", "--no-ask-password", "--no-block", "restart", "fprintd.service"])
         }
       }
-      fpRetry.restart()
+      if (!lock.blanked) fpRetry.restart()
     }
   }
   Timer { id: fpRetry; interval: 5000; onTriggered: lock.startFingerprint() }
@@ -173,6 +209,8 @@ ShellRoot {
     function state(p: string): void {
       if (p === "typing") { lock.pw = "hunter22"; lock.phase = "typing" }
       else if (p === "reading") lock.touch = { orb: "reading", tone: "accent2", strong: "Reading", hint: "" }
+      else if (p === "nomatch") lock.touch = { orb: "nomatch", tone: "fail", strong: "No match", hint: "touch again" }
+      else if (p === "ready") lock.touch = { orb: "ready", tone: "accent", strong: "Touch ID ready", hint: "or type your password" }
       else if (p === "wrong") { lock.pw = "x"; lock.failed() }
       else if (p === "unlock") lock.unlock()
       else if (p === "caps") lock.capsOn = !lock.capsOn
@@ -187,11 +225,11 @@ ShellRoot {
     function submit(pw: string): void { lock.pw = pw; lock.submit() }
   }
 
-  // Seconds tick only on the lock: one label, once a second.
-  SystemClock { id: clock; precision: SystemClock.Seconds }
+  // Seconds tick only on the lock: one label, once a second; none while the displays are dark.
+  SystemClock { id: clock; precision: SystemClock.Seconds; enabled: !lock.blanked }
   readonly property string themeDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi-theme"
   FileView { id: uptimeFile; path: "/proc/uptime" }
-  Timer { interval: 60000; running: true; repeat: true; onTriggered: uptimeFile.reload() }
+  Timer { interval: 60000; running: !lock.blanked; repeat: true; triggeredOnStart: true; onTriggered: uptimeFile.reload() }
   readonly property string uptime: {
     const s = Math.floor(Number(String(uptimeFile.text() || "0").split(" ")[0]) || 0)
     const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60)
@@ -365,19 +403,36 @@ ShellRoot {
               font.family: Style.fontMono; font.pixelSize: 13
             }
             Text {   // CAPS tag opposite it, only while Caps Lock is on
+              id: capsTag
               anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter }
               visible: lock.capsOn
               text: "CAPS"
               color: Style.yellow
               font.family: Style.fontMono; font.pixelSize: 12; font.weight: Font.DemiBold
             }
+            Row {   // a cup while ⌃ is down: ⌃↩ unlocks and stays awake for an hour (the bar's cup takes over)
+              anchors { right: parent.right; rightMargin: 22 + (lock.capsOn ? capsTag.width + 10 : 0); verticalCenter: parent.verticalCenter }
+              spacing: 5
+              opacity: lock.ctrlHeld ? 1 : 0
+              scale: lock.ctrlHeld ? 1 : 0.5
+              Behavior on opacity { id: cupFade; Menu.MenuAnim { exit: cupFade.targetValue === 0 } }
+              Behavior on scale { id: cupPop; Menu.MenuAnim { fast: cupPop.targetValue === 1; exit: cupPop.targetValue < 1 } }
+              Text { text: "󰅶"; color: Style.vivid; font.family: Style.fontMono; font.pixelSize: 18 }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "1 h"
+                color: Style.m3onSurfaceVariant
+                font.family: Style.fontMono; font.pixelSize: 12
+              }
+            }
             Text {
               anchors.centerIn: parent
               visible: lock.pw === "" || lock.phase === "checking"
               text: lock.phase === "checking" ? "Checking…"
-                : lock.pw === "" ? (lock.phase === "wrong" ? "Wrong password · " + lock.wrong : "Password")
+                : lock.pw === "" ? (lock.phase === "wrong" ? "Wrong password · " + lock.wrong : lock.phase === "idle" && lock.notice || "Password")
                 : "●".repeat(Math.min(lock.pw.length, 24))
-              color: lock.pw === "" || lock.phase === "checking" ? (lock.phase === "wrong" ? Style.red : Style.m3onSurfaceVariant) : Style.m3onSurface
+              color: lock.pw !== "" && lock.phase !== "checking" ? Style.m3onSurface : lock.phase === "wrong" ? Style.red
+                : lock.phase === "idle" && lock.notice ? Style.yellow : Style.m3onSurfaceVariant
               font.family: lock.pw === "" || lock.phase === "checking" ? Style.fontUi : Style.fontMono
               font.pixelSize: lock.pw === "" || lock.phase === "checking" ? 15 : 16
               font.letterSpacing: lock.pw === "" || lock.phase === "checking" ? 0 : 3
@@ -451,16 +506,21 @@ ShellRoot {
         anchors.fill: parent
         focus: true
         Keys.onPressed: event => {
+          lock.ctrlHeld = event.key === Qt.Key_Control || (event.modifiers & Qt.ControlModifier) !== 0
           capsCheck.restart()
           if (fpRetry.running && lock.fpFails > 1) lock.wakeFingerprint()   // someone is here: skip a long backoff (once)
+          if (lock.phase === "checking" && event.key === Qt.Key_Escape) lock.endCheck("")
           if (lock.phase === "ok" || lock.phase === "checking") return
-          if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) lock.submit()
-          else if (event.key === Qt.Key_Escape) lock.pw = ""
+          if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) lock.submit(lock.ctrlHeld)
+          // Word bounds mean nothing in hidden dots (idea: DMS): Ctrl / Alt+Backspace and Ctrl+U clear it, as Escape does.
+          else if (event.key === Qt.Key_Escape || event.key === Qt.Key_U && event.modifiers & Qt.ControlModifier
+            || event.key === Qt.Key_Backspace && event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) lock.pw = ""
           else if (event.key === Qt.Key_Backspace) lock.pw = Array.from(lock.pw).slice(0, -1).join("")   // whole code points
           // Printable text only: Delete, Tab and Ctrl combos carry control characters (a silent wrong password).
           else if (/^[^\x00-\x1f\x7f]+$/.test(event.text)) { lock.pw += event.text; lock.phase = "typing" }
           event.accepted = true
         }
+        Keys.onReleased: event => { if (event.key === Qt.Key_Control) lock.ctrlHeld = false }
       }
     }
   }

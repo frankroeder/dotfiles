@@ -14,7 +14,9 @@ local function layer_rule(namespace, props)
   hl.layer_rule(spec)
 end
 
-window_rule({ class = ".*" }, { opacity = "0.97 0.9" })
+-- Named + global: asahi-compositor-saver turns it off with the low-battery saver (hyprctl eval
+-- `asahi_translucency:set_enabled(false)`): no see-through windows over the unblurred wallpaper.
+asahi_translucency = hl.window_rule({ name = "asahi-translucency", match = { class = ".*" }, opacity = "0.97 0.9" })
 -- Apps asking to maximize themselves (Firefox, LibreOffice, Electron) stay in their tile; Super+F still
 -- maximizes (omarchy / Ryoku do the same). Maximized windows refuse resize and pin.
 window_rule({ class = ".*" }, { suppress_event = "maximize" })

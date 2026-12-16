@@ -27,6 +27,7 @@ PanelWindow {
     if (!item || !item.menu) return
     root.extraWindow = extra || null
     root.levels = [item.menu]
+    root.tallest = 0
     root.menuX = x
     root.menuY = y
     root.shown = true
@@ -38,11 +39,12 @@ PanelWindow {
     popIn.stop(); popOut.restart()   // its rows stay for the exit; dropped once it ran
     root.menuClosed()
   }
-  // A level change glides the card's height (end-4): the window keeps the taller of old and new while it runs (one
-  // resize, not one per frame), the new rows fade in.
-  property real glideFrom: 0
+  // A level change glides the card's height (end-4), the new rows fade in. The window keeps the tallest level of this
+  // open and never shrinks while shown: its late shrink (after the glide) drew one stretched frame and a grey blur
+  // band under the card for ~130 ms. Input reaches the card only (mask).
+  property real tallest: 0
   function glideStart() {
-    root.glideFrom = card.height
+    root.tallest = Math.max(root.tallest, card.height)
     if (root.shown && !Style.reduceMotion) levelIn.restart()
   }
   function back() { root.glideStart(); root.levels = root.levels.slice(0, -1) }
@@ -80,7 +82,8 @@ PanelWindow {
       root.menuX - root.implicitWidth / 2)))
   }
   implicitWidth: 260
-  implicitHeight: glide.running ? Math.max(root.glideFrom, card.implicitHeight) : card.implicitHeight
+  implicitHeight: Math.max(root.tallest, card.implicitHeight)
+  mask: Region { item: card }
   WlrLayershell.namespace: "quickshell-tray-menu"
   WlrLayershell.layer: WlrLayer.Overlay
 
@@ -107,7 +110,7 @@ PanelWindow {
     Behavior on height { enabled: levelIn.running || glide.running; Menu.MenuAnim { id: glide; effects: true } }
     clip: true
     transformOrigin: Item.Top
-    NumberAnimation { id: levelIn; target: col; property: "opacity"; from: 0; to: 1; duration: 150 }
+    NumberAnimation { id: levelIn; target: col; property: "opacity"; from: 0; to: 1; duration: Style.menuAnimMs }
 
     Column {
       id: col

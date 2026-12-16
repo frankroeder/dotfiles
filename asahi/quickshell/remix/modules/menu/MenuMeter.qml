@@ -21,7 +21,8 @@ Rectangle {
   radius: height / 2
   color: Style.menuMeterTrack
   Rectangle {
-    width: meter.width * meter.shown
+    // Never thinner than it is thick (idea: DMS): a small value is a round dot, not a squashed sliver; 0 stays empty.
+    width: meter.shown > 0 ? Math.max(meter.height, meter.width * meter.shown) : 0
     height: meter.height; radius: meter.radius
     color: meter.fill
   }

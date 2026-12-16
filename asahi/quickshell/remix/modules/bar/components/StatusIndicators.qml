@@ -121,11 +121,13 @@ RowLayout {
     printErrors: false
     onFileChanged: root.refreshTimers()
   }
-  // 1 s countdown while a timer runs (resync every 5 s catches expiry); new timers touch the stamp.
+  // 1 s countdown while a timer runs (resync every 5 s catches expiry); new timers touch the stamp. Not under the lock /
+  // saver (the bar is covered): it resyncs as it starts again. Display only: the timer rings from its own systemd unit.
   Timer {
     interval: 1000
-    running: root.timerCount > 0
+    running: root.timerCount > 0 && !Services.BarData.paused
     repeat: true
+    onRunningChanged: if (running) root.refreshTimers()
     onTriggered: {
       if (root.timerLeft > 0) root.timerLeft--
       if (root.timerLeft % 5 === 0) root.refreshTimers()
@@ -202,6 +204,7 @@ RowLayout {
         if (mouse.button === Qt.RightButton || !root.barHost) Quickshell.execDetached([root.binDir + "/asahi-nightlight", "toggle"])
         else root.barHost.togglePanel("night")
       }
+      onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("night", containsMouse)
       // Wheel: warmer (up) / cooler (down), 250 K a notch; accumulates to 120 like the audio chips. A gesture's notches
       // go out as one step count 250 ms after the wheel stops: a run per notch raced (two runs set their own
       // temperature in turns: flicker, and each saw the other's value: a "Night light failed" card each).
@@ -240,6 +243,41 @@ RowLayout {
     Layout.preferredWidth: recRow.implicitWidth + 8
     implicitHeight: Style.barHeight
 
+    // Mic level while the take records the mic (idea: omarchy #18359, a level line instead of its glow): the default
+    // source linked into a stream (the tracker leaves out our own peak monitor). The monitor runs only then; its peak is
+    // read 10× a second as -45…0 dB, quick to rise, slow to fall; none under reduceMotion. A still line while talking =
+    // no sound captured.
+    readonly property var mic: Pipewire.defaultAudioSource
+    PwNodeLinkTracker { id: micLinks; node: recChip.rec ? recChip.mic : null }
+    readonly property bool micTaken: {
+      const groups = micLinks.linkGroups
+      for (let i = 0; i < groups.length; i++) if (groups[i].source && recChip.mic && groups[i].source.id === recChip.mic.id) return true
+      return false
+    }
+    property real level: 0
+    PwNodePeakMonitor { id: micPeak; node: recChip.rec ? recChip.mic : null; enabled: recChip.rec && recChip.micTaken && !Style.reduceMotion && !Services.BarData.paused }
+    Timer {
+      interval: 100; repeat: true; running: micPeak.enabled
+      onTriggered: {
+        const db = 20 * Math.log10(Math.max(micPeak.peak, 1e-4))
+        recChip.level = Math.max((db + 45) / 45, recChip.level * 0.6)
+      }
+      onRunningChanged: if (!running) recChip.level = 0
+    }
+
+    // Expressive: the chip is a red capsule that fills with the level from the left; the dot swells with it (10 Hz steps, no tween:
+    // a 100 ms scale Behavior kept the bar animating every frame, 18 % of a core).
+    Rectangle {
+      visible: micPeak.enabled
+      z: -2
+      anchors { fill: parent; topMargin: Style.barChipInset; bottomMargin: Style.barChipInset }
+      radius: height / 2; color: Qt.alpha(Style.red, 0.12)
+      Rectangle {
+        height: parent.height; radius: parent.radius; color: Qt.alpha(Style.red, 0.32)
+        width: Math.max(height, parent.width * Math.min(1, recChip.level))
+      }
+    }
+
     RowLayout {
       id: recRow
       anchors.centerIn: parent
@@ -250,6 +288,7 @@ RowLayout {
         font.family: Style.fontFamily; font.pixelSize: Style.barFontGlyph; color: Style.red
         // 1 Hz blink on the repaint the elapsed clock causes anyway (a pulse redrew the bar every frame).
         opacity: recChip.rec && Services.Recorder.elapsed % 2 ? 0.35 : 1
+        scale: 1 + 0.3 * recChip.level
       }
       Text {
         id: recText
@@ -270,6 +309,7 @@ RowLayout {
         if (mouse.button === Qt.RightButton && recChip.rec) Services.Recorder.stop()
         else if (root.barHost) root.barHost.togglePanel("rec")
       }
+      onContainsMouseChanged: if (root.barHost) root.barHost.chipHovered("rec", containsMouse)
     }
   }
 

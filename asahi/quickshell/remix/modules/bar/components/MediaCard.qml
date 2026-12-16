@@ -97,16 +97,19 @@ Rectangle {
     implicitWidth: size; implicitHeight: size
     radius: primary && !card.playing ? size / 2 : primary ? Style.menuRadiusMd : Style.radius
     Behavior on radius { enabled: card.live; Menu.MenuAnim { fast: true } }   // play / pause also flips while hidden
-    scale: down && !Style.reduceMotion ? 0.94 : 1
+    // Expressive: the solid (playing) button also leans in on hover.
+    scale: Style.reduceMotion ? 1 : down ? 0.94 : solid && btnMa.containsMouse ? 1.06 : 1
     Behavior on scale { Menu.MenuAnim { fast: true } }
     color: solid ? card.accent : primary ? Qt.alpha(card.accent, btnMa.containsMouse ? 0.28 : 0.18)
       : btnMa.containsMouse ? Style.m3containerHigh : Style.m3container
     opacity: available ? 1 : 0.35
     Behavior on color { enabled: card.live; ColorAnimation { duration: Style.menuStateMs } }
+    // The state layer; on the solid (playing) fill it is the on-accent ink (M3: the content colour), and it shows on hover
+    // too: that fill has no hover colour of its own.
     Rectangle {
       anchors.fill: parent; radius: parent.radius
-      color: Style.m3statePress
-      opacity: btn.down ? 1 : 0
+      color: btn.solid ? Qt.alpha(Style.menuOnAccent, btn.down ? 0.18 : 0.12) : Style.m3statePress
+      opacity: btn.down || btn.solid && btnMa.containsMouse ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }
     }
     Text {
@@ -350,7 +353,9 @@ Rectangle {
       Layout.alignment: Qt.AlignVCenter
       spacing: 2
 
-      // Source pill: player name; with 2+ players a click cycles (Players.pinned).
+      // Source pill: the player's app icon (the play / pause glyph without one) and name; with 2+ players a click cycles
+      // (Players.pinned). Playing tints the pill and its name with the cover accent and springs the icon up; paused
+      // shrinks and dims it, on the disc's spring.
       Rectangle {
         readonly property bool many: Services.Players.list.length > 1
         visible: !!card.p
@@ -358,12 +363,28 @@ Rectangle {
         implicitWidth: srcRow.implicitWidth + 16
         implicitHeight: card.px(22)
         radius: height / 2
-        color: srcMa.containsMouse && many ? Style.m3containerHigh : Qt.alpha(Style.m3container, 0.8)
+        color: srcMa.containsMouse && many ? Style.m3containerHigh
+          : card.playing ? Qt.alpha(card.accent, 0.2) : Qt.alpha(Style.m3container, 0.8)
+        Behavior on color { enabled: card.live; ColorAnimation { duration: Style.menuStateMs } }
         Row {
           id: srcRow
           anchors.centerIn: parent
           spacing: 5
+          Image {
+            id: srcIcon
+            readonly property string iconName: Services.Players.iconName(card.p)
+            visible: status === Image.Ready
+            source: srcIcon.iconName ? Quickshell.iconPath(srcIcon.iconName, true) : ""
+            width: card.px(14); height: width
+            sourceSize: Qt.size(width * 2, height * 2)
+            opacity: card.playing ? 1 : 0.45
+            Behavior on opacity { enabled: card.live; NumberAnimation { duration: Style.menuStateMs } }
+            scale: card.playing ? 1.15 : 0.85
+            Behavior on scale { enabled: card.live && !Style.reduceMotion; SpringAnimation { spring: 5.2; damping: 0.35; mass: 0.75 } }
+            anchors.verticalCenter: parent.verticalCenter
+          }
           Text {
+            visible: !srcIcon.visible
             text: card.playing ? "󰐊" : "󰏤"
             color: card.playing ? card.accent : Style.m3onSurfaceVariant
             font.family: Style.fontMono; font.pixelSize: card.px(11)
@@ -373,7 +394,8 @@ Rectangle {
             textFormat: Text.PlainText
             text: Services.Players.name(card.p)
               + (parent.parent.many ? "  ·  " + (Services.Players.list.indexOf(card.p) + 1) + "/" + Services.Players.list.length : "")
-            color: Style.m3onSurfaceVariant
+            color: card.playing ? card.accent : Style.m3onSurfaceVariant
+            Behavior on color { enabled: card.live; ColorAnimation { duration: Style.menuStateMs } }
             font.family: Style.menuSans; font.pixelSize: card.px(11); font.weight: Font.Medium
             anchors.verticalCenter: parent.verticalCenter
           }

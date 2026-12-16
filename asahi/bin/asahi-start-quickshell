@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start every quickshell module once. Runtime logs: `qs -c <module> log`.
+# Start every quickshell module once. Runtime logs: `qs -c <module> log` (info + warnings: --no-detailed-logs keeps
+# Quickshell's debug categories out of log.qslog: 97 % of its lines, 4.3 MB per 12 h in $XDG_RUNTIME_DIR; omarchy #23162).
 
 set -u
 
@@ -19,5 +20,5 @@ mkdir -p "$state_dir"
 for module in "${modules[@]}"; do
   [ -f "$config_dir/$module/shell.qml" ] || continue
   printf '%s start %s\n' "$(date +%T)" "$module" >>"$log"
-  setsid -f qs -n -c "$module" >/dev/null 2>&1
+  setsid -f qs -n --no-detailed-logs -c "$module" >/dev/null 2>&1
 done
