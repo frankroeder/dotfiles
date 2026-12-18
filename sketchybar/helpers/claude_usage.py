@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch Claude OAuth usage for sketchybar ccu.lua.
+"""Fetch Claude OAuth usage for sketchybar ccu.lua and asahi-ccu.
 
-Auth: Claude Code OAuth from Keychain service "Claude Code-credentials"
-or ~/.claude/.credentials.json (claudeAiOauth.accessToken). The plan comes from
-the same entry (subscriptionType, rateLimitTier), the email from ~/.claude.json.
+One account per `$HOME/.claude*` directory. Auth is that dir's
+`.credentials.json` (`claudeAiOauth.accessToken`); `~/.claude` also checks the
+macOS Keychain service "Claude Code-credentials". The plan comes from the same
+entry (`subscriptionType`, `rateLimitTier`). The email comes from
+`<dir>/.claude.json`, and from `~/.claude.json` for the default `~/.claude`.
 """
 
 from __future__ import annotations
@@ -21,12 +23,11 @@ from typing import Any
 from ccu_common import emit, load_cache, save_cache, short_error
 
 OAUTH_URL = "https://api.anthropic.com/api/oauth/usage"
-CRED_PATH = Path.home() / ".claude" / ".credentials.json"
-ACCOUNT_PATH = Path.home() / ".claude.json"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
-CACHE_PATH = Path.home() / ".cache" / "sketchybar" / "claude_usage.json"
+CACHE_DIR = Path.home() / ".cache" / "sketchybar"
+CACHE_PATH = CACHE_DIR / "claude_usage.json"
 CACHE_TTL_SEC = 90
-COOLDOWN_PATH = Path.home() / ".cache" / "sketchybar" / "claude_usage.cooldown"
+COOLDOWN_PATH = CACHE_DIR / "claude_usage.cooldown"
 COOLDOWN_SEC = 300  # skip refetch after 429; dual-bar polls otherwise hammer OAuth
 
 
@@ -39,26 +40,64 @@ def oauth_from_json(data: dict[str, Any]) -> dict[str, Any] | None:
   return None
 
 
-def load_oauth() -> dict[str, Any] | None:
-  # Keychain first (macOS Claude Code)
+def account_id(config: Path) -> str:
+  """`.claude` -> `claude`, `.claude_robo` / `.claude-work` -> `claude_robo` / `claude_work`."""
+  name = config.name
+  if name == ".claude":
+    return "claude"
+  tail = name[len(".claude"):].lstrip("._-")
+  safe = re.sub(r"[^A-Za-z0-9]+", "_", tail).strip("_").lower()
+  return f"claude_{safe}" if safe else "claude"
+
+
+def account_tag(email: Any, account_id_: str) -> str:
+  """Short chip label: the email's local part, else the dir suffix."""
+  text = str(email or "")
+  local = text.split("@", 1)[0].strip() if "@" in text else ""
+  if local:
+    return local
+  if account_id_.startswith("claude_"):
+    return account_id_[len("claude_"):]
+  return account_id_
+
+
+def config_dirs(home: Path | None = None) -> list[Path]:
+  """`$HOME/.claude*` directories, default `~/.claude` first."""
+  root = home or Path.home()
+  found = [p for p in root.glob(".claude*") if p.is_dir()]
+  found.sort(key=lambda p: (p.name != ".claude", p.name))
+  return found
+
+
+def keychain_oauth() -> dict[str, Any] | None:
   try:
     out = subprocess.check_output(
       ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
       stderr=subprocess.DEVNULL,
       text=True,
     ).strip()
-    oauth = oauth_from_json(json.loads(out))
+  except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+    return None
+  try:
+    return oauth_from_json(json.loads(out))
+  except json.JSONDecodeError:
+    return None
+
+
+def load_oauth(config: Path | None = None) -> dict[str, Any] | None:
+  config = config or (Path.home() / ".claude")
+  # Keychain is the macOS store for the default dir only. Other dirs keep their own file.
+  if config == Path.home() / ".claude":
+    oauth = keychain_oauth()
     if oauth:
       return oauth
-  except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError, OSError):
-    pass
-
-  if CRED_PATH.is_file():
-    try:
-      return oauth_from_json(json.loads(CRED_PATH.read_text()))
-    except (json.JSONDecodeError, OSError):
-      return None
-  return None
+  cred = config / ".credentials.json"
+  if not cred.is_file():
+    return None
+  try:
+    return oauth_from_json(json.loads(cred.read_text()))
+  except (json.JSONDecodeError, OSError):
+    return None
 
 
 def plan_label(subscription: Any, tier: Any) -> str | None:
@@ -73,13 +112,45 @@ def plan_label(subscription: Any, tier: Any) -> str | None:
   return sub or usage or None
 
 
-def account_email() -> str | None:
+def read_email(path: Path) -> str | None:
   try:
-    acct = json.loads(ACCOUNT_PATH.read_text()).get("oauthAccount") or {}
+    acct = json.loads(path.read_text()).get("oauthAccount") or {}
   except (OSError, json.JSONDecodeError, AttributeError):
     return None
   email = acct.get("emailAddress") if isinstance(acct, dict) else None
   return str(email) if email else None
+
+
+def account_email(config: Path | None = None) -> str | None:
+  """`<dir>/.claude.json`, then `~/.claude.json` for the default dir."""
+  config = config or (Path.home() / ".claude")
+  email = read_email(config / ".claude.json")
+  if email:
+    return email
+  if config.name == ".claude":
+    return read_email(config.parent / ".claude.json")
+  return None
+
+
+def signed_in(home: Path | None = None) -> list[tuple[Path, dict[str, Any]]]:
+  """`(dir, oauth)` for each signed-in account. The same email twice keeps the first dir (`~/.claude`)."""
+  seen: set[str] = set()
+  out: list[tuple[Path, dict[str, Any]]] = []
+  for config in config_dirs(home):
+    oauth = load_oauth(config)
+    if not oauth:
+      continue
+    email = (account_email(config) or "").strip().lower()
+    if email:
+      if email in seen:
+        continue
+      seen.add(email)
+    out.append((config, oauth))
+  return out
+
+
+def signed_in_dirs(home: Path | None = None) -> list[Path]:
+  return [config for config, _oauth in signed_in(home)]
 
 
 def reset_unix(iso: str | None) -> int | None:
@@ -168,7 +239,7 @@ def parse_window(data: dict[str, Any], key: str, label: str, kind: str) -> dict[
   }
 
 
-def fetch_oauth_usage(token: str) -> tuple[dict[str, Any] | None, str | None]:
+def fetch_oauth_usage(token: str, cool_path: Path) -> tuple[dict[str, Any] | None, str | None]:
   req = urllib.request.Request(
     OAUTH_URL,
     headers={
@@ -184,7 +255,7 @@ def fetch_oauth_usage(token: str) -> tuple[dict[str, Any] | None, str | None]:
     body = exc.read().decode("utf-8", errors="replace")
     err = short_error(f"http_{exc.code}: {body[:120]}")
     if exc.code == 429 or "rate_limit" in err:
-      start_cooldown()
+      start_cooldown(cool_path)
     return None, err
   except Exception as exc:  # noqa: BLE001
     return None, short_error(str(exc))
@@ -234,46 +305,88 @@ def build_error(error: str) -> dict[str, Any]:
   }
 
 
-def start_cooldown() -> None:
+def cache_files(account_id_: str) -> tuple[Path, Path]:
+  """Default account keeps the old cache path. Each other account has its own."""
+  if account_id_ == "claude":
+    return CACHE_PATH, COOLDOWN_PATH
+  return CACHE_DIR / f"claude_usage.{account_id_}.json", CACHE_DIR / f"claude_usage.{account_id_}.cooldown"
+
+
+def start_cooldown(path: Path) -> None:
   try:
-    COOLDOWN_PATH.parent.mkdir(parents=True, exist_ok=True)
-    COOLDOWN_PATH.write_text(str(datetime.now(timezone.utc).timestamp()))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(datetime.now(timezone.utc).timestamp()))
   except OSError:
     pass
 
 
-def in_cooldown() -> bool:
-  if not COOLDOWN_PATH.is_file():
+def in_cooldown(path: Path) -> bool:
+  if not path.is_file():
     return False
   try:
-    ts = float(COOLDOWN_PATH.read_text().strip())
+    ts = float(path.read_text().strip())
   except (OSError, ValueError):
     return False
   age = datetime.now(timezone.utc).timestamp() - ts
   return 0 <= age < COOLDOWN_SEC
 
 
-def fetch_usage() -> dict[str, Any]:
-  if in_cooldown():
-    cached = load_cache(CACHE_PATH, CACHE_TTL_SEC)
+def stamp(payload: dict[str, Any], config: Path, account_id_: str) -> dict[str, Any]:
+  out = dict(payload)
+  out["id"] = account_id_
+  if not out.get("email"):
+    out["email"] = account_email(config)
+  return out
+
+
+def fetch_account(config: Path, oauth: dict[str, Any] | None = None) -> dict[str, Any]:
+  aid = account_id(config)
+  cache_path, cool_path = cache_files(aid)
+  if in_cooldown(cool_path):
+    cached = load_cache(cache_path, CACHE_TTL_SEC)
     if cached is not None:
-      return cached
-    return build_error("rate_limited")
-  oauth = load_oauth()
+      return stamp(cached, config, aid)
+    return stamp(build_error("rate_limited"), config, aid)
+  if oauth is None:
+    oauth = load_oauth(config)
   if not oauth:
-    return build_error("no_oauth: Claude Code credentials missing")
-  data, err = fetch_oauth_usage(str(oauth["accessToken"]))
+    return stamp(build_error("no_oauth: Claude Code credentials missing"), config, aid)
+  data, err = fetch_oauth_usage(str(oauth["accessToken"]), cool_path)
   if data is None:
     # Prefer last-good cache on transient failures (esp. 429).
-    cached = load_cache(CACHE_PATH, CACHE_TTL_SEC)
+    cached = load_cache(cache_path, CACHE_TTL_SEC)
     if cached is not None:
-      return cached
-    return build_error(err or "fetch_failed")
+      return stamp(cached, config, aid)
+    return stamp(build_error(err or "fetch_failed"), config, aid)
   payload = build_payload(data)
   payload["plan"] = plan_label(oauth.get("subscriptionType"), oauth.get("rateLimitTier"))
-  payload["email"] = account_email()
-  save_cache(CACHE_PATH, payload)
+  payload["email"] = account_email(config)
+  payload["id"] = aid
+  save_cache(cache_path, payload)
   return payload
+
+
+def fetch_accounts(home: Path | None = None) -> list[dict[str, Any]]:
+  return [fetch_account(config, oauth) for config, oauth in signed_in(home)]
+
+
+def fetch_accounts_result() -> dict[str, Any]:
+  """Dict wrapper so asahi-ccu's call_helper (dict-only) can take the list."""
+  return {"accounts": fetch_accounts()}
+
+
+def fetch_usage() -> dict[str, Any]:
+  """The `~/.claude` account when it is signed in, else the first other account.
+
+  Sketchybar's one card uses this. asahi-ccu calls `fetch_accounts` and shows each.
+  """
+  accounts = fetch_accounts()
+  for acct in accounts:
+    if acct.get("id") == "claude":
+      return acct
+  if accounts:
+    return accounts[0]
+  return build_error("no_oauth: Claude Code credentials missing")
 
 
 def main() -> int:

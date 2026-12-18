@@ -154,6 +154,7 @@ Rectangle {
   function chipW(chip, countdown) {
     let w = root.ringSize + root.chipGap
     if (!root.hasMark(chip.mark)) w += chipMetrics.advanceWidth(chip.label || "") + root.chipGap
+    if ((chip.tag || "") !== "") w += chipMetrics.advanceWidth(chip.tag) + root.chipGap
     w += chipMetrics.advanceWidth(chip.pct || "—")
     if (countdown && chip.pct) w += root.chipGap + chipMetrics.advanceWidth(chip.countdown)
     const n = (chip.subs || []).length
@@ -399,6 +400,13 @@ Rectangle {
         text: chipRow.chip.label || ""
         font { family: Style.fontFamily; pixelSize: Style.barFontBody }
         color: Style.text
+      }
+      Text {
+        visible: (chipRow.chip.tag || "") !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        text: chipRow.chip.tag || ""
+        font { family: Style.fontFamily; pixelSize: Style.barFontBody }
+        color: Style.textMuted
       }
       Text {
         anchors.verticalCenter: parent.verticalCenter

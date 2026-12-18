@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -113,6 +116,38 @@ eq(ccu.claude_usage.plan_label("max", "default_claude_max_20x"), "Max 20x", "cla
 eq(ccu.claude_usage.plan_label("pro", "default_claude_ai"), "Pro", "claude pro")
 eq(ccu.claude_usage.plan_label(None, None), None, "claude plan unknown")
 eq(ccu.claude_state({"plan": "Max 20x", "email": "a@x.com", "weekly": None})["tier"], "Max 20x", "claude card gets the plan")
+eq(ccu.claude_usage.account_id(Path("/tmp/.claude")), "claude", "default dir id")
+eq(ccu.claude_usage.account_id(Path("/tmp/.claude_robo")), "claude_robo", "underscore dir id")
+eq(ccu.claude_usage.account_id(Path("/tmp/.claude-work")), "claude_work", "hyphen dir id")
+eq(ccu.claude_usage.account_tag("Ada@x.com", "claude_robo"), "Ada", "chip tag is the email local-part")
+eq(ccu.claude_usage.account_tag(None, "claude_robo"), "robo", "chip tag falls back to the dir suffix")
+
+_home = Path(tempfile.mkdtemp())
+(_home / ".claude").mkdir()
+(_home / ".claude_robo").mkdir()
+(_home / ".claude_empty").mkdir()
+(_home / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "a@x.com"}}))
+(_home / ".claude" / ".credentials.json").write_text(json.dumps({
+  "claudeAiOauth": {"accessToken": "t1", "subscriptionType": "max", "rateLimitTier": "default_claude_max_20x"},
+}))
+(_home / ".claude_robo" / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "t2"}}))
+(_home / ".claude_robo" / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "b@y.com"}}))
+(_home / ".claude_same").mkdir()
+(_home / ".claude_same" / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "t3"}}))
+(_home / ".claude_same" / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "A@x.com"}}))
+eq([p.name for p in ccu.claude_usage.signed_in_dirs(_home)], [".claude", ".claude_robo"],
+   "every .claude* dir with its own email, same email dropped, empty dir dropped")
+eq(ccu.claude_usage.account_email(_home / ".claude"), "a@x.com", "default dir email is ~/.claude.json")
+eq(ccu.claude_usage.account_email(_home / ".claude_robo"), "b@y.com", "other dir email is its .claude.json")
+_base = [{"id": "grok", "label": "Grok"}, {"id": "claude", "label": "Claude", "mark": "claude", "bar": True, "accent": "peach"}]
+_one = ccu.expand_claude(_base, [{"id": "claude", "email": "a@x.com"}])
+eq([s["id"] for s in _one], ["grok", "claude"], "one Claude account stays one card")
+eq(_one[1].get("tag", ""), "", "one Claude account has no chip tag")
+_two = ccu.expand_claude(_base, [{"id": "claude", "email": "a@x.com"}, {"id": "claude_robo", "email": "b@y.com"}])
+eq([s["id"] for s in _two], ["grok", "claude", "claude_robo"], "each Claude account is a card")
+eq((_two[1]["tag"], _two[2]["tag"]), ("a", "b"), "chip tags tell the accounts apart")
+eq(_two[1]["label"], "Claude", "account cards keep the Claude name")
+shutil.rmtree(_home)
 lim = ccu.extra_windows([{"kind": "session", "label": "Session", "used": 40, "reset_unix": now + 3600}])[0]["weekly"]
 eq(ccu.window_name(lim["span"]), "session", "session extra keeps its 5-hour span")
 
@@ -365,6 +400,7 @@ ok("chip.subs" in qml_src and ".hot" not in qml_src, "Ccu.qml: mini bars for the
 ok("Marks.paths" in qml_src and "component Mark" in qml_src, "Ccu.qml draws provider marks")
 ok("cardData.tier" in qml_src, "Ccu.qml shows the plan in the popup")
 ok("chip.plan" not in qml_src, "Ccu.qml keeps the plan out of the bar chip")
+ok("chip.tag" in qml_src, "Ccu.qml shows the account tag on the chip")
 ok("categories" in qml_src, "Ccu.qml renders category meter")
 ok("total_line" in qml_src and "days30_line" in qml_src, "Ccu.qml All time / 30d / 7d")
 ok("chipText" in qml_src, "Ccu.qml shows CCu until the first answer")

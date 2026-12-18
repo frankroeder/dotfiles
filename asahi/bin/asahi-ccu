@@ -814,6 +814,7 @@ def serialize_card(
     "name": spec["label"],
     "accent": spec["accent"],
     "mark": spec.get("mark") or "",
+    "tag": spec.get("tag") or "",
     "url": spec.get("url") or "",
     "tier": tier,
     "ident": ident,
@@ -840,6 +841,31 @@ def serialize_card(
     "chart": chart,
     "limits": limits,
   }
+
+
+def expand_claude(providers: list[dict[str, Any]], accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+  """One Claude spec per signed-in account. A single account keeps the one card (no chip tag)."""
+  idx = next((i for i, spec in enumerate(providers) if spec.get("id") == "claude"), None)
+  if idx is None or not accounts:
+    return providers
+  if len(accounts) == 1:
+    aid = str(accounts[0].get("id") or "claude")
+    if aid == "claude":
+      return providers
+    providers = list(providers)
+    spec = dict(providers[idx])
+    spec["id"] = aid
+    providers[idx] = spec
+    return providers
+  base = providers[idx]
+  specs: list[dict[str, Any]] = []
+  for acct in accounts:
+    spec = dict(base)
+    aid = str(acct.get("id") or "claude")
+    spec["id"] = aid
+    spec["tag"] = claude_usage.account_tag(acct.get("email"), aid)
+    specs.append(spec)
+  return providers[:idx] + specs + providers[idx + 1:]
 
 
 def is_fresh(result: dict[str, Any] | None, wanted: bool) -> bool:
@@ -876,24 +902,23 @@ def build() -> dict[str, Any]:
   want_grokbot = "grokbot" in ids
 
   cache = load_cache()
-  cached_claude = cache.get("claude") if isinstance(cache.get("claude"), dict) else None
   cached_grok = cache.get("grok") if isinstance(cache.get("grok"), dict) else None
   cached_cursor = cache.get("cursor") if isinstance(cache.get("cursor"), dict) else None
   cached_grokbot = cache.get("grokbot") if isinstance(cache.get("grokbot"), dict) else None
 
-  fresh_claude: dict[str, Any] | None = None
+  fresh_pack: dict[str, Any] | None = None
   fresh_grok: dict[str, Any] | None = None
   fresh_cursor: dict[str, Any] | None = None
   fresh_grokbot: dict[str, Any] | None = None
   fresh_cost: dict[str, Any] | None = cached_cost()
   with ThreadPoolExecutor(max_workers=5) as pool:
-    fut_c = pool.submit(call_helper, claude_usage.fetch_usage) if want_claude else None
+    fut_c = pool.submit(call_helper, claude_usage.fetch_accounts_result) if want_claude else None
     fut_g = pool.submit(call_helper, grok_usage.fetch_usage) if want_grok else None
     fut_u = pool.submit(call_helper, cursor_usage.fetch_usage) if want_cursor else None
     fut_b = pool.submit(call_helper, grokbot_usage.fetch_usage) if want_grokbot else None
     fut_cost = pool.submit(call_helper, ccu_cost.fetch_cost) if fresh_cost is None else None
     if fut_c is not None:
-      fresh_claude = fut_c.result()
+      fresh_pack = fut_c.result()
     if fut_g is not None:
       fresh_grok = fut_g.result()
     if fut_u is not None:
@@ -906,7 +931,24 @@ def build() -> dict[str, Any]:
         COST_PATH.parent.mkdir(parents=True, exist_ok=True)
         COST_PATH.write_text(json.dumps(fresh_cost))
 
-  claude = pick_provider(fresh_claude, cached_claude) if want_claude else None
+  claude_accounts: list[dict[str, Any]] = []
+  if want_claude:
+    raw_accounts = fresh_pack.get("accounts") if isinstance(fresh_pack, dict) else None
+    if isinstance(raw_accounts, list):
+      claude_accounts = [a for a in raw_accounts if isinstance(a, dict)]
+    if not claude_accounts:
+      err = fresh_pack.get("error") if isinstance(fresh_pack, dict) else None
+      missing = claude_usage.build_error(err or "no_oauth: Claude Code credentials missing")
+      missing["id"] = "claude"
+      claude_accounts = [missing]
+    providers = expand_claude(providers, claude_accounts)
+
+  fresh_by_id = {str(a.get("id") or "claude"): a for a in claude_accounts}
+  picked_claude: dict[str, dict[str, Any] | None] = {}
+  for acct in claude_accounts:
+    aid = str(acct.get("id") or "claude")
+    cached = cache.get(aid) if isinstance(cache.get(aid), dict) else None
+    picked_claude[aid] = pick_provider(fresh_by_id.get(aid), cached)
   grok = pick_provider(fresh_grok, cached_grok) if want_grok else None
   cursor = pick_provider(fresh_cursor, cached_cursor) if want_cursor else None
   grokbot = pick_provider(fresh_grokbot, cached_grokbot) if want_grokbot else None
@@ -914,12 +956,16 @@ def build() -> dict[str, Any]:
   now = int(time.time())
   times = cache_times(cache)
   parts: dict[str, Any] = {}
-  for key, val, cached, fetched in (
-    ("claude", claude, cached_claude, fresh_claude),
+  rows: list[tuple[str, dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]] = []
+  for aid, picked in picked_claude.items():
+    cached = cache.get(aid) if isinstance(cache.get(aid), dict) else None
+    rows.append((aid, picked, cached, fresh_by_id.get(aid)))
+  rows.extend((
     ("grok", grok, cached_grok, fresh_grok),
     ("cursor", cursor, cached_cursor, fresh_cursor),
     ("grokbot", grokbot, cached_grokbot, fresh_grokbot),
-  ):
+  ))
+  for key, val, cached, fetched in rows:
     if val and not val.get("error"):
       parts[key] = val
     elif cached and not cached.get("error"):
@@ -938,34 +984,39 @@ def build() -> dict[str, Any]:
         if isinstance(prov, dict) and prov.get("id"):
           cost_by_id[str(prov["id"])] = prov
 
-  builders = {
-    "grok": lambda: grok_state(grok),
-    "cursor": lambda: cursor_state(cursor),
-    "grokbot": lambda: grokbot_state(grokbot),
-    "claude": lambda: claude_state(claude),
-    "codex": lambda: codex_state(),
-  }
+  def provider_state(spec_id: str) -> dict[str, Any]:
+    if spec_id == "grok":
+      return grok_state(grok)
+    if spec_id == "cursor":
+      return cursor_state(cursor)
+    if spec_id == "grokbot":
+      return grokbot_state(grokbot)
+    if spec_id == "codex":
+      return codex_state()
+    if spec_id == "claude" or spec_id.startswith("claude_"):
+      return claude_state(picked_claude.get(spec_id))
+    return codex_state()
+
   fresh_map = {
-    "claude": is_fresh(fresh_claude, want_claude),
     "grok": is_fresh(fresh_grok, want_grok),
     "cursor": is_fresh(fresh_cursor, want_cursor),
     "grokbot": is_fresh(fresh_grokbot, want_grokbot),
     "codex": True,
   }
+  for aid, fresh in fresh_by_id.items():
+    fresh_map[aid] = is_fresh(fresh, want_claude)
 
   overview: list[dict[str, Any]] = []
   for spec in providers:
-    st = builders[spec["id"]]()
+    st = provider_state(spec["id"])
     attach_cost(st, cost_by_id.get(spec["id"]))
-    if spec["id"] == "claude" and st.get("weekly") is None and fresh_claude and fresh_claude.get("error"):
-      if not st.get("status"):
-        st["status"] = tidy_error(fresh_claude["error"])
-    if spec["id"] == "grok" and st.get("weekly") is None and fresh_grok and fresh_grok.get("error"):
-      if not st.get("status"):
-        st["status"] = tidy_error(fresh_grok["error"])
-    if spec["id"] == "cursor" and st.get("weekly") is None and fresh_cursor and fresh_cursor.get("error"):
-      if not st.get("status"):
-        st["status"] = tidy_error(fresh_cursor["error"])
+    fresh = fresh_by_id.get(spec["id"])
+    if fresh is None and spec["id"] == "grok":
+      fresh = fresh_grok
+    elif fresh is None and spec["id"] == "cursor":
+      fresh = fresh_cursor
+    if st.get("weekly") is None and fresh and fresh.get("error") and not st.get("status"):
+      st["status"] = tidy_error(fresh["error"])
     overview.append(serialize_card(
       spec,
       st,
@@ -982,6 +1033,7 @@ def build() -> dict[str, Any]:
       chips.append({
         "id": card["id"],
         "label": card["name"],
+        "tag": card.get("tag") or "",
         "used": card["used"],
         "pct": card["chip_pct"],
         "countdown": card["chip_countdown"],
@@ -994,15 +1046,17 @@ def build() -> dict[str, Any]:
   max_used = max(used_vals) if used_vals else None
 
   stale_only = False
-  if want_claude and fresh_claude and fresh_claude.get("error") and claude and not claude.get("error"):
-    stale_only = True
+  for aid, fresh in fresh_by_id.items():
+    picked = picked_claude.get(aid)
+    if fresh and fresh.get("error") and picked and not picked.get("error"):
+      stale_only = True
   if want_grok and fresh_grok and fresh_grok.get("error") and grok and not grok.get("error"):
     stale_only = True
   if want_cursor and fresh_cursor and fresh_cursor.get("error") and cursor and not cursor.get("error"):
     stale_only = True
 
   fresh_err = None
-  for fresh in (fresh_claude, fresh_grok, fresh_cursor):
+  for fresh in (*fresh_by_id.values(), fresh_grok, fresh_cursor):
     if fresh and fresh.get("error"):
       fresh_err = tidy_error(fresh["error"])
       break
@@ -1010,9 +1064,12 @@ def build() -> dict[str, Any]:
   errored = max_used is None and bool(fresh_err) and not stale_only
 
   links = []
+  seen_urls: set[str] = set()
   for spec in providers:
-    if spec.get("url"):
-      links.append({"id": spec["id"], "title": spec["label"], "url": spec["url"], "mark": spec.get("mark") or ""})
+    url = str(spec.get("url") or "")
+    if url and url not in seen_urls:
+      seen_urls.add(url)
+      links.append({"id": spec["id"], "title": spec["label"], "url": url, "mark": spec.get("mark") or ""})
 
   return {
     "percentage": None if max_used is None else round(max_used, 1),
