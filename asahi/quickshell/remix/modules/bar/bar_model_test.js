@@ -135,6 +135,13 @@ g = grants(48 + 40, asks({ cup: 0, ccu: 40 }), 2, 24, true);
 eq(g.trayInline === 2 && g.ccu === true, true, "icons shown inline are paid for before the words");
 g = grants(48 + 39, asks({ cup: 0, ccu: 40 }), 2, 24, true);
 eq(g.trayInline === 2 && !g.ccu, true, "…and a word one pixel short stays out");
+// Hidden icons keep the pill: it is paid for beside the icons, and shows alone when nothing else does.
+eq(grants(500, asks({ cup: 0 }), 0, 24, true, 1).tray, true, "only a hidden icon: the pill");
+eq(grants(29, asks({ cup: 0 }), 0, 24, true, 1).tray, false, "…not without room for it");
+eq(grants(72, asks({ cup: 0 }), 3, 24, true, 1).trayInline, 1, "three icons and a hidden one, 72 px: one beside the pill");
+eq(grants(102, asks({ cup: 0 }), 3, 24, true, 1).trayInline, 3, "…102 px: all three and the pill");
+g = grants(102 + 39, asks({ cup: 0, ccu: 40 }), 3, 24, true, 1);
+eq(g.trayInline === 3 && !g.ccu, true, "…and the pill is paid for before the words");
 
 // BarHost wiring the screenshots depend on.
 const host = fs.readFileSync(path.join(__dirname, "BarHost.qml"), "utf8");
@@ -158,6 +165,11 @@ eq(ctx.wifiGlyphs.every((g) => net.includes('icon="' + g + '"')), true, "wifiGly
 const join = ctx.joinInkSpans;
 eq(typeof join, "function", "joinInkSpans exported");
 eq(join([]), "", "no widgets → no spans");
+const moved = ctx.inkSpansMoved;
+eq(moved("", "0.00-0.30"), true, "first spans → sample");
+eq(moved("0.00-0.30,0.60-1.00", "0.00-0.32,0.58-1.00"), false, "a workspace pill or badge → no new sample");
+eq(moved("0.00-0.30,0.60-1.00", "0.00-0.41,0.60-1.00"), true, "the media chip → sample");
+eq(moved("0.00-0.30,0.60-1.00", "0.00-1.00"), true, "clusters joined → sample");
 eq(join([[0.10, 0.20], [0.21, 0.30]]), "0.10-0.30", "neighbours within 0.02 join");
 eq(join([[0.105, 0.114]]), "0.10-0.12", "span ends round outward to a hundredth");
 eq(join([[0.50, 0.60], [0.10, 0.20]]), "0.10-0.20,0.50-0.60", "spans sort left to right");

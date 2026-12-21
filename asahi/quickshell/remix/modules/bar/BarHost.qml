@@ -76,12 +76,10 @@ Item {
   // The plate is clear. Ink is the sampled light or dark; on a mist it stays the theme text.
   // The first answer snaps, later ones fade with the wallpaper cut.
   property color barForeground: Services.BarInk.ink
-  property color barBackground: Style.barStripBg
   Behavior on barForeground {
     enabled: Services.BarInk.animate
     ColorAnimation { duration: 300; easing.type: Easing.OutCubic }
   }
-  Behavior on barBackground { ColorAnimation { duration: 300; easing.type: Easing.OutCubic } }
 
   readonly property int notchFloor: BarModel.barStripHeight(
     appleSiliconHost, barScreen?.name, barScreen?.width, barScreen?.height, barSize)
@@ -113,11 +111,15 @@ Item {
     interval: 300
     onTriggered: {
       if (!barWindow.inkLeader || !barWindow.barScreen) return
-      Services.BarInk.note(barWindow.barScreen.width, barWindow.barScreen.height, barWindow.notchFloor, barWindow.inkSpanText())
+      Services.BarInk.note(barWindow.barScreen, barWindow.notchFloor, barWindow.inkSpanText())
     }
   }
   Component.onCompleted: inkSpans.start()
   onWidthChanged: if (inkSpans) inkSpans.restart()
+  onInkLeaderChanged: if (inkSpans) inkSpans.restart()   // the built-in display went off or came back
+  // Chips that arrive after the first answer (tray, usage, media) are checked for speckle too.
+  Connections { target: leftSection; function onWidthChanged() { inkSpans.restart() } }
+  Connections { target: rightSection; function onWidthChanged() { inkSpans.restart() } }
 
   readonly property int notchSpacerWidth: appleSiliconHost
     ? BarModel.notchSpacerWidth(barScreen?.name, barScreen?.width)
@@ -147,7 +149,7 @@ Item {
     cup: statusBlock.stayAwake ? 0 : statusBlock.cupWidth, updates: statusBlock.updatesWidth,
     ccu: ccuBlock.fullWidth - ccuBlock.compactWidth, vpnName: netBlock.vpnNameWidth,
     vpnAge: netBlock.vpnAgeWidth, netName: netBlock.nameWidth
-  }, trayBlock.items.length, Style.barIconSlot + 2, notchInset > 0)
+  }, trayBlock.wantedCount, Style.barIconSlot + 2, notchInset > 0, trayBlock.hiddenCount)
   readonly property int trayInline: grants.trayInline
   // Temperature in the CPU / RAM chip only when it fits: with media playing the chip must keep
   // 200 px (its natural width, not the capped one — that would make the answer change the question).

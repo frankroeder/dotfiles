@@ -51,6 +51,9 @@ Rectangle {
       }
     }
   }
+  // Chip text on the clear bar: the sampled ink (the popup below stays on theme text).
+  readonly property color ink: root.barHost ? root.barHost.barForeground : Style.text
+  readonly property color inkMuted: Qt.alpha(root.ink, 0.72)
   readonly property int ringSize: 20
   readonly property int markSize: 10
   readonly property int chipGap: 6
@@ -389,6 +392,7 @@ Rectangle {
         }
         Mark {
           mark: chipRow.chip.mark || ""
+          tint: root.ink
           width: root.markSize
           height: root.markSize
           anchors.centerIn: parent
@@ -399,27 +403,27 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         text: chipRow.chip.label || ""
         font { family: Style.fontFamily; pixelSize: Style.barFontBody }
-        color: Style.text
+        color: root.ink
       }
       Text {
         visible: (chipRow.chip.tag || "") !== ""
         anchors.verticalCenter: parent.verticalCenter
         text: chipRow.chip.tag || ""
         font { family: Style.fontFamily; pixelSize: Style.barFontBody }
-        color: Style.textMuted
+        color: root.inkMuted
       }
       Text {
         anchors.verticalCenter: parent.verticalCenter
         text: chipRow.chip.pct || "—"
         font { family: Style.fontFamily; pixelSize: Style.barFontBody }
-        color: root.hasError && !root.hasValue ? Style.red : Style.text
+        color: root.hasError && !root.hasValue ? Style.red : root.ink
       }
       Text {
         visible: !root.compact && chipRow.hasPct
         anchors.verticalCenter: parent.verticalCenter
         text: chipRow.chip.countdown || ""
         font { family: Style.fontFamily; pixelSize: Style.barFontBody }
-        color: Style.textMuted
+        color: root.inkMuted
       }
       // One mini bar per other window (5-hour session, model pools), filled to its used share in the usage colours;
       // the popup tiles name them.

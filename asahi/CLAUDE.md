@@ -187,7 +187,9 @@ relabel filter.
   Keep / Revert (undo = its old mode + scale, every enabled non-mirror output's position; refused while one is armed).
   An eDP-1 scale change from the pane runs `asahi-monitor-scale place` (externals re-placed like Super+Ctrl+±; before,
   DP-1 kept its old x and overlapped). Keep → `asahi-hdmi save` →
-  `~/.local/state/asahi/monitor-layout.json` (per sink desc + scales; `layout_fields` prefers it); Extend →
+  `~/.local/state/asahi/monitor-layout.json` (per sink desc + scales; `layout_fields` prefers it); Keep on a mode pick →
+  `asahi-hdmi keep` (`res` beside it: used at any eDP scale while the sink offers it; before, only the new scale survived a
+  reload, on the default mode; eDP-1's pick lasts until the reload); Extend →
   `asahi-hdmi reset` + reload. No primary display; eDP-1 = mirror source + 0,0 anchor. USB-C `DP-n` are gated like
   HDMI-A-1 (`gated` list in `monitors.lua`; last named rule wins: reverse scan). Aurora's DTB gives each USB-C port its
   own output: DP-1..3 (expected Left Back / Left Front / Right — check per port), DP-4..6 = a dock's second stream;
@@ -384,7 +386,15 @@ relabel filter.
   `~/.local/state/asahi/bar-workspace-icons`). `ScriptModel`s keep items alive (JS-array Repeater rebuilds, kills
   animations). `refreshWorkspaceIcons` calls `Hyprland.refreshMonitors()` (Quickshell applies `workspace` before
   `focusedmon`: stale `activeWorkspace`).
+- **Bar ink**: the bar is clear; `services/BarInk.qml` asks `asahi-bar-ink` for light ink, dark ink or `mist` (any failure =
+  mist) from the strip under the bar of the leader output (its slice while wallpaper span is on). ~0.3 s CPU a sample:
+  a chip change re-samples only when a stretch moves ≥ 4 % (`BarModel.inkSpansMoved`). Everything drawn on the bar takes
+  `barHost.barForeground` (muted = 0.72 alpha), never `Style.text*`: dark ink on 14 of his 30 wallpapers. The mist
+  (`asahi-bar-mist`, Bottom layer) needs its `order = -1` rule: later-mapped cuts and intros covered it.
 - **Bar tray**: ≤ 3 inline while they fit (`BarHost.trayInline`, from `rightGrants`), rest `+N` → `TrayPanel.qml`.
+  Pins / hides = `services/TrayPrefs.qml` (`~/.local/state/asahi/tray.json`, one copy for all bars; `FileView.text` is a
+  method: `JSON.parse(text)` threw silently). The list opens from `+N` or the last row of an icon's menu; no modifier
+  clicks on the bar (no keyboard focus = Hyprland sends no modifiers). Electron icons share one SNI id: pinned / hidden together.
   Attention = `Status.NeedsAttention` (`SystemTrayItem.NeedsAttention` / `SystemTrayStatus` undefined). Popups need
   `screen:` + `exclusionMode: ExclusionMode.Ignore`. One bar popup at a time (`BarHost.openPanel`; launcher, calendar,
   notification sheet clear it); keybind / IPC opens reach the focused bar's `requestPanel` via shell signals — no
@@ -753,7 +763,9 @@ relabel filter.
   Esc restores. Live preview **opt-in** (`WallpaperService.liveMode`, default off; Shift / Shift+←/→ / Live chip);
   ignore bare Shift in the search field. Live previews never reach hyprpaper (the picker plays the slanted cut, then the Bottom layer does); applies
   = one queued `apply`. Wheel accumulates to 120. Colors: cached thumbs → `wallpaper_colors.js`; filter
-  `WallpaperService.arranged(query)`. Test: `wallpaper_colors_test.js`.
+  `WallpaperService.arranged(query)`. Test: `wallpaper_colors_test.js`. ⏎ holds the picker for the cut
+  (`holdForCut` → `WallpaperService.introHold`: the intro clip starts when the picker is gone, its first second used to
+  play under it). `SlantCut.arrive` for the picture already sweeping goes on; it restarted from zero.
 - **Background intros** (omarchy): `modules/wallpaper/WallpaperIntro.qml` plays `<wallpaper dir>/intros/<stem>.mp4`
   once on every output (one `MediaPlayer` per output; Bottom layer `asahi-wall-intro`, above hyprpaper, below windows;
   muted; span on = each output its slice of one canvas, `wallpaper_intro_geom.js`, node-tested against
@@ -1097,7 +1109,7 @@ relabel filter.
   would be fetched / opened.
 - **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n --no-detailed-logs -c <module>`
   (`asahi-restart-quickshell`: kills every qs **but the lock and the restart still** — `pkill -x qs` killed a running
-  lock screen; its guard relocked). The still fades once the new shell is launched. `asahi-start-quickshell keep <module>`
+  lock screen; its guard relocked). The still fades once the new `asahi-bar` layer exists (≤ 3 s). `asahi-start-quickshell keep <module>`
   is the parent of each qs and starts it again after a crash signal only (Fedora's build: `Crash Handling: OFF`; SIGSEGV in
   Mesa's `agx_sh*` threads on display changes / resume, 14 from 2026-12-10 to 12-17, none in our code); an exit or kill
   ends it, so does the third crash within a minute. Bar vanished → `asahi-debug` coredumps first. qs reloads on save (log

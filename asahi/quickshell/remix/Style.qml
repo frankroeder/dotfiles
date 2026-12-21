@@ -77,7 +77,6 @@ Singleton {
   readonly property color wsActiveAlt:      { const _ = themeGeneration; return Qt.lighter(Wallpaper.DefaultTheme.accent, 1.08) }
   readonly property color wsHoverBg:        themedAlpha("text", 0.10)
   readonly property color wsBadgeActiveText:   themed("crust")
-  readonly property color wsOccupiedText:   themed("text")
 
   // Bar popups (CCU, calendar, SysPanel, media, notification sheet / toasts) float over windows of
   // the same dark tone: one clearly visible outline separates them.

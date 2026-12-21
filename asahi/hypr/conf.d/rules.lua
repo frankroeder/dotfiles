@@ -69,13 +69,16 @@ window_rule({ class = "^(com\\.mitchellh\\.ghostty)$" }, {
   focus_on_activate = false,
 })
 
--- Quickshell popups, OSD and notification toasts (the bar is `asahi-bar`: opaque, no blur)
+-- Quickshell popups, OSD and notification toasts (the bar is `asahi-bar`: clear, no blur)
 layer_rule("^(quickshell.*)$", { blur = true, ignore_alpha = 0.3 })
 -- Launcher / wallpaper overlays: blur only under the card (the scrim is ~0.12 alpha
 -- and stays below ignore_alpha), so the desktop behind stays readable.
 layer_rule("^(quickshell-launcher|quickshell-wallpaper|quickshell-pkgman)$", { blur = true, ignore_alpha = 0.5, xray = false })
 -- App grid: its scrim (crust@0.5, 128/255 > 0.5) dims the desktop without blurring it; only the card blurs.
 layer_rule("^quickshell-appgrid$", { blur = true, ignore_alpha = 0.6, xray = false })
+-- The bar's mist shares the Bottom layer with the wallpaper cut and the intro clips, which map later and covered it.
+-- Highest order is drawn first: below 0 = over them.
+layer_rule("^asahi-bar-mist$", { order = -1 })
 layer_rule("^asahi-dim$", { no_anim = true, animation = "none" })
 -- Shutdown cover: its own 0.4 s fade to the boot logo only (no layer fade on top; omarchy's rule).
 layer_rule("^asahi-shutdown$", { no_anim = true, animation = "none" })

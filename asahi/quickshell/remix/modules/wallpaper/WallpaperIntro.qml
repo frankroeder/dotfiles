@@ -28,6 +28,7 @@ Scope {
   property int restart: 0
   property real fade: 1
   property int shown: 0             // outputs showing the cover (or with no cover to wait for)
+  property bool underPicker: false  // armed by a pick whose cut the picker still plays: starts when that closes
   property bool played: false       // this arm's play() ran: asahi-lock calls it on the lock's unlock line and at its exit
   property var span: ({ enabled: false, gap: 0 })
   signal armed()
@@ -48,6 +49,7 @@ Scope {
 
   function arm(path, start) {
     if (!path) return
+    root.underPicker = false
     endTimer.stop()
     fadeOut.stop()
     delayTimer.stop()
@@ -91,7 +93,17 @@ Scope {
 
   Connections {
     target: WallpaperService
-    function onWallpaperSet(path) { root.arm(path, true) }
+    function onWallpaperSet(path) {
+      root.arm(path, !WallpaperService.introHold)
+      root.underPicker = WallpaperService.introHold
+    }
+    function onIntroHoldChanged() {
+      if (WallpaperService.introHold || !root.underPicker) return
+      root.underPicker = false
+      root.played = true
+      root.go = true
+      failsafe.restart()
+    }
   }
 
   IpcHandler {

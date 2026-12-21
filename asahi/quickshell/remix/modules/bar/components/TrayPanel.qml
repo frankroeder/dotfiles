@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Services.SystemTray
 import "../BarModel.js" as BarModel
 import "../../../"
+import "../../../services" as Services
 import "../../menu" as Menu
 
 // The tray's overflow surface: every item as a readable row instead of a 20px glyph,
@@ -14,14 +15,9 @@ PanelWindow {
   id: root
 
   property var barHost: null
-  property var trayHost: null
-  property var pinnedIds: []
-  property var hiddenIds: []
   // BarHost's one-popup-at-a-time slot.
   readonly property bool shouldShow: !!root.barHost && root.barHost.openPanel === "tray"
   function close() { if (root.shouldShow) root.barHost.openPanel = "" }
-  function pin(id) { if (root.trayHost) root.trayHost.togglePin(id) }
-  function hide(id) { if (root.trayHost) root.trayHost.toggleHide(id) }
   property var trayItems: []
   property var panelScreen: null
   property int barHeight: Style.barHeight
@@ -110,8 +106,8 @@ PanelWindow {
 
           readonly property string detail: BarModel.trayDetail(row.modelData.title, row.modelData.tooltipTitle)
           readonly property string iid: String(row.modelData.id || "")
-          readonly property bool pinned: (root.pinnedIds || []).indexOf(row.iid) >= 0
-          readonly property bool hidden: (root.hiddenIds || []).indexOf(row.iid) >= 0
+          readonly property bool pinned: Services.TrayPrefs.pinned.indexOf(row.iid) >= 0
+          readonly property bool hidden: Services.TrayPrefs.hidden.indexOf(row.iid) >= 0
           opacity: row.hidden ? 0.45 : 1
 
           TrayIcon {
@@ -177,7 +173,7 @@ PanelWindow {
               MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.pin(row.iid)
+                onClicked: Services.TrayPrefs.togglePin(row.iid)
               }
             }
             Rectangle {
@@ -196,7 +192,7 @@ PanelWindow {
               MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.hide(row.iid)
+                onClicked: Services.TrayPrefs.toggleHide(row.iid)
               }
             }
           }

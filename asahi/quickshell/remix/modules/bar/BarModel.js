@@ -60,6 +60,13 @@ function barStripHeight(apple, name, w, h, bar) {
   return Math.max(base, notchHeight(name, w, h))
 }
 
+// A sample costs ~0.3 s of CPU: only when a stretch comes, goes or moves an edge by 4 % of the bar, not on every
+// workspace switch or badge.
+function inkSpansMoved(before, after) {
+  var a = String(before || "").split(/[,-]/), b = String(after || "").split(/[,-]/)
+  return a.length !== b.length || b.some(function (v, i) { return Math.abs(v - a[i]) >= 0.0399 })
+}
+
 // Widget stretches for the ink sampler, "start-end" fractions of the bar. Neighbours
 // within 2% join; each end rounds outward to a hundredth (omarchy's widget spans).
 function joinInkSpans(parts) {
@@ -93,8 +100,9 @@ function notchRegionInset(contentWidth, spacerWidth) {
 
 // What the right cluster shows beyond its fixed chips (BarHost.grants): `room` = what those leave, `w` = what each
 // part costs (0 = not there). Asked most important first; a status chip or the tray shows whole or not at all, the
-// words stop at the first that does not fit (the VPN uptime never shows without its name).
-function rightGrants(room, w, trayCount, traySlot, notched) {
+// words stop at the first that does not fit (the VPN uptime never shows without its name). trayCount = icons that want
+// a slot, trayHidden = hidden ones of running apps (they keep the pill up).
+function rightGrants(room, w, trayCount, traySlot, notched, trayHidden) {
   var out = {}
   var left = Number(room) || 0
   function take(key, width) {
@@ -108,17 +116,18 @@ function rightGrants(room, w, trayCount, traySlot, notched) {
   take("night", w.night)
   // The tray's foot in the door: its one icon, or the "+N" pill.
   var pill = 30
-  var trayMin = trayCount <= 0 ? 0 : trayCount === 1 ? traySlot : pill
+  var more = trayHidden > 0
+  var trayMin = trayCount === 1 && !more ? traySlot : trayCount > 0 || more ? pill : 0
   take("tray", trayMin)
   take("cup", w.cup)
   take("updates", w.updates)
   // Then all its icons inline while they fit (at most 3), else as many as fit beside the pill.
   out.trayInline = 0
-  if (out.tray && trayCount > 0) {
+  if (out.tray && trayMin > 0) {
     var trayRoom = left + trayMin
-    out.trayInline = trayCount <= 3 && trayCount * traySlot <= trayRoom
+    out.trayInline = trayCount <= 3 && trayCount * traySlot + (more ? pill : 0) <= trayRoom
       ? trayCount : Math.max(0, Math.min(3, Math.floor((trayRoom - pill) / traySlot)))
-    left = trayRoom - out.trayInline * traySlot - (trayCount > out.trayInline ? pill : 0)
+    left = trayRoom - out.trayInline * traySlot - (more || trayCount > out.trayInline ? pill : 0)
   }
   var words = [["ccu", w.ccu], ["vpnName", w.vpnName], ["vpnAge", w.vpnAge], ["netName", w.netName]]
   for (var i = 0; i < words.length; i++) {

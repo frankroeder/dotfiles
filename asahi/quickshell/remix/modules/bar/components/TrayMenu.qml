@@ -22,6 +22,7 @@ PanelWindow {
   // referenced: re-pointing a single opener released the parent menu, and with it the submenu entry (empty list).
   property var levels: []
   signal menuClosed()
+  signal manageRequested()   // the last row, from a bar icon: SystemTray opens the pin / hide list
 
   function openFor(item, x, y, extra) {
     if (!item || !item.menu) return
@@ -205,6 +206,20 @@ PanelWindow {
             onClicked: root.activate(entry.modelData)
           }
         }
+      }
+
+      // Not from TrayPanel (it is that list) and not in a submenu. Ctrl+right-click never got here: the bar has no
+      // keyboard focus, so Hyprland sends it no modifiers.
+      Item {
+        visible: manageRow.visible
+        width: col.width; height: 9
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 8; width: parent.width - 16; height: 1; color: Style.menuHairline }
+      }
+      EntryRow {
+        id: manageRow
+        visible: !root.extraWindow && root.levels.length === 1
+        text: "Pin or hide icons…"
+        onClicked: { root.close(); root.manageRequested() }
       }
     }
   }

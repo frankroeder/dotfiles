@@ -36,7 +36,8 @@ Item {
             text: root.warn ? Services.BtMonitor.kindGlyph(root.alert.kind) : (!root.powered ? "󰂲" : (root.anyConnected ? "󰂱" : "󰂯"))
             font.family: Style.fontFamily
             font.pixelSize: Style.barFontGlyphTall
-            color: root.alert.state === "critical" ? Style.red : (root.warn ? Style.orange : (root.powered ? Style.magenta : Style.textMuted))
+            color: root.alert.state === "critical" ? Style.red : (root.warn ? Style.orange : (root.powered ? Style.magenta
+                : Qt.alpha(root.barHost ? root.barHost.barForeground : Style.text, 0.72)))
             Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
         }
     }

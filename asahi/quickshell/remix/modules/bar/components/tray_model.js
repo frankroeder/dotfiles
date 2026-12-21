@@ -43,14 +43,23 @@ function inlineItems(items, pinned, hidden, maxInline, passive) {
   return first.concat(rest).slice(0, n)
 }
 
+// By item, not by id: every Electron app calls its icon chrome_status_icon_1, and the second one vanished.
 function overflowItems(items, pinned, hidden, maxInline, passive) {
-  var shown = {}
   var inline = inlineItems(items, pinned, hidden, maxInline, passive)
-  for (var i = 0; i < inline.length; i++) shown[idOf(inline[i])] = 1
-  var vis = visibleItems(items, hidden, passive)
-  var out = []
-  for (var j = 0; j < vis.length; j++) if (!shown[idOf(vis[j])]) out.push(vis[j])
-  return out
+  return visibleItems(items, hidden, passive).filter(function(it) { return inline.indexOf(it) < 0 })
+}
+
+// Hidden icons whose app runs now: a hidden id of a closed app needs no "+N" pill.
+function hiddenItems(items, hidden, passive) {
+  return manageItems(items, passive).filter(function(it) { return (hidden || []).indexOf(idOf(it)) >= 0 })
+}
+
+// tray.json → { pinned, hidden }; empty lists for a missing or broken file.
+function parseState(text) {
+  var d = null
+  try { d = JSON.parse(text) } catch (e) {}
+  function list(v) { return Array.isArray(v) ? v.map(String) : [] }
+  return { pinned: list(d && d.pinned), hidden: list(d && d.hidden) }
 }
 
 function togglePin(state, id) {
@@ -86,6 +95,6 @@ function toggleHide(state, id) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     visibleItems: visibleItems, manageItems: manageItems, inlineItems: inlineItems, overflowItems: overflowItems,
-    togglePin: togglePin, toggleHide: toggleHide
+    hiddenItems: hiddenItems, parseState: parseState, togglePin: togglePin, toggleHide: toggleHide
   }
 }

@@ -32,7 +32,10 @@ Scope {
   // A blur layer on the backdrop would composite over the mask, so the sweep stays sharp.
   readonly property bool backdropSharp: WallpaperService.liveMode || root.holdForCut || wallCut.running
   Component.onCompleted: root.settledWall = WallpaperService.currentWallpaper
-  onHoldForCutChanged: if (!root.holdForCut) root.settledWall = WallpaperService.currentWallpaper
+  onHoldForCutChanged: {
+    WallpaperService.introHold = root.holdForCut
+    if (!root.holdForCut) root.settledWall = WallpaperService.currentWallpaper
+  }
   Connections {
     target: WallpaperService
     function onCurrentWallpaperChanged() {
@@ -66,7 +69,7 @@ Scope {
         Qt.callLater(wallCarousel.place)
         wallBox.forceActiveFocus()
       } else {
-        WallpaperService.stopPreview()
+        root.close()
       }
     }
     function random(): void {
@@ -168,8 +171,12 @@ Scope {
       if (!follow || !path) return
       const up = shown === 1 ? pathA : shown === 2 ? pathB : ""
       if (!leaving && path === up && reveal >= 1) { Qt.callLater(arrived); return }
+      // The same picture again mid-sweep (Enter on a live preview, a queued apply): go on, not back to zero.
+      if (!leaving && reveal < 1 && path === livePath) { finishThenDrop = false; Qt.callLater(tryArrive); return }
       leaveAnim.stop()
       arriveAnim.stop()
+      // Another picture past the middle of a sweep (browsing live): it cuts over this one, not back over the first.
+      if (!leaving && reveal >= 0.5 && reveal < 1) shown = topA ? 1 : 2
       leaving = false
       finishThenDrop = false
       maskReady = false
@@ -413,6 +420,8 @@ Scope {
         decodeW: Math.max(1, wallpaperPanel.width)
         decodeH: Math.max(1, wallpaperPanel.height)
         onArrived: if (root.holdForCut) root.finishHold()
+        // A wallpaper set while a cut was up (Super+B over a live preview).
+        onBusyChanged: if (!busy && !root.holdForCut) root.settledWall = WallpaperService.currentWallpaper
       }
     }
 

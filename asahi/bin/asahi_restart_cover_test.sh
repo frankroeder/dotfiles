@@ -26,9 +26,11 @@ awk '
   indef && /^\}/ { indef = 0; next }
   indef { next }
   /asahi-start-quickshell/ { start = NR }
+  /"namespace": "asahi-bar"/ { bar = NR }
   $0 ~ /^reveal_cover$/ { call = NR }
-  END { exit !(start > 0 && call > start) }
-' "$script" || fail "reveal_cover must run after the new shell starts"
+  END { exit !(start > 0 && bar > start && call > bar) }
+' "$script" || fail "reveal_cover must run once the new shell's bar is up"
+grep -q 'WlrLayershell.namespace: "asahi-bar"$' "$root/../quickshell/remix/shell.qml" || fail "the bar's namespace changed"
 
 grep -q 'qs -p "$cover_qml"' "$script" || fail "cover is not launched"
 grep -q 'interval: 4000' "$qml" || fail "4s failsafe"

@@ -367,7 +367,7 @@ Item {
                 text: { controller.wsWindowVersion; return appSlot.client ? controller.appFallbackText(appSlot.client) : "" }
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                color: wsButton.isFocused ? Style.wsBadgeActiveText : Style.textAlt
+                color: wsButton.isFocused ? Style.wsBadgeActiveText : controller.barForeground
                 font { family: Style.fontFamily; pixelSize: 11; bold: true }
               }
 
@@ -400,7 +400,7 @@ Item {
             text: "+" + wsButton.overflowCount
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: wsButton.isFocused ? Style.wsBadgeActiveText : Style.textAlt
+            color: wsButton.isFocused ? Style.wsBadgeActiveText : controller.barForeground
             opacity: wsButton.showIcons ? 0.85 : 0
             font { family: Style.fontFamily; pixelSize: 11; bold: true }
             Behavior on opacity { NumberAnimation { duration: 180 } }

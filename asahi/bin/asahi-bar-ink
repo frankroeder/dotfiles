@@ -5,16 +5,13 @@ Samples the wallpaper strip behind the bar the way omarchy-bar-text-color does:
 a coprime point grid, WCAG contrast of the theme text against the theme paper,
 mist when the winner falls under 2.2:1 on the worst tenth (or under 3.2 and 4.5
 across the middle), or when a widget span is speckled. Prints a #rrggbb or mist.
-Any failure prints the theme text, so the bar stays readable.
+Any failure prints mist: theme text on its own plate reads on any picture.
 """
 
 import os
 import shutil
 import subprocess
 import sys
-
-FG = "#cdd6f4"
-BG = "#11111b"
 
 
 def valid_hex(value):
@@ -42,11 +39,11 @@ def contrast(l1, l2):
   return (l1 + 0.05) / (l2 + 0.05)
 
 
-def decide(fg, bg, pixels, w, h, spans, major="x"):
+def decide(fg, bg, pixels, w, h, spans):
   """pixels: row-major (r, g, b) in 0..1. spans: 'start-end,...' fractions along the bar."""
   n = w * h
   if n <= 0 or len(pixels) < n:
-    return fg
+    return "mist"
   fg_lum, bg_lum = hex_luminance(fg), hex_luminance(bg)
   fg_cr, bg_cr = [], []
   for i in range(n):
@@ -61,15 +58,11 @@ def decide(fg, bg, pixels, w, h, spans, major="x"):
   else:
     best, best_p10, best_p50, cr = fg, fg_sorted[p10], fg_sorted[p50], fg_cr
 
-  length = h if major == "y" else w
-  cross = w if major == "y" else h
-
-  def at(along, across):
-    i = along * w + across if major == "y" else across * w + along
-    return cr[i]
+  def at(x, y):
+    return cr[y * w + x]
 
   local = False
-  window = max(1, int(length * 0.10 + 0.5))
+  window = max(1, int(w * 0.10 + 0.5))
   for span in spans.split(",") if spans else []:
     if local:
       break
@@ -79,14 +72,14 @@ def decide(fg, bg, pixels, w, h, spans, major="x"):
     a, b = float(edge[0]), float(edge[1])
     if b <= a:
       continue
-    first, last = int(a * length), int(b * length + 0.999) - 1
-    first, last = max(0, first), min(length - 1, last)
+    first, last = int(a * w), int(b * w + 0.999) - 1
+    first, last = max(0, first), min(w - 1, last)
     if last < first:
       continue
     if last - first + 1 < window:
       first = max(0, int((first + last + 1 - window) / 2))
-      if first + window > length:
-        first = length - window
+      if first + window > w:
+        first = w - window
       last = first + window - 1
     step = max(1, window // 4)
     start = first
@@ -95,12 +88,12 @@ def decide(fg, bg, pixels, w, h, spans, major="x"):
         start = last - window + 1
       count = specks = 0
       for m in range(start, start + window):
-        for o in range(cross):
+        for o in range(h):
           count += 1
           if at(m, o) >= 2.3:
             continue
-          beside = (m > 0 and at(m - 1, o) >= 2.3) or (m < length - 1 and at(m + 1, o) >= 2.3)
-          above = (o > 0 and at(m, o - 1) >= 2.3) or (o < cross - 1 and at(m, o + 1) >= 2.3)
+          beside = (m > 0 and at(m - 1, o) >= 2.3) or (m < w - 1 and at(m + 1, o) >= 2.3)
+          above = (o > 0 and at(m, o - 1) >= 2.3) or (o < h - 1 and at(m, o + 1) >= 2.3)
           if beside and above:
             specks += 1
       if count and specks / count >= 0.03:
@@ -128,39 +121,6 @@ def coprime_minor(length):
 
 
 def parse_ppm(buf):
-  if buf.startswith(b"P6"):
-    rest = buf[2:]
-    vals = []
-    i = 0
-    while len(vals) < 3 and i < len(rest):
-      while i < len(rest) and rest[i] in b" \t\r\n":
-        i += 1
-      if i < len(rest) and rest[i] == ord("#"):
-        while i < len(rest) and rest[i] != ord("\n"):
-          i += 1
-        continue
-      j = i
-      while j < len(rest) and rest[j] not in b" \t\r\n":
-        j += 1
-      if j == i:
-        break
-      vals.append(int(rest[i:j]))
-      i = j
-    if len(vals) < 3:
-      return None
-    w, h, maxval = vals
-    while i < len(rest) and rest[i] in b" \t\r":
-      i += 1
-    if i < len(rest) and rest[i] == ord("\n"):
-      i += 1
-    raw = rest[i:]
-    need = w * h * 3
-    if maxval <= 0 or len(raw) < need:
-      return None
-    pixels = []
-    for k in range(0, need, 3):
-      pixels.append((raw[k] / maxval, raw[k + 1] / maxval, raw[k + 2] / maxval))
-    return pixels, w, h
   text = buf.decode("latin1", "replace")
   tokens = []
   for line in text.splitlines():
@@ -205,12 +165,11 @@ def sample(path, screen_w, screen_h, bar):
 
 
 def main(argv):
-  text = argv[3] if len(argv) > 3 else FG
   if len(argv) < 5 or argv[1] != "top" or not argv[2].isdigit() or not valid_hex(argv[3]) or not valid_hex(argv[4]):
-    print(text if valid_hex(text) else FG)
+    print("mist")
     return 0
   if shutil.which("magick") is None:
-    print(argv[3])
+    print("mist")
     return 0
   path, screen, spans = "", "", ""
   args = argv[5:]
@@ -229,7 +188,7 @@ def main(argv):
       i += 1
   parts = screen.split("x")
   if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit() or not os.path.isfile(path):
-    print(argv[3])
+    print("mist")
     return 0
   screen_w, screen_h, bar = int(parts[0]), int(parts[1]), int(argv[2])
   try:
@@ -237,11 +196,10 @@ def main(argv):
   except (OSError, subprocess.TimeoutExpired):
     parsed = None
   if not parsed:
-    print(argv[3])
+    print("mist")
     return 0
   pixels, w, h = parsed
-  answer = decide(argv[3], argv[4], pixels, w, h, spans)
-  print(answer if answer == "mist" or valid_hex(answer) else argv[3])
+  print(decide(argv[3], argv[4], pixels, w, h, spans))
   return 0
 
 

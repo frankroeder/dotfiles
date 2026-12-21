@@ -46,9 +46,13 @@ def main():
     [str(SRC), "top", "40", FG, BG, "--background", "/no/such-wallpaper", "--screen", "100x80"],
     capture_output=True, text=True, check=False,
   )
-  ok(out.returncode == 0 and out.stdout.strip() == FG, "a missing wallpaper falls back to the theme text")
+  ok(out.returncode == 0 and out.stdout.strip() == "mist", "a missing wallpaper falls back to the mist")
   bad = subprocess.run([str(SRC), "left", "40", FG, BG], capture_output=True, text=True, check=False)
-  ok(bad.returncode == 0 and bad.stdout.strip() == FG, "only the top edge is sampled; anything else falls back")
+  ok(bad.returncode == 0 and bad.stdout.strip() == "mist", "only the top edge is sampled; anything else falls back")
+
+  # The PPM magick writes with -compress none.
+  ok(ink.parse_ppm(b"P3\n# c\n2 1\n255\n0 0 0 255 255 255\n") == ([(0, 0, 0), (1, 1, 1)], 2, 1), "plain PPM parsed")
+  ok(ink.parse_ppm(b"P3\n2 1\n255\n0 0 0") is None and ink.parse_ppm(b"") is None, "short or empty output → no sample")
 
   if FAILED:
     print(str(FAILED) + " failed", file=sys.stderr)

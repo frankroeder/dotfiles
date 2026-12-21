@@ -50,7 +50,14 @@ done
 if running; then fail "the old instance is still running, not restarted"; fi
 
 "$bin/asahi-start-quickshell"
-# Fade the still now. The 4 s failsafe started when the shots were captured, before this kill.
+# Fade the still once the new bar is there (~1 s; before, the bare desktop and its re-tiled windows showed in between).
+# Not longer than 3 s: the still's own 4 s failsafe started when the shots were captured, before this kill.
+if [ -S "${cover_sock:-}" ]; then
+  deadline=$((SECONDS + 3))
+  while [ "$SECONDS" -lt "$deadline" ] && ! hyprctl layers -j 2>/dev/null | grep -q '"namespace": "asahi-bar"'; do
+    sleep 0.05
+  done
+fi
 reveal_cover
 # The new instance is up at once; one that dies on start (crash, duplicate) is gone 2 s later.
 sleep 2

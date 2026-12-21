@@ -5,3 +5,4 @@ singleton BarData 1.0 BarData.qml
 singleton BarInk 1.0 BarInk.qml
 singleton BtMonitor 1.0 BtMonitor.qml
 singleton Lyrics 1.0 Lyrics.qml
+singleton TrayPrefs 1.0 TrayPrefs.qml

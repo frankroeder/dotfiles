@@ -11,6 +11,7 @@ Singleton {
 
   property list<string> wallpapers: []
   signal wallpaperSet(string path)   // WallpaperIntro plays its clip
+  property bool introHold: false     // the picker still covers the desktop with the cut: the clip starts when it is gone
   // Background intro of a wallpaper (omarchy): <dir>/intros/<stem>.mp4 (may not exist).
   function introClip(path) {
     const slash = path.lastIndexOf("/")
