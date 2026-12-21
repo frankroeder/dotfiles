@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Start every quickshell module once. Runtime logs: `qs -c <module> log` (info + warnings: --no-detailed-logs keeps
 # Quickshell's debug categories out of log.qslog: 97 % of its lines, 4.3 MB per 12 h in $XDG_RUNTIME_DIR; omarchy #23162).
+#
+#   asahi-start-quickshell keep <module>   run one and start it again after a crash (what this script puts behind each)
+#
+# Fedora builds Quickshell without its crash handler, and Mesa's shader threads take it down on a display change or
+# resume (14 crashes 2026-12-10..17): no bar, notifications or polkit prompts until Super+Ctrl+Alt+W. Only a crash
+# signal starts it again; an exit, a kill (asahi-restart-quickshell) or the third crash within a minute ends the loop.
+# Tests: asahi_start_quickshell_test.sh (fake qs)
 
 set -u
 
@@ -11,6 +18,25 @@ modules=(
   remix
   screensaver
 )
+note() { printf '%s %s\n' "$(date +%T)" "$*" >>"$log"; }
+
+if [ "${1:-}" = keep ]; then
+  crashes=0
+  while :; do
+    began=$SECONDS
+    qs -n --no-detailed-logs -c "$2"
+    rc=$?
+    case $rc in 132 | 133 | 134 | 135 | 136 | 139) ;; *) exit 0 ;; esac   # ILL TRAP ABRT BUS FPE SEGV
+    if ((SECONDS - began < 60)); then crashes=$((crashes + 1)); else crashes=1; fi
+    note "$2 crashed (signal $((rc - 128)))"
+    if ((crashes >= 3)); then
+      hyprctl notify 3 15000 0 "Quickshell ($2) keeps crashing, not restarted: Super+Ctrl+Alt+W" >/dev/null 2>&1
+      exit 1
+    fi
+    sleep 1
+    [ -S "${XDG_RUNTIME_DIR:-}/${WAYLAND_DISPLAY:-}" ] || exit 0   # the session ended: no display to come back to
+  done
+fi
 
 mkdir -p "$state_dir"
 : > "$log"
@@ -19,6 +45,6 @@ mkdir -p "$state_dir"
 # is gone before the child reports ready (8 SIGABRT coredumps in a week).
 for module in "${modules[@]}"; do
   [ -f "$config_dir/$module/shell.qml" ] || continue
-  printf '%s start %s\n' "$(date +%T)" "$module" >>"$log"
-  setsid -f qs -n --no-detailed-logs -c "$module" >/dev/null 2>&1
+  note "start $module"
+  setsid -f "$(readlink -f "${BASH_SOURCE[0]}")" keep "$module" >/dev/null 2>&1
 done
