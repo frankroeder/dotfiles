@@ -36,9 +36,9 @@ Item {
   readonly property string sinceUnplug: {
     const u = quickBatteryRoot.unplug
     // onBattery: a drain to the limit discharges on the charger (UPower logs that as discharging too).
-    if (!u || !UPower.onBattery || quickBatteryRoot.batCharging || quickBatteryRoot.batPercentage < 0) return ""
+    if (!u || !UPower.onBattery || quickBatteryRoot.batCharging || !UPower.displayDevice.ready) return ""
     const m = Math.max(0, Math.round((Date.now() / 1000 - u.t) / 60))
-    const drop = Math.round(u.v - quickBatteryRoot.batPercentage)
+    const drop = Math.round(u.v - UPower.displayDevice.percentage * 100)   // both UPower's: the sysfs capacity reads ~4 % higher
     return "On battery " + (m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m") + (drop > 0 ? " · used " + drop + "%" : "")
   }
   // Battery draw over the same 24 h ({t, w}; 0 while charging / holding): UPower's "rate" history, same call.
@@ -235,7 +235,13 @@ Item {
     command: ["powerprofilesctl", "get"]
     stdout: StdioCollector { onStreamFinished: quickBatteryRoot.profile = String(text || "").trim() }
   }
-  Process { id: profApply; onExited: if (!profProc.running) profProc.running = true }
+  Process {
+    id: profApply
+    onExited: code => {
+      if (code !== 0) { quickBatteryRoot.limitMsg = "Low Power: the power profile did not change"; limitMsgClear.restart() }
+      if (!profProc.running) profProc.running = true
+    }
+  }
   // Changed elsewhere while open (the low-battery card, the charger's Balanced, the CLI): the bar follows UPower live.
   Connections { target: PowerProfiles; function onProfileChanged() { if (!profProc.running) profProc.running = true } }
   function setProfile(p) {
@@ -343,6 +349,8 @@ Item {
       onStreamFinished: { try { quickBatteryRoot.holds = JSON.parse(text.trim() || "[]") } catch (e) { quickBatteryRoot.holds = [] } }
     }
   }
+  // Plugged / unplugged while open: the ledger's current source and its idle steps.
+  Connections { target: UPower; function onOnBatteryChanged() { if (!sleepModeProc.running) sleepModeProc.running = true } }
   Timer { id: holdsAgain; interval: 700; onTriggered: if (!holdsProc.running) holdsProc.running = true }
   function releaseHold(h) {
     if (h.kind === "window") { root.focusWindowAfterClose(h.address); return }
@@ -819,7 +827,7 @@ Item {
                 }
               }
               Repeater {
-                model: modeRow.m ? [modeRow.m.w.toFixed(2) + " W", modeRow.m.pctH.toFixed(1) + " %/h"] : [modeRow.modelData.note]
+                model: modeRow.m ? [modeRow.m.w.toFixed(2) + " W", isFinite(modeRow.m.pctH) ? modeRow.m.pctH.toFixed(1) + " %/h" : "—"] : [modeRow.modelData.note]
                 delegate: Text {
                   required property string modelData
                   required property int index
@@ -856,7 +864,7 @@ Item {
               Layout.preferredWidth: 2 * sleepCol.colW + 12
               horizontalAlignment: Text.AlignRight
               readonly property var m: quickBatteryRoot.modeStats[quickBatteryRoot.curMode]
-              text: m ? m.n + " sleeps · 8 h ≈ " + Math.round(m.pctH * 8) + " %" : ""
+              text: m ? m.n + " sleeps" + (isFinite(m.pctH) ? " · 8 h ≈ " + Math.round(m.pctH * 8) + " %" : "") : ""
               color: Style.m3onSurfaceVariant
               font.family: root.uiSans; font.pixelSize: root.fontPx(8)
             }

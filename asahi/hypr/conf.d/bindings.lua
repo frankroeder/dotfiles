@@ -205,7 +205,7 @@ hl.bind(
   hl.dsp.exec_cmd "qs -c remix ipc call launcher openCategory System",
   { desc = "System menu" }
 )
--- s2idle only (no disk hibernation); asahi-idle sleep refuses with an external display on (DCP hang
+-- Suspend only (no disk hibernation); asahi-idle sleep refuses with an external display on (DCP hang
 -- path). before_sleep_cmd locks.
 hl.bind(mod .. " + CONTROL + ALT + S", hl.dsp.exec_cmd(scripts .. "/asahi-idle sleep"), { desc = "Suspend" })
 

@@ -57,7 +57,10 @@ Item {
   }
 
   Component.onCompleted: { root.paneSeed("storage", quickStorageRoot); Qt.callLater(root.scanStorage); listUsb(); diskProc.running = true }
-  Component.onDestruction: root.paneKeep("storage", quickStorageRoot, ["diskStrip"])   // the hero keeps its strip's room
+  Component.onDestruction: {
+    root.paneKeep("storage", quickStorageRoot, ["diskStrip"])   // the hero keeps its strip's room
+    root.usbError = ""
+  }
 
   // The internal disk as one strip in the hero (DMS PartitionStrip): macOS | system partitions | Linux, read per open.
   property var diskStrip: null
@@ -72,22 +75,15 @@ Item {
 
   // External disks (USB / hotplug): listed on open, then on udev block events while the launcher shows.
   property var usbDisks: []
-  property string usbError: ""
-  property string usbBusy: ""  // running action as "<verb> <device>" (a whole-disk filesystem shares the disk's path)
+  // The action runs in LauncherWindow (usbAction): leaving the pane mid-eject killed it between unmount and power-off.
+  readonly property string usbError: root.usbError
+  readonly property string usbBusy: root.usbBusy
+  onUsbBusyChanged: if (usbBusy === "") listUsb()
   property bool devOpen: true
   property bool fsOpen: true
   property bool homeOpen: true
-  function listUsb() { if (!usbListProc.running) usbListProc.running = true }
-  // `secret`: an unlock passphrase, written to the script's stdin (argv is ps-visible).
-  function usbAction(args, secret) {
-    if (usbActionProc.running) return
-    quickStorageRoot.usbError = ""
-    quickStorageRoot.usbBusy = args.join(" ")
-    usbActionProc.pending = secret || ""
-    usbActionProc.stdinEnabled = true
-    usbActionProc.command = [root.binDir + "/asahi-usb-storage"].concat(args)
-    usbActionProc.running = true
-  }
+  property bool listAgain: false   // asked while a list ran (it may predate the change): once more after it
+  function listUsb() { if (usbListProc.running) listAgain = true; else usbListProc.running = true }
   function usbSpeed(mbps) {
     if (mbps >= 1000) return (mbps / 1000) + " Gb/s"
     return mbps > 0 ? mbps + " Mb/s" : ""
@@ -95,6 +91,7 @@ Item {
   Process {
     id: usbListProc
     command: [root.binDir + "/asahi-usb-storage", "list"]
+    onExited: if (quickStorageRoot.listAgain) { quickStorageRoot.listAgain = false; Qt.callLater(quickStorageRoot.listUsb) }
     stdout: StdioCollector {
       onStreamFinished: {
         // Only on change: a reassigned list rebuilds every row (and closed an open passphrase field after a wrong one).
@@ -112,15 +109,6 @@ Item {
     stdout: SplitParser { onRead: usbDebounce.restart() }
   }
   Timer { id: usbDebounce; interval: 600; onTriggered: quickStorageRoot.listUsb() }
-  Process {
-    id: usbActionProc
-    property string pending: ""
-    stdinEnabled: true
-    // Closing stdin ends udisksctl's --key-file read.
-    onStarted: { write(pending); pending = ""; stdinEnabled = false }
-    stderr: StdioCollector { onStreamFinished: quickStorageRoot.usbError = String(text || "").trim() }
-    onExited: { quickStorageRoot.usbBusy = ""; quickStorageRoot.listUsb() }
-  }
 
   // ---- M3 building blocks (caelestia look) ----
   component Pill: Menu.MenuPill { fontScale: quickStorageRoot.root.uiFontScale }
@@ -380,7 +368,7 @@ Item {
                     icon: "󰇪"
                     label: quickStorageRoot.usbBusy === "eject " + usbRowRoot.modelData.path ? "Ejecting…" : "Eject"
                     bg: Style.m3container
-                    onClicked: quickStorageRoot.usbAction(["eject", usbRowRoot.modelData.path])
+                    onClicked: root.usbAction(["eject", usbRowRoot.modelData.path])
                   }
                 }
                 // One line per partition: Mount, or mount point + usage + Unmount (click opens). LUKS: Unlock opens a
@@ -396,8 +384,8 @@ Item {
                     readonly property string verb: locked ? "unlock" : mounted ? (modelData.crypt ? "lock" : "unmount") : "mount"
                     readonly property bool busy: quickStorageRoot.usbBusy === verb + " " + modelData.path
                     function submit() {
-                      if (!passInput.text || usbActionProc.running) return   // busy: usbAction refuses it, the passphrase stays
-                      quickStorageRoot.usbAction(["unlock", modelData.path], passInput.text)
+                      if (!passInput.text || root.usbBusy) return   // busy: usbAction refuses it, the passphrase stays
+                      root.usbAction(["unlock", modelData.path], passInput.text)
                       passInput.text = ""
                     }
                     Layout.fillWidth: true
@@ -502,7 +490,7 @@ Item {
                           onClicked: {
                             if (partRoot.locked && !partRoot.asking) { partRoot.asking = true; passInput.forceActiveFocus() }
                             else if (partRoot.locked) partRoot.submit()
-                            else quickStorageRoot.usbAction([partRoot.verb, partRoot.modelData.path])
+                            else root.usbAction([partRoot.verb, partRoot.modelData.path])
                           }
                         }
                       }

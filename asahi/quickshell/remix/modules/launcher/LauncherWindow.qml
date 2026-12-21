@@ -748,6 +748,37 @@ Scope {
     }
   }
 
+  // External disks: the Storage pane's Mount / Unmount / Unlock / Lock / Eject. Here, not in the pane: a pane goes with a tile
+  // switch and its Process is killed with it. usbBusy = "<verb> <device>"; a failure while the pane is gone is a card.
+  property string usbBusy: ""
+  property string usbError: ""
+  // `secret`: an unlock passphrase, written to the script's stdin (argv is ps-visible).
+  function usbAction(args, secret) {
+    if (usbActionProc.running) return
+    root.usbError = ""
+    root.usbBusy = args.join(" ")
+    usbActionProc.pending = secret || ""
+    usbActionProc.stdinEnabled = true
+    usbActionProc.command = [root.binDir + "/asahi-usb-storage"].concat(args)
+    usbActionProc.running = true
+  }
+  Process {
+    id: usbActionProc
+    property string pending: ""
+    stdinEnabled: true
+    // Closing stdin ends udisksctl's --key-file read.
+    onStarted: { write(pending); pending = ""; stdinEnabled = false }
+    stderr: StdioCollector { id: usbActionErr; waitForEnd: true }
+    onExited: code => {
+      const verb = root.usbBusy.split(" ")[0]
+      const err = String(usbActionErr.text || "").trim()
+      const seen = root.shouldShow && root.quickMode && root.quickPaneKey === "storage"
+      root.usbError = seen ? err : ""   // else the next visit began with a line about an old try
+      root.usbBusy = ""
+      if (code !== 0 && !seen) Quickshell.execDetached(["notify-send", "-a", "Storage", "Could not " + verb + " the drive", err])
+    }
+  }
+
   Process {
     id: storageDuProc
     running: false

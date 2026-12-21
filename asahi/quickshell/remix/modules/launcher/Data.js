@@ -164,7 +164,7 @@ const localItems = [
   // System / Session (reached via System category)
   { title: "Lock Screen", icon: "󰌾", category: "System", keywords: "lock screen security", comment: "Lock the current session", command: ["asahi-lock"] },
   // asahi-idle sleep refuses while an external display is on (the DCP hang path) and says so.
-  { title: "Suspend", icon: "󰒲", category: "System", keywords: "suspend sleep", comment: "Sleep until next wake (s2idle; no hibernate on Asahi)", command: ["asahi-idle", "sleep"] },
+  { title: "Suspend", icon: "󰒲", category: "System", keywords: "suspend sleep", comment: "Sleep until next wake (suspend; no hibernate on Asahi)", command: ["asahi-idle", "sleep"] },
   { title: "Logout", icon: "󰍃", category: "System", keywords: "logout exit session", comment: "Close every app, then end the session", exec: "$HOME/.dotfiles/asahi/bin/asahi-session logout", confirm: true },
   { title: "Restart", icon: "󰜉", category: "System", keywords: "restart reboot", comment: "Close every app, then reboot", exec: "$HOME/.dotfiles/asahi/bin/asahi-session reboot", confirm: true },
   { title: "Restart into macOS", icon: "󰀵", category: "System", keywords: "restart reboot macos bless boot", comment: "Boot macOS once (asahi-bless --next), then Linux again", exec: "$HOME/.dotfiles/asahi/bin/asahi-session reboot-macos", confirm: true },
