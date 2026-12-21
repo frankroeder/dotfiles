@@ -35,7 +35,7 @@ Item {
   // Only the icons behind "+N": an inline icon carries its own dot.
   readonly property bool attention: root.overflow.some(i => i.status === Status.NeedsAttention)
 
-  function openList() { if (root.barHost) root.barHost.openPanel = "tray" }
+  function openList() { if (root.barHost && root.barHost.openPanel !== "tray") root.barHost.togglePanel("tray") }   // closes the calendar / sheet too
 
   implicitWidth: strip.implicitWidth
   implicitHeight: Style.barHeight

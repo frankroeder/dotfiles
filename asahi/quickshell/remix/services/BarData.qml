@@ -194,7 +194,10 @@ Singleton {
       + "f=$([ -z \"$m\" ] && flatpak remote-ls --updates --columns=application 2>/dev/null) "
       + "|| f=$(flatpak remote-ls --updates --cached --columns=application 2>/dev/null); [ -n \"$f\" ] && echo 1 || echo 0"]
     stdout: StdioCollector { onStreamFinished: root.updatesAvailable = text.trim() === "1" }
+    onExited: if (root.updatesAgain) { root.updatesAgain = false; Qt.callLater(root.checkUpdates) }
   }
+  property bool updatesAgain: false   // asked while a check ran (an upgrade finished meanwhile): once more after it
+  function checkUpdates() { if (updatesProc.running) root.updatesAgain = true; else updatesProc.running = true }
   Timer {
     interval: 1800000; running: true; repeat: true; triggeredOnStart: true
     onTriggered: if (!updatesProc.running) updatesProc.running = true
@@ -203,7 +206,7 @@ Singleton {
   // updates icon stayed lit up to 30 min (idea: dhrruvsharma).
   IpcHandler {
     target: "updates"
-    function refresh(): void { if (!updatesProc.running) updatesProc.running = true }
+    function refresh(): void { root.checkUpdates() }
   }
 
   // ---- Hyprland clients for the workspace icons ----
@@ -335,12 +338,15 @@ Singleton {
     }
   }
   Process {
+    id: netMonitor
     running: true
+    onExited: netMonitorAgain.restart()   // without it the chip froze: the 30 s tick only reads the signal
     // pdeathsig: nmcli dies with qs (a SIGTERMed qs would orphan it).
     command: ["setpriv", "--pdeathsig", "TERM", "nmcli", "monitor"]
     stdout: SplitParser { onRead: netDebounce.restart() }
   }
   Timer { id: netDebounce; interval: 500; onTriggered: root.refreshNet() }
+  Timer { id: netMonitorAgain; interval: 5000; onTriggered: { netMonitor.running = true; root.refreshNet() } }
   // NetworkManager pushes every change (nmcli monitor); the 30 s tick only follows the Wi-Fi signal: the link level
   // from /proc/net/wireless, no fork (the script is 40 tasks a run). A tick after a pause (start, unlock, saver gone)
   // runs the whole script once.

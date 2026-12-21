@@ -28,7 +28,7 @@ Scope {
   property int restart: 0
   property real fade: 1
   property int shown: 0             // outputs showing the cover (or with no cover to wait for)
-  property bool underPicker: false  // armed by a pick whose cut the picker still plays: starts when that closes
+  property string underPicker: ""    // armed by a pick whose cut the picker still plays on this output: starts when that closes
   property bool played: false       // this arm's play() ran: asahi-lock calls it on the lock's unlock line and at its exit
   property var span: ({ enabled: false, gap: 0 })
   signal armed()
@@ -49,7 +49,7 @@ Scope {
 
   function arm(path, start) {
     if (!path) return
-    root.underPicker = false
+    root.underPicker = ""
     endTimer.stop()
     fadeOut.stop()
     delayTimer.stop()
@@ -99,7 +99,7 @@ Scope {
     }
     function onIntroHoldChanged() {
       if (WallpaperService.introHold || !root.underPicker) return
-      root.underPicker = false
+      root.underPicker = ""
       root.played = true
       root.go = true
       failsafe.restart()
@@ -127,7 +127,8 @@ Scope {
       id: win
       required property var modelData
       screen: modelData
-      visible: root.active && (cover.status === Image.Ready || player.mediaStatus === MediaPlayer.LoadedMedia
+      // Under the picker only its output: on the others the cover hid their own cut and stood still until the picker closed.
+      visible: root.active && (root.underPicker === "" || root.underPicker === win.modelData.name) && (cover.status === Image.Ready || player.mediaStatus === MediaPlayer.LoadedMedia
         || player.mediaStatus === MediaPlayer.BufferedMedia || player.mediaStatus === MediaPlayer.EndOfMedia)
       color: "transparent"
       exclusionMode: ExclusionMode.Ignore

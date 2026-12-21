@@ -33,7 +33,7 @@ Scope {
   readonly property bool backdropSharp: WallpaperService.liveMode || root.holdForCut || wallCut.running
   Component.onCompleted: root.settledWall = WallpaperService.currentWallpaper
   onHoldForCutChanged: {
-    WallpaperService.introHold = root.holdForCut
+    WallpaperService.introHold = root.holdForCut && root.pickerScreen ? root.pickerScreen.name : ""
     if (!root.holdForCut) root.settledWall = WallpaperService.currentWallpaper
   }
   Connections {

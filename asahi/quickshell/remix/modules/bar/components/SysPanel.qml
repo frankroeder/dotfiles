@@ -420,7 +420,7 @@ PopupWindow {
               anchors.fill: parent
               anchors.leftMargin: 8; anchors.rightMargin: 8
               Text {
-                Layout.fillWidth: true; text: modelData.comm + (modelData.count > 1 ? " · " + modelData.count : "")
+                Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.comm + (modelData.count > 1 ? " · " + modelData.count : "")
                 color: Style.menuInk; font.family: Style.fontUi; font.pixelSize: Style.typeBody; elide: Text.ElideRight
               }
               Text { text: modelData.cpu.toFixed(1) + "%"; color: Style.menuInkDeep; font.family: Style.fontUi; font.features: Style.fontTabular; font.pixelSize: Style.typeCaption }
@@ -459,6 +459,7 @@ PopupWindow {
             Rectangle { width: 6; height: 6; radius: 3; color: root.heatColors[Sys.heat(modelData.value)] }
             Text {
               Layout.fillWidth: true
+              textFormat: Text.PlainText
               text: Sys.sensorLabel(modelData)
               color: Style.menuInk; font.family: Style.fontUi; font.pixelSize: Style.typeBody; elide: Text.ElideRight
             }
