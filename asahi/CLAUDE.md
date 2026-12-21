@@ -1097,8 +1097,10 @@ relabel filter.
   would be fetched / opened.
 - **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n --no-detailed-logs -c <module>`
   (`asahi-restart-quickshell`: kills every qs **but the lock and the restart still** — `pkill -x qs` killed a running
-  lock screen; its guard relocked). The still fades once the new shell is launched. Bar vanished → `asahi-debug`
-  coredumps first. qs reloads on save (log
+  lock screen; its guard relocked). The still fades once the new shell is launched. `asahi-start-quickshell keep <module>`
+  is the parent of each qs and starts it again after a crash signal only (Fedora's build: `Crash Handling: OFF`; SIGSEGV in
+  Mesa's `agx_sh*` threads on display changes / resume, 14 from 2026-12-10 to 12-17, none in our code); an exit or kill
+  ends it, so does the third crash within a minute. Bar vanished → `asahi-debug` coredumps first. qs reloads on save (log
   `/run/user/$UID/quickshell/by-pid/<pid>/log.log`). `grim` blocks on a DPMS-off output — always `timeout`. zprofile
   unsets Lmod's `BASH_ENV` (13 → 1.2 ms per bash).
 - **Polkit**: `modules/system/PolkitAgent.qml` (Quickshell `PolkitAgent`) is the agent (else pkexec / GUI admin
@@ -1108,7 +1110,11 @@ relabel filter.
   over the password pill. PAM asks for the finger first (system-auth: `pam_fprintd` sufficient before `pam_unix` for
   sudo / polkit-1; 3 tries / 30 s), unless the lid is shut: `asahi-lid-pam` puts `asahi-lid-closed` immediately
   before `pam_fprintd` (the other-service skip becomes success=2, so login still never sees the reader) and the
-  card reads the lid per prompt. Only then the password: until `isResponseRequired` the pill is dim and the orb
+  card reads the lid per prompt. The gate PAM runs is the root-owned copy `/usr/local/libexec/asahi-lid-closed`, never the
+  checkout's: `pam_exec` drops no privileges (euid 0 under sudo and polkit's setuid helper) and runs before any
+  authentication, so a user-writable gate = root for any process of his (2026-12-18..21; `asahi-debug` `lid-gate` FAILs on
+  it). Same rule for every script root runs unasked (PAM, udev, system units): install a copy, no path into `~`. After a
+  change to the script: `./install.sh asahi-touchid`. Only then the password: until `isResponseRequired` the pill is dim and the orb
   tells what happens; a shut lid says "Lid shut · password" instead of offering the finger. Then the orb is a
   lock, "Type your password". PAM's own fingerprint lines show only while the orb has nothing to say.
 - **Touch ID (Aurora)**: `apple_sep` module (loaded by `aurora-sep.timer` once root is up) + Aurora libfprint / fprintd

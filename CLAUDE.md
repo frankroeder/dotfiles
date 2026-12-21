@@ -44,7 +44,7 @@ local, no sudo), `linux` (full desktop/server), `macos` (Apple Silicon suite), `
   `--json` (`asahi-ccu`). `ccu_cost.py` is JSON-only (reserved keys). Claude plan = credentials `subscriptionType` +
   `rateLimitTier` (e.g. "Pro · 1x"). Each `$HOME/.claude*` dir with credentials is an account (email from
   `<dir>/.claude.json`, else `~/.claude.json` for `~/.claude`; local reads, no API): one Asahi card and chip each, chip tag =
-  the email local-part when there are two or more (sketchybar's card stays the `~/.claude` account). Asahi chip (idea: dancik/limitbar):
+  the email local-part when there are two or more (sketchybar's card stays the `~/.claude` account). Costs: `ccu_cost.py` scans each dir's `projects/` under the card's id (`account_id`). Asahi chip (idea: dancik/limitbar):
   usage ring (arc + colour = used share of the **main** weekly / monthly window) around the provider mark, then % and
   countdown (short form drops the countdown), then one 4 px mini bar per other window (`chip_subs`: 5-hour session, model
   pools; usage colours). Red chip wash = the main window ≥ 90 % only — sub-limit badges / washes read as the main window
