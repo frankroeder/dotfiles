@@ -116,6 +116,10 @@ recrun() {
 }
 recrun camera
 st1=$(recrun status)
+mic1=$(recrun status --json | jq -c '[.recording, .mic]')   # the silent retry took over: no mic in this take
+printf '123 mic\n' >"$rec/asahi-record.start"
+mic2=$(recrun status --json | jq -c '[.start, .mic]')
+[ "$mic1 $mic2" = "[true,false] [123,true]" ] && pass "status --json says whether the take records the mic" || fail_at "status mic: $mic1 $mic2"
 kill -KILL "$(cat "$rec/asahi-record.pid" 2>/dev/null)" 2>/dev/null || true   # the recorder dies on its own
 sleep 2.5
 st2=$(recrun status)

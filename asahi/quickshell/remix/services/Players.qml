@@ -55,18 +55,20 @@ Singleton {
     readonly property string title: PlayersJs.oneLine(active?.trackTitle ?? "")
     readonly property string artist: PlayersJs.oneLine(active?.trackArtist ?? "")
     function line(s) { return PlayersJs.oneLine(s) }
+    readonly property string album: PlayersJs.oneLine(active?.trackAlbum ?? "")
     // Browsers often leave trackArtUrl empty but carry mpris:artUrl in the metadata.
     readonly property string artUrl: {
         const p = active
         if (!p) return ""
         return String(p.trackArtUrl || (p.metadata && p.metadata["mpris:artUrl"]) || "")
     }
-    // Chromium blanks its metadata for 200–400 ms between tracks: the bar chip holds the last track through a blank of
+    // Chromium blanks its metadata for 200–400 ms between tracks: the bar chip and MediaCard hold the last track through a blank of
     // the same player (≤ 1.5 s) instead of flashing "Media" + the placeholder and re-laying out the bar twice.
-    property var lastTrack: null   // { player, title, artist, art } of the last track with a title
-    function remember() { if (title !== "") lastTrack = { player: active, title: title, artist: artist, art: artUrl } }
+    property var lastTrack: null   // { player, title, artist, album, art } of the last track with a title
+    function remember() { if (title !== "") lastTrack = { player: active, title: title, artist: artist, album: album, art: artUrl } }
     onTitleChanged: Qt.callLater(remember)   // after the whole metadata change: art may go blank before the title
     onArtistChanged: Qt.callLater(remember)
+    onAlbumChanged: Qt.callLater(remember)
     onArtUrlChanged: Qt.callLater(remember)
     readonly property bool blank: hasPlayer && title === ""
     property bool blankLong: false   // the blank outlasted the hold: show it as it is
@@ -75,12 +77,13 @@ Singleton {
     readonly property bool holding: blank && !blankLong && lastTrack?.player === active
     readonly property string shownTitle: holding ? lastTrack.title : title
     readonly property string shownArtist: holding ? lastTrack.artist : artist
+    readonly property string shownAlbum: holding ? lastTrack.album : album
     readonly property string shownArt: holding ? lastTrack.art : artUrl
 
     // The cover's quantized colours, once per track for every MediaCard (each card quantizing its own landed after the
     // card was built: the Media pane eased from the theme accent to the cover's on every visit).
-    ColorQuantizer { id: artQ; source: root.artUrl; depth: 2; rescaleSize: 32 }
-    readonly property var artColors: root.artUrl ? (artQ.colors || []) : []
+    ColorQuantizer { id: artQ; source: root.shownArt; depth: 2; rescaleSize: 32 }
+    readonly property var artColors: root.shownArt ? (artQ.colors || []) : []
 
     // MprisPlayer.position never notifies while playing: MediaCard ticks it while shown.
 

@@ -57,6 +57,7 @@
 
   var mk = null
   var last = null   // track id of the last record
+  var tried = null, tries = 0   // retries of the track's failed fetch
 
   // MusicKit v3: api.music(path) resolves to { data: <response body> }; a throw becomes a rejection.
   function lyrics(id, kind) {
@@ -76,6 +77,7 @@
     var id = String(pp.catalogId || item.id || "")
     if (id === last) return
     last = id
+    if (id !== tried) { tried = id; tries = 0 }
     var rec = { trackId: id, title: item.title || "", artist: item.artistName || "", synced: false, lines: [] }
     function post(l) {
       if (id !== last) return   // a newer track won meanwhile
@@ -87,7 +89,14 @@
     // stands in when /lyrics fails).
     lyrics(id, "syllable-lyrics").then(function (l) {
       return l.lines.some(function (x) { return x.words }) ? l : lyrics(id, "lyrics").catch(function () { return l })
-    }, function () { return lyrics(id, "lyrics") }).then(post, function () { post(null) })
+    }, function () { return lyrics(id, "lyrics") }).then(post, function () {
+      post(null)
+      // The fetch failed (the network right after a resume): asked again after 10 and 20 s, else the track stayed without
+      // lyrics until another one played.
+      if (id !== last || tries >= 2) return
+      tries++
+      setTimeout(function () { if (id === last) { last = null; check() } }, tries * 10000)
+    })
   }
 
   var poll = setInterval(function () {

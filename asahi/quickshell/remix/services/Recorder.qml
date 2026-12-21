@@ -19,6 +19,7 @@ Singleton {
   property int startEpoch: 0
   property real bytes: 0
   property int elapsed: 0
+  property bool mic: false   // this take records the mic
   property var recent: []
   // Screen takes' audio: system | mic | none. One word in a state file asahi-cmd-record reads (keybinds follow it too).
   property string audio: "system"
@@ -62,6 +63,7 @@ Singleton {
           root.file = d.file || ""
           root.startEpoch = Number(d.start) || 0
           root.bytes = Number(d.bytes) || 0
+          root.mic = !!d.mic
           root.running = !!d.recording
         } catch (e) {}
       }

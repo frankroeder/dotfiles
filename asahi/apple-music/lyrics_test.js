@@ -124,7 +124,8 @@ const mk = {
   }
 }
 const win = { postMessage(msg, origin) { posts.push({ msg: JSON.parse(JSON.stringify(msg)), origin }) } }
-vm.runInContext(src, vm.createContext({ window: win, location: { origin: "https://music.apple.com" }, setInterval: (fn) => { poll = fn; return 1 },
+let retry = null   // the last setTimeout: { fn, ms }
+vm.runInContext(src, vm.createContext({ setTimeout: (fn, ms) => { retry = { fn, ms } }, window: win, location: { origin: "https://music.apple.com" }, setInterval: (fn) => { poll = fn; return 1 },
   clearInterval: () => { poll = null } }))
 const flush = () => new Promise((r) => setTimeout(r, 0))
 const change = async (item) => { mk.nowPlayingItem = item; mk.listeners.nowPlayingItemDidChange(); await flush() }
@@ -175,6 +176,24 @@ const last = () => posts[posts.length - 1].msg.asahiLyrics
   await change({ id: "444", title: "Gone", artistName: "Band" })
   assert.deepStrictEqual(calls.slice(5), ["/v1/catalog/de/songs/444/syllable-lyrics", "/v1/catalog/de/songs/444/lyrics"])
   assert.deepStrictEqual(last(), { trackId: "444", title: "Gone", artist: "Band", synced: false, lines: [] }, "both fail: empty")
+  // … and asked again twice (10 s, 20 s): the network may be back; then the track stays without.
+  assert.strictEqual(retry.ms, 10000)
+  retry.fn(); await flush()
+  assert.strictEqual(calls.length, 9, "first retry")
+  assert.strictEqual(retry.ms, 20000)
+  responses["/v1/catalog/de/songs/444/lyrics"] = lineTtml
+  retry.fn(); await flush()
+  assert.deepStrictEqual(last().lines, lines, "the second retry lands")
+  retry = null
+  await change({ id: "445", title: "Gone too", artistName: "Band" })
+  for (let i = 0; i < 2; i++) { const r = retry; retry = null; r.fn(); await flush() }
+  assert.strictEqual(retry, null, "no third retry")
+  await change({ id: "446", title: "Skipped fast", artistName: "Band" })
+  const old = retry
+  await change({ id: "333", title: "Instrumental", artistName: "Band", attributes: { hasLyrics: false } })
+  const asked = calls.length
+  old.fn(); await flush()
+  assert.strictEqual(calls.length, asked, "a retry for a track already gone does nothing")
   // syllable-lyrics without word timings and /lyrics fails: the syllable answer, line-timed.
   responses["/v1/catalog/de/songs/224/syllable-lyrics"] = lineTtml
   responses["/v1/catalog/de/songs/224/lyrics"] = new Error("404")

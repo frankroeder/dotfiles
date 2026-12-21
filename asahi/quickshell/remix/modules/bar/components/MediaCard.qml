@@ -29,7 +29,7 @@ Rectangle {
   readonly property real len: Services.Players.length
   readonly property bool hasLen: len > 0
   readonly property bool playing: Services.Players.isPlaying
-  readonly property bool hasArt: Services.Players.artUrl !== ""
+  readonly property bool hasArt: Services.Players.shownArt !== ""   // shown*: held through Chromium's blank between tracks
   // MprisPlayer.position re-estimates on read only: tick it while shown; hold a seek target 1 s
   // so the bar does not jump back before the player reports the new position.
   property real heldPos: -1
@@ -210,7 +210,7 @@ Rectangle {
     Image {
       id: backdrop
       anchors.fill: parent
-      source: Services.Players.artUrl
+      source: Services.Players.shownArt
       fillMode: Image.PreserveAspectCrop
       asynchronous: true
       retainWhileLoading: true   // a track change kept the old cover until the new one decoded (no one-frame dark flash)
@@ -306,7 +306,7 @@ Rectangle {
           Image {
             anchors.fill: parent
             visible: card.hasArt
-            source: Services.Players.artUrl
+            source: Services.Players.shownArt
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             retainWhileLoading: true
@@ -419,7 +419,7 @@ Rectangle {
       Text {
         Layout.fillWidth: true
         textFormat: Text.PlainText
-        text: card.p ? (Services.Players.line(card.p.trackTitle) || "Unknown track") : "Nothing playing"
+        text: card.p ? (Services.Players.shownTitle || "Unknown track") : "Nothing playing"
         color: Style.m3onSurface
         font.family: Style.menuSans; font.pixelSize: card.px(18); font.weight: Font.DemiBold; font.variableAxes: Style.opsz(card.px(18))
         elide: Text.ElideRight
@@ -428,7 +428,7 @@ Rectangle {
         Layout.fillWidth: true
         visible: text !== ""
         textFormat: Text.PlainText
-        text: card.p ? Services.Players.line(card.p.trackArtist) : "Start a player — its controls show up here"
+        text: card.p ? Services.Players.shownArtist : "Start a player — its controls show up here"
         color: Style.m3onSurfaceVariant
         font.family: Style.menuSans; font.pixelSize: card.px(14); font.weight: Font.Medium
         // The empty hint wraps (it elided to "its controls show …" beside the transport).
@@ -439,7 +439,7 @@ Rectangle {
         Layout.fillWidth: true
         visible: text !== ""
         textFormat: Text.PlainText
-        text: card.p ? Services.Players.line(card.p.trackAlbum) : ""
+        text: Services.Players.shownAlbum
         color: Style.m3outline
         font.family: Style.menuSans; font.pixelSize: card.px(12)
         elide: Text.ElideRight
@@ -466,8 +466,13 @@ Rectangle {
     currentIndex: -1
     model: Services.Lyrics.lines
     // Before the first row (no intro break) it waits in the bottom row.
-    contentY: Services.Lyrics.synced ? (lyr.cur - 1) * lyr.rowH : 0
-    Behavior on contentY { enabled: card.live; NumberAnimation { duration: Style.reduceMotion ? 0 : 320; easing.type: Easing.OutCubic } }
+    readonly property real wantY: Services.Lyrics.synced ? (lyr.cur - 1) * lyr.rowH : 0
+    contentY: lyr.wantY
+    // A new model puts the list back at 0 and the binding only fires on the next line: bound again (opened mid-song, the
+    // strip showed the first lines until then), at once, no scroll from the top.
+    property bool snapping: false
+    onModelChanged: Qt.callLater(() => { lyr.forceLayout(); lyr.snapping = true; lyr.contentY = Qt.binding(() => lyr.wantY); lyr.snapping = false })
+    Behavior on contentY { enabled: card.live && !lyr.snapping; NumberAnimation { duration: Style.reduceMotion ? 0 : 320; easing.type: Easing.OutCubic } }
     delegate: Text {
       id: row
       required property var modelData

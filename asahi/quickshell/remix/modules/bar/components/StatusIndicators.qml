@@ -23,6 +23,7 @@ RowLayout {
   property int timerLeft: 0
   property string timerUnit: ""
   property bool timerArmed: false
+  property string armedUnit: ""   // the timer the first click armed: it may ring before the second, then the next one leads
   property var barHost: null
   // BarHost grants each chip while the right side has room for it (REC first); what each costs, shown or not.
   property bool showCup: true
@@ -243,19 +244,14 @@ RowLayout {
     Layout.preferredWidth: recRow.implicitWidth + 8
     implicitHeight: Style.barHeight
 
-    // Mic level while the take records the mic (idea: omarchy #18359, a level line instead of its glow): the default
-    // source linked into a stream (the tracker leaves out our own peak monitor). The monitor runs only then; its peak is
+    // Mic level while the take records the mic (`Recorder.mic`; a call on the mic beside a system-audio take showed it too)
+    // (idea: omarchy #18359, a level line instead of its glow). The monitor runs only then; its peak is
     // read 10× a second as -45…0 dB, quick to rise, slow to fall; none under reduceMotion. A still line while talking =
     // no sound captured.
     readonly property var mic: Pipewire.defaultAudioSource
-    PwNodeLinkTracker { id: micLinks; node: recChip.rec ? recChip.mic : null }
-    readonly property bool micTaken: {
-      const groups = micLinks.linkGroups
-      for (let i = 0; i < groups.length; i++) if (groups[i].source && recChip.mic && groups[i].source.id === recChip.mic.id) return true
-      return false
-    }
+    readonly property bool micTaken: rec && Services.Recorder.mic
     property real level: 0
-    PwNodePeakMonitor { id: micPeak; node: recChip.rec ? recChip.mic : null; enabled: recChip.rec && recChip.micTaken && !Style.reduceMotion && !Services.BarData.paused }
+    PwNodePeakMonitor { id: micPeak; node: recChip.micTaken ? recChip.mic : null; enabled: recChip.micTaken && !Style.reduceMotion && !Services.BarData.paused }
     Timer {
       interval: 100; repeat: true; running: micPeak.enabled
       onTriggered: {
@@ -354,10 +350,10 @@ RowLayout {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: {
-        if (!root.timerArmed) { root.timerArmed = true; disarmTimer.restart(); return }
+        if (!root.timerArmed) { root.timerArmed = true; root.armedUnit = root.timerUnit; disarmTimer.restart(); return }
         root.timerArmed = false
         disarmTimer.stop()
-        Quickshell.execDetached([root.binDir + "/asahi-timer", "cancel", root.timerUnit])
+        Quickshell.execDetached([root.binDir + "/asahi-timer", "cancel", root.armedUnit])
       }
     }
   }

@@ -165,7 +165,7 @@ mark_recording() {
   local file="$1"
   printf '%s\n' $! >"$pid_file"
   printf '%s\n' "$file" >"$file_marker"
-  date +%s >"$start_marker"
+  printf '%s %s\n' "$(date +%s)" "$audio" >"$start_marker"
 }
 
 # wf-recorder fails at once. The camera's ffmpeg fails only once its inputs open (pw-v4l2 camera, then the mic): wait
@@ -182,17 +182,18 @@ settle() {
 
 # No pause: this wf-recorder build exits on SIGUSR1.
 status_json() {
-  local pid file start bytes rec
+  local pid file start bytes rec audio=""
   pid="$(recording_pid)"
   file=""
   [ -r "$file_marker" ] && file="$(tr -d '\n' <"$file_marker")"
   start=0
-  [ -n "$pid" ] && [ -r "$start_marker" ] && start="$(tr -d '\n' <"$start_marker")"
+  [ -n "$pid" ] && [ -r "$start_marker" ] && read -r start audio <"$start_marker"
   rec=false
   [ -n "$pid" ] && rec=true
   bytes=0
   [ -n "$file" ] && [ -f "$file" ] && bytes="$(stat -c %s "$file" 2>/dev/null || echo 0)"
-  printf '{"recording":%s,"file":"%s","start":%s,"bytes":%s}\n' "$rec" "$file" "${start:-0}" "${bytes:-0}"
+  printf '{"recording":%s,"file":"%s","start":%s,"bytes":%s,"mic":%s}\n' "$rec" "$file" "${start:-0}" "${bytes:-0}" \
+    "$([ "$audio" = mic ] && echo true || echo false)"   # the bar's level line
 }
 
 case "$mode" in
@@ -286,6 +287,7 @@ fi
 settle
 if [ -z "$(recording_pid)" ]; then
   # Audio device mismatch is the usual abort; retry silent.
+  audio=none
   if [[ $mode == camera ]]; then start_camera "$file"; else start_recorder "$file" "${geom[@]}" -r 60; fi
   settle
 fi
