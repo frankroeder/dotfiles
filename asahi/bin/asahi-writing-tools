@@ -12,7 +12,7 @@
 # Anthropic Messages API, streamed: api.anthropic.com (claude-haiku-5-5, key $ANTHROPIC_API_KEY), or Ollama's
 # compatible /v1/messages when $ASAHI_WRITING_OLLAMA_URL is set (e.g. http://host:11434 or https://ollama.com;
 # model $ASAHI_WRITING_OLLAMA_MODEL, required; Bearer $OLLAMA_TOKEN). A self-hosted server's context (tokens) =
-# $ASAHI_WRITING_OLLAMA_CTX, default 4096 (Ollama's own unless OLLAMA_CONTEXT_LENGTH is set on the server).
+# $ASAHI_WRITING_OLLAMA_CTX, default 4096 (Ollama's own on a small GPU; more VRAM or OLLAMA_CONTEXT_LENGTH: set it).
 # Settings: session env, else an interactive zsh (~/.local.zsh).
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"

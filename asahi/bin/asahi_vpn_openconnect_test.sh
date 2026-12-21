@@ -43,6 +43,7 @@ case "$FAKE_OC" in
     exit 1 ;;
 esac
 EOF
+printf '#!/bin/sh\nprintf "%%s|" "$@" >>"$FAKE_DIR/card"\n' >"$tmp/bin/notify-send"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp"
 
@@ -63,6 +64,15 @@ rc=0
 err=$(printf 'wrong\n' | FAKE_OC=refused "$ROOT/asahi-vpn-openconnect" u1 alice 2>&1) || rc=$?
 [ "$rc" = 2 ] && pass "refused login exits 2" || fail_at "refused exit $rc"
 [ "$err" = "Login failed." ] && pass "server's message, no chatter" || fail_at "refused message: $err"
+[ -e "$tmp/card" ] && fail_at "a card while the pane reads" || pass "no card while the pane reads"
+# The pane gone (its pipe closed, SIGPIPE ignored as in a systemd unit): the failure is a card, the exit code stays.
+rc=0
+FAKE_OC=refused python3 -c 'import os, subprocess, sys
+r, w = os.pipe(); os.close(r)
+sys.exit(subprocess.run(sys.argv[1:], input=b"wrong\n", stdout=w, stderr=w, restore_signals=False).returncode)' \
+  "$ROOT/asahi-vpn-openconnect" u1 alice || rc=$?
+[ "$rc" = 2 ] && [ "$(cat "$tmp/card" 2>/dev/null)" = "-a|Network|VPN failed|Login failed.|" ] \
+  && pass "a failure after the pane went is a card" || fail_at "card: rc $rc, $(cat "$tmp/card" 2>/dev/null)"
 [ -e "$tmp/secrets" ] && fail_at "nmcli ran after a refused login" || pass "no activation after a refused login"
 
 rc=0

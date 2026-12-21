@@ -191,10 +191,12 @@ case "$cmd" in
     launch_tui sudo dnf remove "$@"
     ;;
   tui-upgrade)
-    # No s2idle mid kernel-install (lid close waits too; the idle lock still runs); then check the boot chain.
+    # No sleep mid kernel-install (lid close waits too; the idle lock still runs); then check the boot chain. Ask and
+    # download first, outside the block: an unanswered [y/N] kept a shut laptop awake. -C: exactly what was approved.
     # Without names (Upgrade all) the Flatpaks follow.
-    launch_tui systemd-inhibit --what=sleep --who=asahi-pkg --why=dnf-upgrade \
-      sh -c 'sudo dnf upgrade "$@"; rc=$?; "$0" || rc=1; if [ $# -eq 0 ]; then flatpak update || rc=1; fi
+    launch_tui \
+      sh -c 'sudo dnf upgrade --downloadonly "$@" &&
+        systemd-inhibit --what=sleep --who=asahi-pkg --why=dnf-upgrade sudo dnf -C upgrade -y "$@"; rc=$?; "$0" || rc=1; if [ $# -eq 0 ]; then flatpak update || rc=1; fi
         qs -c remix ipc --any-display call updates refresh >/dev/null 2>&1; exit $rc' \
       "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/asahi-boot-check" "$@"
     ;;

@@ -149,8 +149,8 @@ fi
 
 # tui-upgrade: blocks sleep (not idle: the screen must still lock) for the whole dnf run, then checks the boot chain.
 up=$(sed -n '/^  tui-upgrade)/,/;;/p' "$ROOT/asahi-pkg")
-if grep -q 'systemd-inhibit --what=sleep ' <<<"$up" && ! grep -q 'what=idle' <<<"$up" && grep -q 'asahi-boot-check' <<<"$up"; then
-  pass "tui-upgrade: sleep inhibited during dnf, boot chain checked after"
+if grep -q 'dnf upgrade --downloadonly "$@" &&$' <<<"$up" && grep -q 'systemd-inhibit --what=sleep .* dnf -C upgrade -y' <<<"$up" && ! grep -q 'what=idle' <<<"$up" && grep -q 'asahi-boot-check' <<<"$up"; then
+  pass "tui-upgrade: asks first, sleep inhibited during the transaction only, boot chain checked after"
 else
   fail_at "tui-upgrade chain: $up"
 fi

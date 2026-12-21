@@ -72,7 +72,8 @@ if command -v cliphist >/dev/null 2>&1; then
   else
     fail_at "watch calls: $(cat "$FAKE_LOG")"
   fi
-  if cliphist list | grep -qF 'seeded-selection'; then pass "watch seeds the current selection"; else fail_at "current selection not seeded"; fi
+  if cliphist list | grep -F 'seeded-selection' >/dev/null; then   # no -q: it stops reading early, cliphist's SIGPIPE failed the pipe
+    pass "watch seeds the current selection"; else fail_at "current selection not seeded"; fi
 
   secret="asahi-cliphist-secret-$$"
   printf '%s' "$secret" | CLIPBOARD_STATE=sensitive "$CLIP" store
@@ -108,7 +109,7 @@ if command -v cliphist >/dev/null 2>&1; then
   # not delete the entry before it.
   run() { CLIPHIST_DB_PATH="$tmp/db2" CLIPBOARD_STATE=data FAKE_CLASS="$1" "$CLIP" store; }
   pw='Tactful-Cartel9-Spinach'
-  has() { CLIPHIST_DB_PATH="$tmp/db2" cliphist list | grep -qF -- "$1"; }
+  has() { CLIPHIST_DB_PATH="$tmp/db2" cliphist list | grep -F -- "$1" >/dev/null; }
   printf 'keep me' | run com.mitchellh.ghostty
   printf '%s' "$pw" | run org.mozilla.firefox
   if has "$pw"; then fail_at "password-shaped browser copy was stored"; else pass "password-shaped token copied in Firefox is dropped"; fi
