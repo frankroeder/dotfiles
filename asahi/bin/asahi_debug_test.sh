@@ -354,6 +354,20 @@ rm -f "$bin/df" "$bin/btrfs"; cp "$tmp/systemctl.orig" "$bin/systemctl"
 got="$(dbg_status failed-units) $(dbg_status disk-root)"
 [ "$got" = "PASS PASS" ] && pass "upkeep: no failed units, room on / PASS" || fail_at "upkeep clean (got $got)"
 
+# Lid gate: no fingerprint line = no row; none = WARN; the checkout's own file = FAIL (root runs what the user can write).
+sa="$diag/etc/pam.d/system-auth"
+fp='auth sufficient pam_fprintd.so'
+gate='auth [success=1 default=ignore] pam_exec.so quiet'
+got=""
+for lines in 'auth sufficient pam_unix.so' "$fp" "$gate /home/ada/.dotfiles/asahi/bin/asahi-lid-closed
+$fp" "$gate quiet_log /usr/local/libexec/asahi-lid-closed
+$fp"; do
+  printf '%s\n' "$lines" >"$sa"
+  got+="[$(dbg_status lid-gate)]"
+done
+rm -f "$sa"
+[ "$got" = "[][WARN][FAIL][PASS]" ] && pass "lid gate: missing warns, a user-writable one fails" || fail_at "lid gate (got $got)"
+
 # Session rows: gnome-keyring + default alias + portal matching the theme + clean Hyprland config PASS; ksecretd, no alias,
 # a stale portal, a config error WARN; no owner stops at secret-service; deprecated keys WARN; no Hyprland SKIP.
 cat >"$bin/hyprctl" <<'EOF'

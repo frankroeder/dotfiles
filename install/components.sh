@@ -789,6 +789,8 @@ comp_asahi_touchid() {
     sudo authselect enable-feature with-fingerprint || { print_error "authselect with-fingerprint failed"; exit 1; }
   fi
   # A shut lid skips pam_fprintd (the reader is in the lid). Re-applied after authselect, which rewrites the file.
+  # PAM starts the gate as root before any login: a root-owned copy, never the user-writable one in the checkout.
+  sudo_install "$DOTFILES/asahi/bin/asahi-lid-closed" /usr/local/libexec/asahi-lid-closed 755
   sudo "$DOTFILES/asahi/bin/asahi-lid-pam" || { print_error "lid gate on system-auth failed"; exit 1; }
   local prints
   prints=$(fprintd-list "$USER" 2>/dev/null)

@@ -570,6 +570,22 @@ check_getty() {
   fi
 }
 
+# The lid gate (asahi-lid-pam): pam_exec starts it as root before any login, so a path the user can write is a root hole
+# (the checkout's own file, 2026-12-18..21). An authselect run (package update) drops the line until the next install.
+check_lid_gate() {
+  local sa gate
+  sa=$(diag_path /etc/pam.d/system-auth)
+  grep -q '^auth.*pam_fprintd\.so' "$sa" 2>/dev/null || return 0
+  gate=$(sed -n 's/^auth.*pam_exec\.so.* \(\/[^ ]*asahi-lid-closed\).*/\1/p' "$sa" | head -n 1)
+  if [[ -z $gate ]]; then
+    record WARN lid-gate "a shut lid still waits for the finger (./install.sh asahi-touchid)"
+  elif [[ $gate != /usr/local/libexec/* ]]; then
+    record FAIL lid-gate "PAM runs $gate as root, and you can write it: ./install.sh asahi-touchid"
+  else
+    record PASS lid-gate "a shut lid skips Touch ID ($gate)"
+  fi
+}
+
 check_keyring() {
   local pam plain
   pam=$(diag_path /etc/pam.d/login)
@@ -732,6 +748,7 @@ check_hid
 check_notch
 check_sshd
 check_getty
+check_lid_gate
 check_keyring
 check_logind
 check_camera
