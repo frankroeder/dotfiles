@@ -73,16 +73,51 @@ Item {
   readonly property string binDir: Quickshell.env("HOME") + "/.dotfiles/asahi/bin"
   readonly property int barSize: Style.barHeight
   readonly property bool appleSiliconHost: Services.BarData.appleSiliconHost
-  // A theme change (wallpaper pick) fades the strip and its text over 300 ms instead of snapping (caelestia's CAnim);
-  // runs only when the theme changes.
-  property color barForeground: Style.barStripText
+  // The plate is clear. Ink is the sampled light or dark; on a mist it stays the theme text.
+  // The first answer snaps, later ones fade with the wallpaper cut.
+  property color barForeground: Services.BarInk.ink
   property color barBackground: Style.barStripBg
-  Behavior on barForeground { ColorAnimation { duration: 300; easing.type: Easing.OutCubic } }
+  Behavior on barForeground {
+    enabled: Services.BarInk.animate
+    ColorAnimation { duration: 300; easing.type: Easing.OutCubic }
+  }
   Behavior on barBackground { ColorAnimation { duration: 300; easing.type: Easing.OutCubic } }
 
-  readonly property int notchFloor: appleSiliconHost && barScreen?.name?.indexOf("eDP") === 0
-    ? Math.max(barSize, BarModel.notchHeight(barScreen.name, barScreen.width, barScreen.height))
-    : barSize
+  readonly property int notchFloor: BarModel.barStripHeight(
+    appleSiliconHost, barScreen?.name, barScreen?.width, barScreen?.height, barSize)
+
+  // One screen asks for the ink (the built-in panel when it is there). Spans are the two clusters.
+  readonly property bool inkLeader: {
+    const screens = Quickshell.screens
+    let lead = screens[0]
+    for (let i = 0; i < screens.length; i++) {
+      if (String(screens[i].name).indexOf("eDP") === 0) { lead = screens[i]; break }
+    }
+    return !!lead && !!barScreen && lead.name === barScreen.name
+  }
+  function inkSpanText() {
+    const w = width
+    if (!(w > 0)) return ""
+    const parts = []
+    function add(item) {
+      if (!item || !item.visible || item.width <= 0) return
+      const x = item.mapToItem(barWindow, 0, 0).x
+      parts.push([Math.max(0, x / w), Math.min(1, (x + item.width) / w)])
+    }
+    add(leftSection)
+    add(rightSection)
+    return BarModel.joinInkSpans(parts)
+  }
+  Timer {
+    id: inkSpans
+    interval: 300
+    onTriggered: {
+      if (!barWindow.inkLeader || !barWindow.barScreen) return
+      Services.BarInk.note(barWindow.barScreen.width, barWindow.barScreen.height, barWindow.notchFloor, barWindow.inkSpanText())
+    }
+  }
+  Component.onCompleted: inkSpans.start()
+  onWidthChanged: if (inkSpans) inkSpans.restart()
 
   readonly property int notchSpacerWidth: appleSiliconHost
     ? BarModel.notchSpacerWidth(barScreen?.name, barScreen?.width)
@@ -390,6 +425,18 @@ Item {
   }
   }
   }
+  }
+
+  // Camera housing: black only across the cutout. The rest of the plate is the painting.
+  Rectangle {
+    visible: barWindow.notchSpacerWidth > 0
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    width: barWindow.notchSpacerWidth
+    radius: Math.floor(height / 2)
+    color: "black"
+    z: 2
   }
 
   // Fitts: the edge margins belong to the outermost chips, so a pointer thrown into a top corner still clicks

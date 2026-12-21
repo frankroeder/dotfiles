@@ -270,6 +270,8 @@ Item {
   }
   // asahi-wifi-band pins the profile to 2.4/5 GHz (band-steering flaps). Cycles auto → 5 → 2.4.
   property string wifiBand: ""
+  // Band labels the current SSID has shown. Grows until the SSID changes: a one-AP scan must not hide the pill.
+  property var heldBands: []
   // The band the link is on now ("5 GHz"), from the scan's in-use row: the Auto pill names it.
   readonly property string activeBand: ((quickNetworkRoot.wifiNetworks || []).find(n => n.active) || {}).band || ""
   // Facts copy on click (IP, gateway, BSSID…): the value flashes "Copied" for a moment.
@@ -281,7 +283,10 @@ Item {
     quickNetworkRoot.copiedFact = key
     copiedFactTimer.restart()
   }
-  onCurrentWifiSsidChanged: refreshBand()
+  onCurrentWifiSsidChanged: {
+    quickNetworkRoot.heldBands = []
+    quickNetworkRoot.refreshBand()
+  }
   function refreshBand() {
     if (!quickNetworkRoot.currentWifiSsid) { quickNetworkRoot.wifiBand = ""; return }
     if (!bandProc.running) bandProc.running = true
@@ -609,7 +614,12 @@ Item {
       const rows = (wifiListOut.text || "").trim().split("\n").filter(l => l).map(l => QuickModels.nmcliFields(l))
       // The SSID is the in-use row's, so a dropped link clears it (the status tooltip never did).
       const inUse = rows.find(p => p[0] === "*")
-      quickNetworkRoot.currentWifiSsid = inUse ? inUse[1] || "" : ""
+      const ssidNow = inUse ? inUse[1] || "" : ""
+      // The SSID handler clears heldBands. A same-SSID scan then keeps the longer band list.
+      quickNetworkRoot.currentWifiSsid = ssidNow
+      quickNetworkRoot.heldBands = ssidNow
+        ? QuickModels.holdBands(quickNetworkRoot.heldBands, QuickModels.ssidBands(rows, ssidNow))
+        : []
       quickNetworkRoot.wifiScanned = true
       const out = []; const seen = {}
       // Several access points share a name (eduroam): the one in use comes first, so the row (and the hero's signal
@@ -655,6 +665,7 @@ Item {
         if (!quickNetworkRoot.wifiEnabled) {
           quickNetworkRoot.wifiNetworks = []
           quickNetworkRoot.currentWifiSsid = ""
+          quickNetworkRoot.heldBands = []
         }
       }
     }
@@ -1218,10 +1229,13 @@ Item {
               onClicked: quickNetworkRoot.toggleWifiQr()
             }
             Pill {
-              visible: (!!quickNetworkRoot.wifiBand || bandSetProc.running) && quickNetworkRoot.wifiEnabled
+              visible: quickNetworkRoot.wifiEnabled && QuickModels.showBandControl(
+                quickNetworkRoot.wifiBand, quickNetworkRoot.heldBands, bandSetProc.running)
               icon: "󰖩"
               label: bandSetProc.running ? "Switching…"
-                : (quickNetworkRoot.wifiBand === "auto" ? (quickNetworkRoot.activeBand ? "Auto · " + quickNetworkRoot.activeBand : "Band auto") : quickNetworkRoot.wifiBand + " GHz")
+                : (!quickNetworkRoot.wifiBand || quickNetworkRoot.wifiBand === "auto"
+                  ? (quickNetworkRoot.activeBand ? "Auto · " + quickNetworkRoot.activeBand : "Band auto")
+                  : quickNetworkRoot.wifiBand + " GHz")
               bg: Style.m3secondaryContainer; selected: !!quickNetworkRoot.wifiBand && quickNetworkRoot.wifiBand !== "auto"
               onClicked: quickNetworkRoot.cycleBand()
             }

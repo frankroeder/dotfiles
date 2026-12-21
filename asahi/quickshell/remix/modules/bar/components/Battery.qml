@@ -72,7 +72,7 @@ Item {
         anchors { right: parent.right; top: parent.top; topMargin: 6 }
         width: 7; height: 7; radius: 3.5
         color: Style.yellow
-        border.width: 1; border.color: root.barHost ? root.barHost.barBackground : Style.barStripBg
+        border.width: 1; border.color: Style.crust
       }
       font.family: Style.fontFamily
       font.pixelSize: Style.barFontGlyphTall

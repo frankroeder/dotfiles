@@ -66,7 +66,7 @@ Item {
             textFormat: Text.PlainText
             font.family: Style.fontFamily
             font.pixelSize: Style.barFontCaption
-            color: Style.textMuted
+            color: root.barHost ? root.barHost.barForeground : Style.textMuted
         }
 
         Text {

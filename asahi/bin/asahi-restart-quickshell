@@ -11,8 +11,15 @@ bin="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 shells() {
   local p
   for p in $(pgrep -u "$UID" -x qs; pgrep -u "$UID" -x quickshell); do
-    grep -qa -- 'remix/lock\.qml' "/proc/$p/cmdline" 2>/dev/null || echo "$p"
+    # The lock and the restart still are their own qs -p processes. Killing either
+    # unlocks the session or drops the still before the new shell is up.
+    grep -qa -- 'remix/lock\.qml\|restart-cover\.qml' "/proc/$p/cmdline" 2>/dev/null || echo "$p"
   done
+}
+# Tell the still to fade. A missing socket means the cover never captured; that is not a failed restart.
+reveal_cover() {
+  [ -S "${cover_sock:-}" ] || return 0
+  printf 'reveal\n' | ncat -U --send-only "$cover_sock" >/dev/null 2>&1 || true
 }
 running() { [ -n "$(shells)" ]; }
 fail() {
@@ -20,6 +27,17 @@ fail() {
   echo "asahi-restart-quickshell: $1" >&2
   exit 1
 }
+
+cover_sock="${XDG_RUNTIME_DIR:-}/asahi-restart-cover.sock"
+cover_qml="$bin/../quickshell/remix/restart-cover.qml"
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -d "${XDG_RUNTIME_DIR:-}" ] && [ -f "$cover_qml" ]; then
+  rm -f "$cover_sock"
+  setsid qs -p "$cover_qml" >/dev/null 2>&1 &
+  deadline=$((SECONDS + 2))
+  while [ "$SECONDS" -lt "$deadline" ] && [ ! -S "$cover_sock" ]; do
+    sleep 0.05
+  done
+fi
 
 pids=$(shells)
 if [ -n "$pids" ]; then kill $pids 2>/dev/null || true; fi
@@ -32,6 +50,8 @@ done
 if running; then fail "the old instance is still running, not restarted"; fi
 
 "$bin/asahi-start-quickshell"
+# Fade the still now. The 4 s failsafe started when the shots were captured, before this kill.
+reveal_cover
 # The new instance is up at once; one that dies on start (crash, duplicate) is gone 2 s later.
 sleep 2
 if ! running; then fail "did not start (qs -c remix log)"; fi

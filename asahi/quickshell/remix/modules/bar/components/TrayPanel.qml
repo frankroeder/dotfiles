@@ -14,9 +14,14 @@ PanelWindow {
   id: root
 
   property var barHost: null
+  property var trayHost: null
+  property var pinnedIds: []
+  property var hiddenIds: []
   // BarHost's one-popup-at-a-time slot.
   readonly property bool shouldShow: !!root.barHost && root.barHost.openPanel === "tray"
   function close() { if (root.shouldShow) root.barHost.openPanel = "" }
+  function pin(id) { if (root.trayHost) root.trayHost.togglePin(id) }
+  function hide(id) { if (root.trayHost) root.trayHost.toggleHide(id) }
   property var trayItems: []
   property var panelScreen: null
   property int barHeight: Style.barHeight
@@ -57,7 +62,7 @@ PanelWindow {
   Menu.MenuPopIn { id: popIn; target: card }
   Menu.MenuPopOut { id: popOut; target: card }
 
-  implicitWidth: 320
+  implicitWidth: 360
   implicitHeight: card.implicitHeight
 
   // Whitelist the bar window too, else the click that opened this counts as outside and closes it.
@@ -104,6 +109,10 @@ PanelWindow {
           Behavior on color { ColorAnimation { duration: Style.menuStateMs } }
 
           readonly property string detail: BarModel.trayDetail(row.modelData.title, row.modelData.tooltipTitle)
+          readonly property string iid: String(row.modelData.id || "")
+          readonly property bool pinned: (root.pinnedIds || []).indexOf(row.iid) >= 0
+          readonly property bool hidden: (root.hiddenIds || []).indexOf(row.iid) >= 0
+          opacity: row.hidden ? 0.45 : 1
 
           TrayIcon {
             id: rowIcon
@@ -118,7 +127,7 @@ PanelWindow {
           Column {
             anchors.left: rowIcon.right
             anchors.leftMargin: 10
-            anchors.right: menuButton.left
+            anchors.right: acts.left
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             spacing: 1
@@ -142,6 +151,53 @@ PanelWindow {
               font.family: Style.fontUi
               font.pixelSize: Style.barFontCaption
               color: Style.textMuted
+            }
+          }
+
+          Row {
+            id: acts
+            anchors.right: menuButton.left
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            Rectangle {
+              width: pinText.implicitWidth + 12
+              height: 22
+              radius: 11
+              color: row.pinned ? Style.m3secondaryContainer : Style.m3container
+              Text {
+                id: pinText
+                anchors.centerIn: parent
+                text: row.pinned ? "Pinned" : "Pin"
+                font.family: Style.menuSans
+                font.pixelSize: 11
+                color: Style.m3onSurface
+              }
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.pin(row.iid)
+              }
+            }
+            Rectangle {
+              width: hideText.implicitWidth + 12
+              height: 22
+              radius: 11
+              color: row.hidden ? Style.m3secondaryContainer : Style.m3container
+              Text {
+                id: hideText
+                anchors.centerIn: parent
+                text: row.hidden ? "Show" : "Hide"
+                font.family: Style.menuSans
+                font.pixelSize: 11
+                color: Style.m3onSurface
+              }
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.hide(row.iid)
+              }
             }
           }
 
@@ -176,7 +232,7 @@ PanelWindow {
           MouseArea {
             id: rowMouse
             anchors.fill: parent
-            anchors.rightMargin: 34
+            anchors.rightMargin: acts.width + 40
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: {

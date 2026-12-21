@@ -716,6 +716,40 @@ function formatHeaderFreq(mhz) {
   return ghz.toFixed(ghz % 1 === 0 ? 0 : 1) + " GHz"
 }
 
+// Unique band labels for one SSID. Rows are nmcli fields [in-use, ssid, signal, security, freq].
+// One label is not a choice: pinning the other band on this radio fails for about 20 s.
+function ssidBands(rows, ssid) {
+  var want = String(ssid || "")
+  if (!want) return []
+  var seen = {}
+  var out = []
+  for (var i = 0; i < (rows || []).length; i++) {
+    var p = rows[i]
+    if (!p || String(p[1] || "") !== want) continue
+    var label = formatHeaderFreq(p[4] || "")
+    if (!label || seen[label]) continue
+    seen[label] = true
+    out.push(label)
+  }
+  return out
+}
+
+// A later scan that sees fewer bands (only the active AP answered) keeps the longer list.
+// The caller clears it when the SSID changes.
+function holdBands(prev, next) {
+  var a = prev || []
+  var b = next || []
+  return b.length >= a.length ? b.slice() : a.slice()
+}
+
+// Show the band pill while a switch is running, while a band is pinned, or when this AP
+// is on more than one band (5 and 2.4, or a 6 GHz name beside one of those).
+function showBandControl(band, choices, busy) {
+  if (busy) return true
+  if (band && band !== "auto") return true
+  return (choices || []).length > 1
+}
+
 // ---------- vpn (jkoestinger/omarchy-vpn NetworkManager model) ----------
 // Glyphs from codepoints so the file survives editors that mangle nerd-font chars.
 var GLYPH_LOCK = String.fromCodePoint(0xF033E)
@@ -1213,6 +1247,9 @@ if (typeof module !== "undefined") {
     withPendingAction: withPendingAction,
     settledPendingActions: settledPendingActions,
     formatHeaderFreq: formatHeaderFreq,
+    ssidBands: ssidBands,
+    holdBands: holdBands,
+    showBandControl: showBandControl,
     parsePublicIp: parsePublicIp,
     splitNmcliLine: splitNmcliLine,
     nmcliFields: nmcliFields,

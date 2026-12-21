@@ -36,4 +36,21 @@ assert.strictEqual(P.pick([quiet, yt], null, quiet), yt, "recent lost its track"
 assert.strictEqual(P.pick([quiet, yt, playing], yt, am), yt, "pinned wins")
 assert.strictEqual(P.pick([quiet, playing], yt, null), playing, "pinned gone")
 
+assert.strictEqual(P.oneLine("Song"), "Song")
+assert.strictEqual(P.oneLine("hello  world"), "hello  world", "spaces inside a line stay")
+assert.strictEqual(P.oneLine("  a \r\n b  "), "a b")
+assert.strictEqual(P.oneLine("support.\n\nFounder and CEO Simone.\n"), "support. Founder and CEO Simone.")
+assert.strictEqual(P.oneLine("a\u2028b"), "a b")
+assert.strictEqual(P.oneLine(""), "")
+assert.strictEqual(P.oneLine(null), "")
+assert.strictEqual(P.oneLine(undefined), "")
+
+const fs = require("fs")
+const path = require("path")
+const playersQml = fs.readFileSync(path.join(__dirname, "Players.qml"), "utf8")
+assert.ok(/property string title: PlayersJs\.oneLine\(/.test(playersQml), "title is one line")
+assert.ok(/property string artist: PlayersJs\.oneLine\(/.test(playersQml), "artist is one line")
+const chip = fs.readFileSync(path.join(__dirname, "../modules/bar/components/MediaPlayer.qml"), "utf8")
+assert.strictEqual(chip.split("maximumLineCount: 1").length - 1, 2, "title and artist stay one line")
+
 console.log("players_test: ok")

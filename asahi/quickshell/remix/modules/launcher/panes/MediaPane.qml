@@ -63,7 +63,7 @@ Item {
   property var displayStreams: []
   // MPRIS players as plain rows for QuickModels.streamInfo (names a Chromium stream, e.g. Apple Music).
   readonly property var streamPlayers: (Services.Players.list || []).map(pl => ({ name: Services.Players.name(pl), identity: pl.identity || "",
-    title: [pl.trackTitle, pl.trackArtist].filter(x => x).join(" — "), playing: !!pl.isPlaying }))
+    title: [Services.Players.line(pl.trackTitle), Services.Players.line(pl.trackArtist)].filter(x => x).join(" — "), playing: !!pl.isPlaying }))
   function refreshAudioModels() {
     quickMediaRoot.displaySinks = QuickModels.adoptAudioNodes(quickMediaRoot.displaySinks, quickMediaRoot.candidateSinks)
     quickMediaRoot.displaySources = QuickModels.adoptAudioNodes(quickMediaRoot.displaySources, quickMediaRoot.candidateSources)

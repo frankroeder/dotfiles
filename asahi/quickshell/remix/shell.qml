@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import QtQuick
 
 import "modules/bar"
+import "modules/bar/BarModel.js" as BarModel
 import "modules/launcher" as Launcher
 import "modules/system" as System
 import "modules/wallpaper"
@@ -120,8 +121,8 @@ ShellRoot {
       anchors.right: true
       implicitHeight: barContent.notchFloor
       exclusiveZone: barContent.notchFloor
-      color: barContent.barBackground
-      surfaceFormat.opaque: true
+      color: "transparent"
+      surfaceFormat.opaque: false
 
       WlrLayershell.namespace: "asahi-bar"
       WlrLayershell.layer: WlrLayer.Top
@@ -143,6 +144,54 @@ ShellRoot {
           target: shell
           function onMediaPanelRequested() { barContent.requestPanel("media") }
           function onRecPanelRequested() { barContent.requestPanel("rec") }
+        }
+      }
+    }
+  }
+
+  // Short mist under a clear bar when neither ink holds the strip. Bottom layer, so it tints the
+  // painting and not the windows. Stays mapped: fading it in does not wait on a layer remap.
+  Variants {
+    model: Quickshell.screens
+
+    PanelWindow {
+      id: mistWin
+      required property var modelData
+      screen: modelData
+      readonly property int thickness: BarModel.barStripHeight(
+        Services.BarData.appleSiliconHost, modelData.name, modelData.width, modelData.height, Style.barHeight)
+      readonly property int depth: Math.round(thickness * 1.5)
+      property real level: Services.BarInk.mist ? 1 : 0
+      Behavior on level {
+        enabled: Services.BarInk.animate
+        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+      }
+
+      color: "transparent"
+      surfaceFormat.opaque: false
+      exclusionMode: ExclusionMode.Ignore
+      exclusiveZone: 0
+      focusable: false
+      mask: Region {}
+      WlrLayershell.namespace: "asahi-bar-mist"
+      WlrLayershell.layer: WlrLayer.Bottom
+      anchors { top: true; left: true; right: true }
+      implicitHeight: depth
+
+      Rectangle {
+        anchors.fill: parent
+        visible: mistWin.level > 0
+        opacity: mistWin.level
+        gradient: Gradient {
+          orientation: Gradient.Vertical
+          GradientStop { position: 0.00; color: Qt.alpha(Style.barStripBg, 0.62) }
+          GradientStop { position: 0.14; color: Qt.alpha(Style.barStripBg, 0.61) }
+          GradientStop { position: 0.28; color: Qt.alpha(Style.barStripBg, 0.54) }
+          GradientStop { position: 0.42; color: Qt.alpha(Style.barStripBg, 0.40) }
+          GradientStop { position: 0.58; color: Qt.alpha(Style.barStripBg, 0.24) }
+          GradientStop { position: 0.72; color: Qt.alpha(Style.barStripBg, 0.10) }
+          GradientStop { position: 0.86; color: Qt.alpha(Style.barStripBg, 0.02) }
+          GradientStop { position: 1.00; color: Qt.alpha(Style.barStripBg, 0.00) }
         }
       }
     }

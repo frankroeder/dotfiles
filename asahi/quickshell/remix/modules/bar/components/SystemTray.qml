@@ -1,13 +1,17 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.SystemTray
 import "../../../"
+import "tray_model.js" as Tray
 
 // System tray with a capped width. Any app can add a tray icon, and on the notched
 // panel a growing tray reflows the strip into the camera — so the bar shows at most
 // `maxInline` icons and puts the rest behind a "+N" pill that opens TrayPanel
 // downward (space beside the cutout is scarce, space under the bar is free).
-// With 1-3 items there is no extra chrome at all.
+// With 1-3 items there is no extra chrome at all. Pinned ids take the slots first;
+// hidden ids leave; a Passive icon is not a slot and not a row. Ctrl+right-click an
+// icon opens that list when nothing is overflowing yet.
 Item {
   id: root
 
@@ -17,11 +21,36 @@ Item {
   property int barHeight: Style.barHeight
   property var trayScreen: null
   property var barHost: null
+  property var trayState: ({ pinned: [], hidden: [] })
 
+  readonly property string trayStatePath: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/asahi/tray.json"
   readonly property var items: SystemTray.items.values
-  readonly property int overflowCount: Math.max(0, root.items.length - root.maxInline)
+  readonly property var slots: Tray.inlineItems(root.items, root.trayState.pinned, root.trayState.hidden, root.maxInline, Status.Passive)
+  readonly property var overflow: Tray.overflowItems(root.items, root.trayState.pinned, root.trayState.hidden, root.maxInline, Status.Passive)
+  readonly property int overflowCount: root.overflow.length
+  readonly property int hiddenCount: (root.trayState.hidden || []).length
   // Only the icons behind "+N": an inline icon carries its own dot.
-  readonly property bool attention: root.items.slice(root.maxInline).some(i => i.status === Status.NeedsAttention)
+  readonly property bool attention: root.overflow.some(i => i.status === Status.NeedsAttention)
+
+  function saveTray(next) {
+    root.trayState = next
+    trayFile.setText(JSON.stringify({ pinned: next.pinned || [], hidden: next.hidden || [] }) + "\n")
+  }
+  function togglePin(id) { root.saveTray(Tray.togglePin(root.trayState, id)) }
+  function toggleHide(id) { root.saveTray(Tray.toggleHide(root.trayState, id)) }
+
+  FileView {
+    id: trayFile
+    path: root.trayStatePath
+    blockLoading: true
+    printErrors: false
+    onLoaded: {
+      try {
+        const d = JSON.parse(text || "")
+        if (d && (d.pinned || d.hidden)) root.trayState = { pinned: d.pinned || [], hidden: d.hidden || [] }
+      } catch (e) {}
+    }
+  }
 
   implicitWidth: strip.implicitWidth
   implicitHeight: Style.barHeight
@@ -34,7 +63,7 @@ Item {
 
     Repeater {
       // ScriptModel keeps existing slots: a JS array rebuilt (and re-animated) every icon on any change.
-      model: ScriptModel { values: root.items.slice(0, root.maxInline) }
+      model: ScriptModel { values: root.slots }
 
       delegate: Item {
         id: slot
@@ -97,6 +126,11 @@ Item {
 
           onClicked: (mouse) => {
             // The bar spans its screen: window x = screen x.
+            // Ctrl+right-click opens the pin / hide list (the +N chip is absent while everything fits).
+            if (mouse.button === Qt.RightButton && (mouse.modifiers & Qt.ControlModifier)) {
+              if (root.barHost) root.barHost.openPanel = "tray"
+              return
+            }
             if (mouse.button === Qt.RightButton || slot.modelData.onlyMenu)
               trayMenu.openFor(slot.modelData, slot.mapToItem(null, slot.width / 2, 0).x, root.barHeight + 6)
             else if (mouse.button === Qt.MiddleButton)
@@ -124,7 +158,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       radius: Style.radiusSm
       // Stay visible while the panel is open: overflow can drop to 0 meanwhile, and this chip closes it.
-      visible: root.overflowCount > 0 || trayPanel.shouldShow
+      visible: root.overflowCount > 0 || root.hiddenCount > 0 || trayPanel.shouldShow
       color: (overflowMouse.containsMouse || trayPanel.shouldShow) ? Style.barStripHover : "transparent"
       border.width: 1
       border.color: root.attention ? Style.orange : Style.barBorder
@@ -133,7 +167,7 @@ Item {
       Text {
         id: overflowText
         anchors.centerIn: parent
-        text: "+" + root.overflowCount
+        text: root.overflowCount > 0 ? "+" + root.overflowCount : "+" + root.hiddenCount
         font.family: Style.fontFamily
         font.pixelSize: Style.barFontCaption
         color: root.attention ? Style.orange : Style.textMuted
@@ -153,7 +187,10 @@ Item {
   TrayPanel {
     id: trayPanel
     barHost: root.barHost
-    trayItems: root.items
+    trayHost: root
+    trayItems: Tray.manageItems(root.items, Status.Passive)
+    pinnedIds: root.trayState.pinned
+    hiddenIds: root.trayState.hidden
     panelScreen: root.trayScreen
     barWindow: root.QsWindow.window
     barHeight: root.barHeight

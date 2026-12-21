@@ -89,6 +89,8 @@ Item {
       elide: sliding ? Text.ElideNone : Text.ElideRight
       Behavior on x { NumberAnimation { duration: Math.max(400, titleText.overflow * 18); easing.type: Easing.InOutSine } }
       textFormat: Text.PlainText
+      wrapMode: Text.NoWrap
+      maximumLineCount: 1
       text: Services.Players.shownTitle || "Media"
       font.family: Style.fontBar
       font.pixelSize: Style.barFontCaption + 1
@@ -100,10 +102,12 @@ Item {
       y: titleText.height - 2
       width: textBox.width
       textFormat: Text.PlainText
+      wrapMode: Text.NoWrap
+      maximumLineCount: 1
       text: Services.Players.shownArtist || Services.Players.name(Services.Players.active)
       font.family: Style.fontBar
       font.pixelSize: Style.barFontCaption - 1
-      color: Style.barStripMuted
+      color: root.barHost ? Qt.alpha(root.barHost.barForeground, 0.72) : Style.barStripMuted
       elide: Text.ElideRight
     }
   }

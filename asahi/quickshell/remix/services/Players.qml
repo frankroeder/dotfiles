@@ -52,8 +52,9 @@ Singleton {
 
     readonly property bool hasPlayer: active !== null
     readonly property bool isPlaying: active?.isPlaying ?? false
-    readonly property string title: active?.trackTitle ?? ""
-    readonly property string artist: active?.trackArtist ?? ""
+    readonly property string title: PlayersJs.oneLine(active?.trackTitle ?? "")
+    readonly property string artist: PlayersJs.oneLine(active?.trackArtist ?? "")
+    function line(s) { return PlayersJs.oneLine(s) }
     // Browsers often leave trackArtUrl empty but carry mpris:artUrl in the metadata.
     readonly property string artUrl: {
         const p = active

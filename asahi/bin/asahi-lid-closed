@@ -1,0 +1,15 @@
+#!/bin/sh
+# Exit 0 when the lid is shut. PAM uses that to skip the next module (pam_fprintd):
+# the reader is inside the closed lid. Anything else, including a logind that does
+# not answer, exits 1 so Touch ID still runs.
+# Prints "closed" or "open" for the polkit card. pam_exec quiet swallows that.
+busctl=${BUSCTL:-$(command -v busctl || true)}
+state=""
+if [ -n "$busctl" ]; then
+  state=$("$busctl" --timeout=2 get-property org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager LidClosed 2>/dev/null || true)
+fi
+case $state in
+  *"b true"*) echo closed; exit 0 ;;
+  *) echo open; exit 1 ;;
+esac

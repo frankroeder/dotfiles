@@ -22,7 +22,7 @@ Singleton {
   // The app is set up for lyrics (MediaCard shows the toggle).
   readonly property bool available: root.appleMusic && root.rec !== null
   // MusicKit fills the Media Session from the same item, so title and artist match the MPRIS ones.
-  readonly property bool current: root.available && root.rec.title === Players.title && root.rec.artist === Players.artist
+  readonly property bool current: root.available && Players.line(root.rec.title) === Players.title && Players.line(root.rec.artist) === Players.artist
   readonly property var lines: root.current ? LyricsJs.withBreaks(root.rec.lines || [], 5) : []
   readonly property bool synced: root.current && root.rec.synced === true && root.lines.length > 0
   // MediaCard's strip: kept up to 4 s while a new track's record is on its way (no jump between tracks), gone for a

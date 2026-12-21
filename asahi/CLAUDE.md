@@ -751,7 +751,7 @@ relabel filter.
 - **Wallpaper**: one picker, `WallpaperManager` (Super+Shift+W); `ipc: "wallpaper"` + `wallpaper: true` in
   `quickDeckHidden` (not a Quick tile; search finds it). `WallpaperCarousel`: ←/→, Ctrl+h/l, wheel select; ⏎ applies,
   Esc restores. Live preview **opt-in** (`WallpaperService.liveMode`, default off; Shift / Shift+←/→ / Live chip);
-  ignore bare Shift in the search field. Live previews never reach hyprpaper (picker + fade overlay cover it); applies
+  ignore bare Shift in the search field. Live previews never reach hyprpaper (the picker plays the slanted cut, then the Bottom layer does); applies
   = one queued `apply`. Wheel accumulates to 120. Colors: cached thumbs → `wallpaper_colors.js`; filter
   `WallpaperService.arranged(query)`. Test: `wallpaper_colors_test.js`.
 - **Background intros** (omarchy): `modules/wallpaper/WallpaperIntro.qml` plays `<wallpaper dir>/intros/<stem>.mp4`
@@ -1024,8 +1024,10 @@ relabel filter.
   Workaround: `asahi/modprobe.d/asahi-brcmfmac.conf` (`roamoff=1`, comp_asahi_system): wpa_supplicant roams by a fresh
   join (connect path works). Not `feature_disable=0x82000` (FWSUP off broke BCM4387 on WPA2/3 transition, omarchy #7577).
 - **Wi-Fi band**: `asahi-wifi-band [status|auto|2.4|5]` pins the profile's band (AP band-steers), reverts if the
-  reconnect fails. Connected card: `asahi-network`'s tooltip (without `--bar` it describes Wi-Fi even with a cable up) +
-  `iw link` (dBm only `^-?[0-9]{1,3}$`). Open, Enhanced Open, WEP = public, 802.1X = sign-in; no extra probe. BCM4388
+  reconnect fails. The card's band pill shows when that SSID is on two bands, or while a band is pinned
+  (pinning a band this radio cannot see fails the reconnect for ~20 s). Connected card: `asahi-network`'s tooltip
+  (without `--bar` it describes Wi-Fi even with a cable up) + `iw link` (dBm only `^-?[0-9]{1,3}$`). Open, Enhanced
+  Open, WEP = public, 802.1X = sign-in; no extra probe. BCM4388
   resume fix (omarchy-mac) not ported: post-resume rejects recover in 6–30 s. Tests:
   `asahi/bin/asahi_wifi_band_test.sh`, `asahi/bin/asahi_network_test.sh`.
 - **Captive portals** (omarchy 4.5): `asahi-connectivity.conf` gives NM a plain-HTTP probe (GNOME's documented pair;
@@ -1094,8 +1096,9 @@ relabel filter.
   matched). PipeWire's `application.icon-name` is used only as a bare name (`^[\w.+-]+$`, Media pane): a URL / path
   would be fetched / opened.
 - **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n --no-detailed-logs -c <module>`
-  (`asahi-restart-quickshell`: kills every qs **but the lock** — `pkill -x qs` killed a running lock screen; its guard
-  relocked). Bar vanished → `asahi-debug` coredumps first. qs reloads on save (log
+  (`asahi-restart-quickshell`: kills every qs **but the lock and the restart still** — `pkill -x qs` killed a running
+  lock screen; its guard relocked). The still fades once the new shell is launched. Bar vanished → `asahi-debug`
+  coredumps first. qs reloads on save (log
   `/run/user/$UID/quickshell/by-pid/<pid>/log.log`). `grim` blocks on a DPMS-off output — always `timeout`. zprofile
   unsets Lmod's `BASH_ENV` (13 → 1.2 ms per bash).
 - **Polkit**: `modules/system/PolkitAgent.qml` (Quickshell `PolkitAgent`) is the agent (else pkexec / GUI admin
@@ -1103,9 +1106,11 @@ relabel filter.
   `asahi-polkit-requester` finds a claude ancestor or CLAUDECODE=1 on the newest pkexec (a hint, not proof; idea: omarchy
   5318bda; test `asahi_polkit_requester_test.sh`); one card on the focused screen, laid out like the lock screen: the Touch ID orb + its line
   over the password pill. PAM asks for the finger first (system-auth: `pam_fprintd` sufficient before `pam_unix` for
-  sudo / polkit-1; 3 tries / 30 s), only then the password: until `isResponseRequired` the pill is dim and the orb
-  tells what happens; then the orb is a lock, "Type your password". PAM's own fingerprint lines show only while the
-  orb has nothing to say.
+  sudo / polkit-1; 3 tries / 30 s), unless the lid is shut: `asahi-lid-pam` puts `asahi-lid-closed` immediately
+  before `pam_fprintd` (the other-service skip becomes success=2, so login still never sees the reader) and the
+  card reads the lid per prompt. Only then the password: until `isResponseRequired` the pill is dim and the orb
+  tells what happens; a shut lid says "Lid shut · password" instead of offering the finger. Then the orb is a
+  lock, "Type your password". PAM's own fingerprint lines show only while the orb has nothing to say.
 - **Touch ID (Aurora)**: `apple_sep` module (loaded by `aurora-sep.timer` once root is up) + Aurora libfprint / fprintd
   on `/dev/sep-bio`; needs current Stage 2 DTBs (see Aurora boot chain). `make aurora` runs `comp_asahi_touchid`
   (`./install.sh asahi-touchid`; after the desktop, before doctor: its failures exit 1 and must not block the

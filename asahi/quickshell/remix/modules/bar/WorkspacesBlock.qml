@@ -263,7 +263,7 @@ Item {
               text: labelClip.asGlyph ? wsButton.glyph : wsButton.wsId
               horizontalAlignment: Text.AlignHCenter
               verticalAlignment: Text.AlignVCenter
-              color: labelClip.covered ? Style.wsBadgeActiveText : Style.wsOccupiedText
+              color: labelClip.covered ? Style.wsBadgeActiveText : root.controller.barForeground
               opacity: labelClip.covered || wsMouse.containsMouse ? 1 : 0.7
               font { family: Style.fontFamily; pixelSize: labelClip.asGlyph ? 18 : (wsButton.wsId >= 10 ? 12 : 13); bold: true }
               Behavior on opacity { NumberAnimation { duration: Style.menuStateMs } }

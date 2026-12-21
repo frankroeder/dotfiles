@@ -277,6 +277,30 @@ assert.strictEqual(M.formatHeaderFreq("2437"), "2.4 GHz")
 assert.strictEqual(M.formatHeaderFreq("5180"), "5 GHz")
 assert.strictEqual(M.formatHeaderFreq("6115"), "6 GHz")
 assert.strictEqual(M.formatHeaderFreq(""), "")
+assert.deepStrictEqual(M.ssidBands([
+  ["*", "eduroam", "70", "WPA2", "5180 MHz"],
+  ["", "eduroam", "40", "WPA2", "2437 MHz"],
+  ["", "cafe", "80", "WPA2", "2412 MHz"],
+], "eduroam"), ["5 GHz", "2.4 GHz"])
+assert.deepStrictEqual(M.ssidBands([
+  ["*", "home", "70", "WPA2", "5180"],
+  ["", "home", "60", "WPA2", "5200"],
+], "home"), ["5 GHz"])
+assert.deepStrictEqual(M.ssidBands([["", "home", "1", "", "6115"]], ""), [])
+assert.deepStrictEqual(M.ssidBands([
+  ["*", "lab", "50", "WPA3", "6115"],
+  ["", "lab", "40", "WPA3", "5180 MHz"],
+], "lab"), ["6 GHz", "5 GHz"])
+assert.deepStrictEqual(M.holdBands(["5 GHz", "2.4 GHz"], ["5 GHz"]), ["5 GHz", "2.4 GHz"])
+assert.deepStrictEqual(M.holdBands(["5 GHz"], ["5 GHz", "2.4 GHz"]), ["5 GHz", "2.4 GHz"])
+assert.deepStrictEqual(M.holdBands([], []), [])
+assert.strictEqual(M.showBandControl("auto", ["5 GHz"], false), false)
+assert.strictEqual(M.showBandControl("auto", ["5 GHz", "2.4 GHz"], false), true)
+assert.strictEqual(M.showBandControl("5", ["5 GHz"], false), true)
+assert.strictEqual(M.showBandControl("2.4", [], false), true)
+assert.strictEqual(M.showBandControl("auto", ["5 GHz"], true), true)
+assert.strictEqual(M.showBandControl("", ["6 GHz", "5 GHz"], false), true)
+assert.strictEqual(M.showBandControl("", ["5 GHz"], false), false)
 
 // --- metered data used: a data plan's decimal units ---
 assert.strictEqual(M.formatData(0), "0 MB")

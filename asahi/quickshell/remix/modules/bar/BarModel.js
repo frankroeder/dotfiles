@@ -52,6 +52,34 @@ function rfkillAirplane(radios, line) {
   return ids.length > 0 && ids.every(function (id) { return radios[id] })
 }
 
+// The painted bar: at least barSize, and on an Apple panel the rows above the 16:10 area
+// when those are taller (the camera strip). External screens stay barSize.
+function barStripHeight(apple, name, w, h, bar) {
+  var base = Number(bar) > 0 ? Number(bar) : 40
+  if (!apple || String(name || "").indexOf("eDP") !== 0) return base
+  return Math.max(base, notchHeight(name, w, h))
+}
+
+// Widget stretches for the ink sampler, "start-end" fractions of the bar. Neighbours
+// within 2% join; each end rounds outward to a hundredth (omarchy's widget spans).
+function joinInkSpans(parts) {
+  var spans = []
+  for (var i = 0; i < (parts || []).length; i++) {
+    var s = parts[i]
+    if (s && s[1] > s[0]) spans.push([s[0], s[1]])
+  }
+  spans.sort(function (a, b) { return a[0] - b[0] })
+  var joined = []
+  for (var j = 0; j < spans.length; j++) {
+    var last = joined[joined.length - 1]
+    if (last && spans[j][0] - last[1] <= 0.02) last[1] = Math.max(last[1], spans[j][1])
+    else joined.push([spans[j][0], spans[j][1]])
+  }
+  return joined.map(function (s) {
+    return (Math.floor(s[0] * 100) / 100).toFixed(2) + "-" + (Math.ceil(s[1] * 100) / 100).toFixed(2)
+  }).join(",")
+}
+
 function notchRegionInset(contentWidth, spacerWidth) {
   // sketchybar's `bar notch_width` in QML terms: the cutout is a hole the layout may
   // not use, not a spacer. Returns the distance from either bar edge to the near edge

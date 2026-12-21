@@ -788,6 +788,8 @@ comp_asahi_touchid() {
   if ! authselect current 2>/dev/null | grep -q with-fingerprint; then
     sudo authselect enable-feature with-fingerprint || { print_error "authselect with-fingerprint failed"; exit 1; }
   fi
+  # A shut lid skips pam_fprintd (the reader is in the lid). Re-applied after authselect, which rewrites the file.
+  sudo "$DOTFILES/asahi/bin/asahi-lid-pam" || { print_error "lid gate on system-auth failed"; exit 1; }
   local prints
   prints=$(fprintd-list "$USER" 2>/dev/null)
   if grep -q ' - #' <<<"$prints"; then

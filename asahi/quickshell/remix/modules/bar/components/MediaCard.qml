@@ -419,7 +419,7 @@ Rectangle {
       Text {
         Layout.fillWidth: true
         textFormat: Text.PlainText
-        text: card.p ? (card.p.trackTitle || "Unknown track") : "Nothing playing"
+        text: card.p ? (Services.Players.line(card.p.trackTitle) || "Unknown track") : "Nothing playing"
         color: Style.m3onSurface
         font.family: Style.menuSans; font.pixelSize: card.px(18); font.weight: Font.DemiBold; font.variableAxes: Style.opsz(card.px(18))
         elide: Text.ElideRight
@@ -428,7 +428,7 @@ Rectangle {
         Layout.fillWidth: true
         visible: text !== ""
         textFormat: Text.PlainText
-        text: card.p ? card.p.trackArtist || "" : "Start a player — its controls show up here"
+        text: card.p ? Services.Players.line(card.p.trackArtist) : "Start a player — its controls show up here"
         color: Style.m3onSurfaceVariant
         font.family: Style.menuSans; font.pixelSize: card.px(14); font.weight: Font.Medium
         // The empty hint wraps (it elided to "its controls show …" beside the transport).
@@ -439,7 +439,7 @@ Rectangle {
         Layout.fillWidth: true
         visible: text !== ""
         textFormat: Text.PlainText
-        text: card.p ? card.p.trackAlbum || "" : ""
+        text: card.p ? Services.Players.line(card.p.trackAlbum) : ""
         color: Style.m3outline
         font.family: Style.menuSans; font.pixelSize: card.px(12)
         elide: Text.ElideRight

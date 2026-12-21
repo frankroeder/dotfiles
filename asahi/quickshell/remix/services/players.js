@@ -8,6 +8,12 @@ function isAppleMusicCmdline(cmdline) {
   return /(^|[\0 ])--user-data-dir=[^\0 ]*apple-music\/?([\0 ]|$)/.test(String(cmdline || ""))
 }
 
+// One line. Firefox's media session puts the whole description in the title, blank line and all, and a
+// Text keeps those breaks (NoWrap still does): the bar chip then stacks them in its 40 px and clips.
+function oneLine(s) {
+  return String(s == null ? "" : s).replace(/[ \t]*[\n\r\u2028\u2029]+[ \t]*/g, " ").trim()
+}
+
 // Pinned, else playing, else the last one seen playing, else the first with a track: Chromium keeps a
 // stopped, trackless player around once its tab went quiet.
 function pick(list, pinned, recent) {
@@ -19,5 +25,5 @@ function pick(list, pinned, recent) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { isAppleMusicCmdline: isAppleMusicCmdline, pick: pick }
+  module.exports = { isAppleMusicCmdline: isAppleMusicCmdline, oneLine: oneLine, pick: pick }
 }

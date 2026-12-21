@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Put the lid gate immediately before pam_fprintd in a system-auth file.
+
+A shut lid exits 0, and success=1 skips only the fingerprint module, so sudo and
+polkit ask for the password. The lid open, or a script that fails, falls through
+and Touch ID runs as before.
+
+Aurora's stack skips that fingerprint line for every service except sudo, sudo-i
+and polkit-1 with success=1. Inserting a line under it would make that skip land
+on the gate and run pam_fprintd for every other service, so that skip becomes
+success=2 and still jumps the gate and pam_fprintd together.
+
+Idempotent. A stack it does not recognise is left untouched and reported.
+"""
+import sys
+from pathlib import Path
+
+MARK = "asahi-lid-closed"
+
+
+def patch(text, gate_bin):
+  if MARK in text:
+    return text, "present"
+  lines = text.splitlines(keepends=True)
+  idx = None
+  for i, line in enumerate(lines):
+    body = line.lstrip()
+    if body.startswith("#") or not body.startswith("auth"):
+      continue
+    if "pam_fprintd.so" in body:
+      idx = i
+      break
+  if idx is None:
+    return text, "no-fprintd"
+  prev = idx - 1
+  while prev >= 0 and lines[prev].strip() == "":
+    prev -= 1
+  if prev >= 0 and "pam_succeed_if.so" in lines[prev] and "polkit-1" in lines[prev]:
+    if "success=1" in lines[prev]:
+      lines[prev] = lines[prev].replace("success=1", "success=2", 1)
+    elif "success=2" not in lines[prev]:
+      return text, "skip-unrecognised"
+  gate = "auth        [success=1 default=ignore]                   pam_exec.so quiet " + gate_bin + "\n"
+  lines.insert(idx, gate)
+  return "".join(lines), "patched"
+
+
+def main():
+  target = Path(sys.argv[1] if len(sys.argv) > 1 else "/etc/authselect/system-auth")
+  gate_bin = str(Path(__file__).resolve().parent / "asahi-lid-closed")
+  if not target.is_file():
+    print("missing")
+    return
+  text = target.read_text()
+  new, status = patch(text, gate_bin)
+  if new != text:
+    target.write_text(new)
+  print(status)
+
+
+if __name__ == "__main__":
+  main()

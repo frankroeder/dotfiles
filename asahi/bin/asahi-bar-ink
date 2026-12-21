@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Light ink, dark ink, or mist for a clear bar.
+
+Samples the wallpaper strip behind the bar the way omarchy-bar-text-color does:
+a coprime point grid, WCAG contrast of the theme text against the theme paper,
+mist when the winner falls under 2.2:1 on the worst tenth (or under 3.2 and 4.5
+across the middle), or when a widget span is speckled. Prints a #rrggbb or mist.
+Any failure prints the theme text, so the bar stays readable.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+
+FG = "#cdd6f4"
+BG = "#11111b"
+
+
+def valid_hex(value):
+  return len(value) == 7 and value[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in value[1:])
+
+
+def linear(c):
+  return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def hex_luminance(value):
+  r = linear(int(value[1:3], 16) / 255)
+  g = linear(int(value[3:5], 16) / 255)
+  b = linear(int(value[5:7], 16) / 255)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def rgb_luminance(r, g, b):
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+
+
+def contrast(l1, l2):
+  if l1 < l2:
+    l1, l2 = l2, l1
+  return (l1 + 0.05) / (l2 + 0.05)
+
+
+def decide(fg, bg, pixels, w, h, spans, major="x"):
+  """pixels: row-major (r, g, b) in 0..1. spans: 'start-end,...' fractions along the bar."""
+  n = w * h
+  if n <= 0 or len(pixels) < n:
+    return fg
+  fg_lum, bg_lum = hex_luminance(fg), hex_luminance(bg)
+  fg_cr, bg_cr = [], []
+  for i in range(n):
+    r, g, b = pixels[i]
+    lum = rgb_luminance(r, g, b)
+    fg_cr.append(contrast(fg_lum, lum))
+    bg_cr.append(contrast(bg_lum, lum))
+  fg_sorted, bg_sorted = sorted(fg_cr), sorted(bg_cr)
+  p10, p50 = int(n * 0.10), int(n * 0.50)
+  if bg_sorted[p10] > fg_sorted[p10] or (bg_sorted[p10] == fg_sorted[p10] and sum(bg_cr) > sum(fg_cr)):
+    best, best_p10, best_p50, cr = bg, bg_sorted[p10], bg_sorted[p50], bg_cr
+  else:
+    best, best_p10, best_p50, cr = fg, fg_sorted[p10], fg_sorted[p50], fg_cr
+
+  length = h if major == "y" else w
+  cross = w if major == "y" else h
+
+  def at(along, across):
+    i = along * w + across if major == "y" else across * w + along
+    return cr[i]
+
+  local = False
+  window = max(1, int(length * 0.10 + 0.5))
+  for span in spans.split(",") if spans else []:
+    if local:
+      break
+    edge = span.split("-")
+    if len(edge) != 2 or edge[0] == "" or edge[1] == "":
+      continue
+    a, b = float(edge[0]), float(edge[1])
+    if b <= a:
+      continue
+    first, last = int(a * length), int(b * length + 0.999) - 1
+    first, last = max(0, first), min(length - 1, last)
+    if last < first:
+      continue
+    if last - first + 1 < window:
+      first = max(0, int((first + last + 1 - window) / 2))
+      if first + window > length:
+        first = length - window
+      last = first + window - 1
+    step = max(1, window // 4)
+    start = first
+    while not local:
+      if start + window - 1 > last:
+        start = last - window + 1
+      count = specks = 0
+      for m in range(start, start + window):
+        for o in range(cross):
+          count += 1
+          if at(m, o) >= 2.3:
+            continue
+          beside = (m > 0 and at(m - 1, o) >= 2.3) or (m < length - 1 and at(m + 1, o) >= 2.3)
+          above = (o > 0 and at(m, o - 1) >= 2.3) or (o < cross - 1 and at(m, o + 1) >= 2.3)
+          if beside and above:
+            specks += 1
+      if count and specks / count >= 0.03:
+        local = True
+      if start + window - 1 >= last:
+        break
+      start += step
+  if local or best_p10 < 2.2 or (best_p10 < 3.2 and best_p50 < 4.5):
+    return "mist"
+  return best
+
+
+def coprime_major(length):
+  if length <= 239:
+    return length
+  return 241 if length % 239 == 0 else 239
+
+
+def coprime_minor(length):
+  if length <= 7:
+    return length
+  if length % 7 != 0:
+    return 7
+  return 5 if length % 11 == 0 else 11
+
+
+def parse_ppm(buf):
+  if buf.startswith(b"P6"):
+    rest = buf[2:]
+    vals = []
+    i = 0
+    while len(vals) < 3 and i < len(rest):
+      while i < len(rest) and rest[i] in b" \t\r\n":
+        i += 1
+      if i < len(rest) and rest[i] == ord("#"):
+        while i < len(rest) and rest[i] != ord("\n"):
+          i += 1
+        continue
+      j = i
+      while j < len(rest) and rest[j] not in b" \t\r\n":
+        j += 1
+      if j == i:
+        break
+      vals.append(int(rest[i:j]))
+      i = j
+    if len(vals) < 3:
+      return None
+    w, h, maxval = vals
+    while i < len(rest) and rest[i] in b" \t\r":
+      i += 1
+    if i < len(rest) and rest[i] == ord("\n"):
+      i += 1
+    raw = rest[i:]
+    need = w * h * 3
+    if maxval <= 0 or len(raw) < need:
+      return None
+    pixels = []
+    for k in range(0, need, 3):
+      pixels.append((raw[k] / maxval, raw[k + 1] / maxval, raw[k + 2] / maxval))
+    return pixels, w, h
+  text = buf.decode("latin1", "replace")
+  tokens = []
+  for line in text.splitlines():
+    tokens.extend(line.split("#", 1)[0].split())
+  if len(tokens) < 4 or tokens[0] != "P3":
+    return None
+  w, h, maxval = int(tokens[1]), int(tokens[2]), int(tokens[3])
+  n = w * h
+  if n <= 0 or maxval <= 0 or len(tokens) < 4 + n * 3:
+    return None
+  pixels = []
+  for i in range(n):
+    idx = 4 + i * 3
+    pixels.append((int(tokens[idx]) / maxval, int(tokens[idx + 1]) / maxval, int(tokens[idx + 2]) / maxval))
+  return pixels, w, h
+
+
+def sample(path, screen_w, screen_h, bar):
+  if screen_w > 1920:
+    screen_h = (screen_h * 1920 + screen_w - 1) // screen_w
+    bar = (bar * 1920 + screen_w - 1) // screen_w
+    screen_w = 1920
+  if bar <= 0 or bar > screen_h:
+    return None
+  crop = f"{screen_w}x{bar}+0+0"
+  grid = f"{coprime_major(screen_w)}x{coprime_minor(bar)}!"
+  cmd = [
+    "magick", "-define", f"jpeg:size={screen_w}x{screen_h}", f"{path}[0]", "-auto-orient",
+    "-scale", f"{screen_w}x{screen_h}^", "-gravity", "center", "-extent", f"{screen_w}x{screen_h}",
+    "-gravity", "NorthWest", "-crop", crop, "+repage",
+    "-alpha", "off", "-colorspace", "sRGB", "-sample", grid, "-depth", "8", "-compress", "none", "ppm:-",
+  ]
+  env = os.environ.copy()
+  env.update({
+    "MAGICK_MEMORY_LIMIT": "512MiB", "MAGICK_MAP_LIMIT": "0", "MAGICK_DISK_LIMIT": "0",
+    "MAGICK_TIME_LIMIT": "5", "MAGICK_THREAD_LIMIT": "2",
+  })
+  proc = subprocess.run(cmd, check=False, capture_output=True, env=env, timeout=6)
+  if proc.returncode != 0 or not proc.stdout:
+    return None
+  return parse_ppm(proc.stdout)
+
+
+def main(argv):
+  text = argv[3] if len(argv) > 3 else FG
+  if len(argv) < 5 or argv[1] != "top" or not argv[2].isdigit() or not valid_hex(argv[3]) or not valid_hex(argv[4]):
+    print(text if valid_hex(text) else FG)
+    return 0
+  if shutil.which("magick") is None:
+    print(argv[3])
+    return 0
+  path, screen, spans = "", "", ""
+  args = argv[5:]
+  i = 0
+  while i < len(args):
+    if args[i] == "--background" and i + 1 < len(args):
+      path = args[i + 1]
+      i += 2
+    elif args[i] == "--screen" and i + 1 < len(args):
+      screen = args[i + 1]
+      i += 2
+    elif args[i] == "--spans" and i + 1 < len(args):
+      spans = args[i + 1]
+      i += 2
+    else:
+      i += 1
+  parts = screen.split("x")
+  if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit() or not os.path.isfile(path):
+    print(argv[3])
+    return 0
+  screen_w, screen_h, bar = int(parts[0]), int(parts[1]), int(argv[2])
+  try:
+    parsed = sample(path, screen_w, screen_h, bar)
+  except (OSError, subprocess.TimeoutExpired):
+    parsed = None
+  if not parsed:
+    print(argv[3])
+    return 0
+  pixels, w, h = parsed
+  answer = decide(argv[3], argv[4], pixels, w, h, spans)
+  print(answer if answer == "mist" or valid_hex(answer) else argv[3])
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main(sys.argv))

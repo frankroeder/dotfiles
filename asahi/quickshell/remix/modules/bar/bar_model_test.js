@@ -155,6 +155,27 @@ eq(wg(-95), "󰤟", "−95 dBm = 8 %: one bar");
 const net = fs.readFileSync(path.join(__dirname, "../../../../bin/asahi-network"), "utf8");
 eq(ctx.wifiGlyphs.every((g) => net.includes('icon="' + g + '"')), true, "wifiGlyphs = asahi-network's Wi-Fi glyphs");
 
+const join = ctx.joinInkSpans;
+eq(typeof join, "function", "joinInkSpans exported");
+eq(join([]), "", "no widgets → no spans");
+eq(join([[0.10, 0.20], [0.21, 0.30]]), "0.10-0.30", "neighbours within 0.02 join");
+eq(join([[0.105, 0.114]]), "0.10-0.12", "span ends round outward to a hundredth");
+eq(join([[0.50, 0.60], [0.10, 0.20]]), "0.10-0.20,0.50-0.60", "spans sort left to right");
+eq(join([[0.10, 0.20], [0.23, 0.30]]), "0.10-0.20,0.23-0.30", "a wider gap stays two spans");
+
+const strip = ctx.barStripHeight;
+eq(strip(true, "eDP-1", 1512, 982, 40), 40, "@2x the 40px bar already clears the 37px camera strip");
+eq(strip(true, "eDP-1", 2268, 1473, 40), 56, "@1.333 the bar grows to the camera strip");
+eq(strip(true, "eDP-1", 3024, 1964, 40), 74, "native: the bar is the 74px strip");
+eq(strip(true, "DP-1", 2560, 1440, 40), 40, "an external panel stays the chip bar");
+eq(strip(false, "eDP-1", 1512, 982, 40), 40, "not an Apple panel → no camera strip");
+
+const shell = fs.readFileSync(path.join(__dirname, "../../shell.qml"), "utf8");
+eq(/color:\s*"transparent"/.test(shell) && /surfaceFormat\.opaque:\s*false/.test(shell), true, "the bar plate is clear");
+eq(/asahi-bar-mist/.test(shell) && /0\.62/.test(shell), true, "a short mist sits on its own bottom layer");
+eq(/Camera housing/.test(host) && /color:\s*"black"/.test(host), true, "the camera housing stays black");
+eq(/Services\.BarInk\.ink/.test(host), true, "bar text follows the sampled ink");
+
 if (failed) {
   console.log(failed + " failed");
   process.exit(1);

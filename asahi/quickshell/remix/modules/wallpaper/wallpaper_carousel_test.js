@@ -177,6 +177,11 @@ assert(
   "wheel steps accumulate to 120 (each trackpad delta used to step once)"
 );
 assert(
+  /property bool fanShown: false/.test(car) && /id: fanCap/.test(car) && /interval: 400/.test(car)
+    && /previewSettled/.test(car) && /Qt\.callLater\(\(\) => Qt\.callLater/.test(car),
+  "the fan stays blank until visible slices decode, two frames, or 400 ms"
+);
+assert(
   /implicitHeight:\s*frame\.height\b/.test(car) && /"No matches"/.test(car),
   "no matches keeps the fan's height (the card jumped) and says so"
 );
@@ -222,12 +227,21 @@ assert(
   "theme reload is delayed after the wallpaper fade starts"
 );
 assert(
-  /asahi-wall-preview/.test(mgr) && /previewFadeMs/.test(mgr) && /Easing\.OutCubic/.test(mgr),
-  "preview wallpaper fades in on a pass-through Bottom layer"
+  /asahi-wall-preview/.test(mgr) && /slant:\s*-0\.18/.test(mgr) && /cutMs:\s*840/.test(mgr) && /Easing\.OutCubic/.test(mgr),
+  "a new wallpaper arrives as one slanted cut on the Bottom layer"
+);
+assert(!/scale:\s*fadeImg\.show/.test(mgr) && !/component FadeImage/.test(mgr), "the picker no longer fades opacity");
+assert(
+  /id:\s*wallCut/.test(mgr) && /holdForCut/.test(mgr) && /function applyPick/.test(mgr) && /settledWall/.test(mgr),
+  "selecting a wallpaper plays the slant on the picker, over the previous still, then closes"
+);
+assert(
+  /maskSource:\s*slot\.mask/.test(mgr) && /layer\.enabled:\s*cut\.busy && cut\.reveal < 1/.test(mgr),
+  "the cut masks a wrapper, and the mask layer is up before the band moves"
 );
 assert(
   /retainWhileLoading:\s*true/.test(mgr) && /fadeShown/.test(mgr),
-  "the fade keeps the last preview painted while the next decodes, and covers an apply in flight"
+  "the cut keeps the last preview painted while the next decodes, and covers an apply in flight"
 );
 assert(
   !/showOnDesktop|previewWallProc/.test(svc) && /applyQueued/.test(svc),

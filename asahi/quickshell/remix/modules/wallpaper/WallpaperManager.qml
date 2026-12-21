@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Effects
+import QtQuick.Shapes
 import "wallpaper_thumbs.js" as WallThumbs
 import "../launcher/launcher_layout.js" as LauncherGeom
 import "../menu" as Menu
@@ -22,6 +23,22 @@ Scope {
   property string previewPath: ""
   property var pickerScreen: null
   readonly property string uiFont: Style.menuMono
+  // One slanted cut when a wallpaper arrives (omarchy's reveal). The picker plays it full-screen.
+  readonly property int cutMs: 840
+  property bool holdForCut: false
+  // setWallpaper() points currentWallpaper at the new file immediately. This stays on the
+  // previous still, or the slant reveals the same picture over itself.
+  property string settledWall: ""
+  // A blur layer on the backdrop would composite over the mask, so the sweep stays sharp.
+  readonly property bool backdropSharp: WallpaperService.liveMode || root.holdForCut || wallCut.running
+  Component.onCompleted: root.settledWall = WallpaperService.currentWallpaper
+  onHoldForCutChanged: if (!root.holdForCut) root.settledWall = WallpaperService.currentWallpaper
+  Connections {
+    target: WallpaperService
+    function onCurrentWallpaperChanged() {
+      if (!root.holdForCut && !wallCut.busy) root.settledWall = WallpaperService.currentWallpaper
+    }
+  }
   // Card scale: 0.8× the launcher's type scale for this screen (laid out at 1×, then
   // scaled), so it grows with the panel but stays secondary to the previews.
   readonly property real k: 0.8 * Style.uiScale
@@ -65,32 +82,227 @@ Scope {
   property var filteredWallpapers: WallpaperService.arranged(root.searchText)
 
   function close() {
+    root.holdForCut = false
+    holdFailsafe.stop()
     WallpaperService.stopPreview()
     wallpaperPanel.visible = false
   }
-
-  // WallpaperService.fadePath over the applied wallpaper while it is live-previewed or being applied.
-  // retainWhileLoading keeps the last preview painted while the next one decodes (an empty Image
-  // flashed the applied wallpaper on every step); the source drops once faded out, so a new fade
-  // never starts on a stale image.
-  component FadeImage: Image {
-    property bool active: true
-    readonly property bool show: WallpaperService.fadeShown && implicitWidth > 0   // > 0: an image is painted
-    fillMode: Image.PreserveAspectCrop
-    asynchronous: true
-    cache: true
-    retainWhileLoading: true
-    source: active && (WallpaperService.fadeShown || opacity > 0.01) && WallpaperService.fadePath
-      ? "file://" + WallpaperService.fadePath : ""
-    opacity: show ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: WallpaperService.previewFadeMs; easing.type: Easing.OutCubic } }
+  // Enter used to close in the same call, so the only sweep left was under the windows.
+  function applyPick(path) {
+    if (!path) return
+    root.previewPath = ""
+    root.holdForCut = true
+    holdFailsafe.restart()
+    WallpaperService.setWallpaper(path)
+  }
+  function finishHold() {
+    if (!root.holdForCut) return
+    root.close()
+  }
+  Timer {
+    id: holdFailsafe
+    interval: root.cutMs + 600
+    onTriggered: root.finishHold()
   }
 
-  // Fullscreen fade (above hyprpaper, below windows): the desktop shows the preview without
-  // hyprpaper decoding every browsed original, and an applied wallpaper shows before hyprpaper has it.
+  // One still, masked. The carousel slices use this same shape: a hidden item with a layer,
+  // and the effect on the wrapper rather than on the Image.
+  component CutSlot: Item {
+    id: slot
+    property bool onTop: false
+    property string picture: ""
+    property var host
+    property var mask
+    anchors.fill: parent
+    z: onTop ? 1 : 0
+    visible: picture !== ""
+    // Hidden until the mask texture exists, or the new still flashes in whole.
+    opacity: !host || !onTop || host.maskReady || host.reveal >= 1 || host.leaving ? 1 : 0
+    layer.enabled: host && onTop && host.maskReady && host.reveal < 1 && picture !== ""
+    layer.smooth: true
+    layer.effect: MultiEffect {
+      maskEnabled: true
+      maskSource: slot.mask
+      maskThresholdMin: 0.5
+      maskSpreadAtMin: 0.02
+    }
+    Image {
+      id: frame
+      anchors.fill: parent
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
+      cache: true
+      retainWhileLoading: true
+      smooth: true
+      sourceSize.width: slot.host ? slot.host.decodeW : 0
+      sourceSize.height: slot.host ? slot.host.decodeH : 0
+      source: slot.picture ? "file://" + slot.picture : ""
+      onStatusChanged: if (slot.host) slot.host.tryArrive()
+    }
+    property alias status: frame.status
+  }
+
+  // Two slots swap, so the picture already up is not decoded again.
+  component SlantCut: Item {
+    id: cut
+    property bool follow: true
+    property int decodeW: Math.max(1, width)
+    property int decodeH: Math.max(1, height)
+    property string pathA: ""
+    property string pathB: ""
+    property int shown: 0          // 1 = A is fully up, 2 = B, 0 = whatever is behind
+    property bool topA: true
+    property real reveal: 0
+    property bool leaving: false
+    property bool finishThenDrop: false
+    property bool leavePending: false
+    property bool maskReady: false
+    signal arrived()
+    readonly property bool busy: pathA !== "" || pathB !== ""
+    readonly property bool running: arriveAnim.running || leaveAnim.running
+    readonly property int cutDur: Style.reduceMotion ? 0 : Math.round(root.cutMs * Style.motionScale)
+    readonly property string livePath: reveal < 1 || leaving
+      ? (topA ? pathA : pathB) : (shown === 1 ? pathA : shown === 2 ? pathB : "")
+
+    function arrive(path) {
+      if (!follow || !path) return
+      const up = shown === 1 ? pathA : shown === 2 ? pathB : ""
+      if (!leaving && path === up && reveal >= 1) { Qt.callLater(arrived); return }
+      leaveAnim.stop()
+      arriveAnim.stop()
+      leaving = false
+      finishThenDrop = false
+      maskReady = false
+      if (shown === 1) { pathB = path; topA = false }
+      else { pathA = path; topA = true }
+      reveal = 0
+      Qt.callLater(tryArrive)
+    }
+    function tryArrive() {
+      if (!follow || leaving) return
+      const slot = topA ? slotA : slotB
+      const path = topA ? pathA : pathB
+      if (!path || reveal >= 1 || arriveAnim.running) return
+      if (slot.status === Image.Error) { drop(); arrived(); return }
+      if (slot.status !== Image.Ready) return
+      // One frame with the mask layer up before the band starts to move.
+      if (!maskReady) { maskReady = true; Qt.callLater(tryArrive); return }
+      arriveAnim.restart()
+    }
+    function leave() {
+      if (!follow) return
+      arriveAnim.stop()
+      leaving = true
+      finishThenDrop = false
+      maskReady = true
+      if (shown === 1) { topA = true; pathB = "" }
+      else if (shown === 2) { topA = false; pathA = "" }
+      if (reveal >= 1) reveal = 0.999
+      leaveAnim.restart()
+    }
+    function drop() {
+      arriveAnim.stop()
+      leaveAnim.stop()
+      leaving = false
+      finishThenDrop = false
+      maskReady = false
+      reveal = 0
+      shown = 0
+      pathA = ""
+      pathB = ""
+    }
+    function settleHidden() {
+      if (!leavePending || WallpaperService.fadeShown) return
+      leavePending = false
+      const picture = livePath
+      const slot = topA ? slotA : slotB
+      if (picture && picture !== WallpaperService.currentWallpaper) leave()
+      else if (reveal < 1 && picture && slot.status !== Image.Error) finishThenDrop = true
+      else drop()
+    }
+
+    onFollowChanged: {
+      if (follow) {
+        if (WallpaperService.fadeShown && WallpaperService.fadePath) arrive(WallpaperService.fadePath)
+      } else drop()
+    }
+    Connections {
+      target: WallpaperService
+      enabled: cut.follow
+      function onFadePathChanged() {
+        if (WallpaperService.fadeShown && WallpaperService.fadePath) cut.arrive(WallpaperService.fadePath)
+      }
+      function onFadeShownChanged() {
+        if (WallpaperService.fadeShown) {
+          cut.leavePending = false
+          if (WallpaperService.fadePath) cut.arrive(WallpaperService.fadePath)
+          return
+        }
+        cut.leavePending = true
+        Qt.callLater(cut.settleHidden)
+      }
+    }
+    NumberAnimation {
+      id: arriveAnim
+      target: cut
+      property: "reveal"
+      to: 1
+      duration: cut.cutDur
+      easing.type: Easing.OutCubic
+      onFinished: {
+        cut.shown = cut.topA ? 1 : 2
+        cut.reveal = 1
+        cut.leaving = false
+        if (cut.finishThenDrop) cut.drop()
+        cut.arrived()
+      }
+    }
+    NumberAnimation {
+      id: leaveAnim
+      target: cut
+      property: "reveal"
+      to: 0
+      duration: cut.cutDur
+      easing.type: Easing.OutCubic
+      onFinished: cut.drop()
+    }
+
+    CutSlot { id: slotA; onTop: cut.topA; picture: cut.pathA; host: cut; mask: revealMask }
+    CutSlot { id: slotB; onTop: !cut.topA; picture: cut.pathB; host: cut; mask: revealMask }
+    Item {
+      id: revealMask
+      anchors.fill: parent
+      visible: false
+      layer.enabled: cut.busy && cut.reveal < 1
+      layer.smooth: true
+      readonly property real slant: -0.18
+      readonly property real centerTop: width / 2 - slant * height / 2
+      readonly property real centerBottom: width / 2 + slant * height / 2
+      readonly property real reach: width / 2 + Math.abs(slant) * height / 2 + 4
+      readonly property real spread: reach * cut.reveal
+      Shape {
+        anchors.fill: parent
+        antialiasing: true
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+          fillColor: "white"
+          strokeColor: "transparent"
+          startX: revealMask.centerTop - revealMask.spread
+          startY: 0
+          PathLine { x: revealMask.centerTop + revealMask.spread; y: 0 }
+          PathLine { x: revealMask.centerBottom + revealMask.spread; y: revealMask.height }
+          PathLine { x: revealMask.centerBottom - revealMask.spread; y: revealMask.height }
+          PathLine { x: revealMask.centerTop - revealMask.spread; y: 0 }
+        }
+      }
+    }
+  }
+
+  // Above hyprpaper, below windows. The picker covers this while it is open.
   Variants {
     model: Quickshell.screens
     PanelWindow {
+      id: deskWin
       required property var modelData
       screen: modelData
       color: "transparent"
@@ -101,17 +313,12 @@ Scope {
       WlrLayershell.layer: WlrLayer.Bottom
       WlrLayershell.namespace: "asahi-wall-preview"
       anchors { left: true; right: true; top: true; bottom: true }
-      visible: fadeImg.opacity > 0.01 || WallpaperService.fadeShown
-
-      FadeImage {
-        id: fadeImg
+      visible: desk.busy || WallpaperService.fadeShown
+      SlantCut {
+        id: desk
         anchors.fill: parent
-        sourceSize.width: Math.max(1, modelData.width)
-        sourceSize.height: Math.max(1, modelData.height)
-        scale: fadeImg.show ? 1 : 1.04
-        Behavior on scale {
-          NumberAnimation { duration: WallpaperService.previewFadeMs + 80; easing.type: Easing.OutCubic }
-        }
+        decodeW: Math.max(1, modelData.width)
+        decodeH: Math.max(1, modelData.height)
       }
     }
   }
@@ -128,6 +335,10 @@ Scope {
   // `typing` is the search field, where Shift is just a modifier for capitals —
   // only the Shift+arrow form arms live preview there.
   function handleKey(event, typing) {
+    if (root.holdForCut) {
+      if (event.key === Qt.Key_Escape) root.close()
+      return true
+    }
     const ctrl = !!(event.modifiers & Qt.ControlModifier)
     const shift = !!(event.modifiers & Qt.ShiftModifier)
     const left = event.key === Qt.Key_Left || (ctrl && (event.key === Qt.Key_H || event.key === Qt.Key_K))
@@ -171,12 +382,20 @@ Scope {
 
     anchors { top: true; bottom: true; left: true; right: true }
 
-    // Hide the windows: the picker sits on the wallpaper itself (the preview
-    // on top once one is applied), blurred unless live preview is on.
+    // Hide the windows. Blur is the item's own layer, and it stays off while a cut runs:
+    // a parent layer would flatten the slant mask into one texture.
     Item {
       id: wallBackdrop
       anchors.fill: parent
-      visible: false
+      visible: wallpaperPanel.visible
+      layer.enabled: visible && !root.backdropSharp
+      layer.smooth: true
+      layer.effect: MultiEffect {
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blurMax: 48
+        blur: 0.7
+      }
       Rectangle { anchors.fill: parent; color: Style.crust }
       Image {
         anchors.fill: parent
@@ -185,27 +404,19 @@ Scope {
         cache: true
         sourceSize.width: Math.max(1, wallpaperPanel.width)
         sourceSize.height: Math.max(1, wallpaperPanel.height)
-        source: wallpaperPanel.visible && WallpaperService.currentWallpaper ? "file://" + WallpaperService.currentWallpaper : ""
+        source: wallpaperPanel.visible && root.settledWall ? "file://" + root.settledWall : ""
       }
-      FadeImage {
+      SlantCut {
+        id: wallCut
         anchors.fill: parent
-        active: wallpaperPanel.visible
-        sourceSize.width: Math.max(1, wallpaperPanel.width)
-        sourceSize.height: Math.max(1, wallpaperPanel.height)
+        follow: wallpaperPanel.visible
+        decodeW: Math.max(1, wallpaperPanel.width)
+        decodeH: Math.max(1, wallpaperPanel.height)
+        onArrived: if (root.holdForCut) root.finishHold()
       }
-    }
-    MultiEffect {
-      anchors.fill: parent
-      source: wallBackdrop
-      visible: wallpaperPanel.visible
-      autoPaddingEnabled: false
-      blurEnabled: true
-      blurMax: 48
-      blur: WallpaperService.liveMode ? 0 : 0.7
-      Behavior on blur { NumberAnimation { duration: WallpaperService.previewFadeMs; easing.type: Easing.OutCubic } }
     }
 
-    Menu.MenuBackdrop { reveal: wallpaperPanel.visible ? 1 : 0 }
+    Menu.MenuBackdrop { reveal: wallpaperPanel.visible && !root.holdForCut ? 1 : 0 }
 
     MouseArea {
       anchors.fill: parent
@@ -213,6 +424,7 @@ Scope {
     }
 
     Item {
+      visible: !root.holdForCut
       anchors.horizontalCenter: parent.horizontalCenter
       width: Math.min(Math.max(0, parent.width - 48), 2400)
       height: wallCarousel.height + (wallCarousel.height > 0 ? 16 : 0) + wallBoxSlot.height
@@ -238,7 +450,7 @@ Scope {
         live: wallpaperPanel.visible
         fontFamily: Style.menuSans
         iconFamily: root.uiFont
-        onActivated: function(p) { WallpaperService.setWallpaper(p); root.close() }
+        onActivated: function(p) { root.applyPick(p) }
       }
 
       // Up to 1040 type-scaled px wide.
@@ -494,7 +706,7 @@ Scope {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: mouse => {
                           if (mouse.button === Qt.RightButton) root.previewPath = modelData
-                          else { WallpaperService.setWallpaper(modelData); root.close() }
+                          else root.applyPick(modelData)
                         }
                       }
                     }
@@ -565,11 +777,7 @@ Scope {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: {
-            WallpaperService.setWallpaper(root.previewPath)
-            root.previewPath = ""
-            root.close()
-          }
+          onClicked: root.applyPick(root.previewPath)
         }
       }
     }

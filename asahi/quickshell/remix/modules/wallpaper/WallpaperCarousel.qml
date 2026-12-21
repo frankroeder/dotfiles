@@ -76,7 +76,32 @@ Item {
   }
   function activate() { const p = currentPath; if (p) activated(p) }
 
-  onLiveChanged: if (!live) WallpaperService.stopPreview()
+  // The fan stays blank until every visible slice has decoded and two frames
+  // have passed, so the picker does not fill in glyph by glyph. Esc still
+  // closes (the picker owns that key). 400 ms reveals anyway.
+  property bool fanShown: false
+  function revealFan() {
+    if (root.fanShown || !root.live) return
+    if ((root.paths || []).length > 0 && fan.count === 0) return
+    const n = fan.count
+    for (let i = 0; i < n; i++) {
+      const s = fan.itemAt(i)
+      if (!s || !s.visible || s.path === "") continue
+      if (!s.previewSettled) return
+    }
+    Qt.callLater(() => Qt.callLater(() => { if (root.live) root.fanShown = true }))
+  }
+  Timer {
+    id: fanCap
+    interval: 400
+    onTriggered: root.fanShown = true
+  }
+  onLiveChanged: {
+    if (!root.live) { root.fanShown = false; fanCap.stop(); WallpaperService.stopPreview(); return }
+    root.fanShown = false
+    if ((root.paths || []).length > 0) fanCap.restart()
+    Qt.callLater(root.revealFan)
+  }
   onAnchorPathChanged: { selectedPath = ""; placed = false; settle() }
   onPathsChanged: { settle() }
   Component.onCompleted: Qt.callLater(settle)
@@ -107,12 +132,16 @@ Item {
   }
 
   Repeater {
+    id: fan
     model: root.paths
     delegate: Item {
       id: slice
       required property int index
       required property var modelData
       readonly property string path: modelData ? ("" + modelData) : ""
+      property bool previewSettled: false
+      opacity: root.fanShown ? 1 : 0
+      enabled: root.fanShown
       readonly property var win: WallThumbs.carouselWindow(root.frame, (root.paths || []).length, root.shownIndex, index)
       readonly property bool selected: win.selected
       readonly property bool applied: path !== "" && WallpaperService.currentWallpaper === path
@@ -181,6 +210,10 @@ Item {
                 cache: true
                 smooth: true
                 retainWhileLoading: true
+                onStatusChanged: {
+                  slice.previewSettled = status === Image.Ready || status === Image.Error
+                  if (slice.previewSettled) root.revealFan()
+                }
               }
               // Centre window: the 1920×1080 cache tier (the 640×360 thumb is blurry that
               // large). The thumb shows until it loads.

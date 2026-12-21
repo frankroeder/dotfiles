@@ -56,8 +56,8 @@ Singleton {
   // shown on the desktop, its palette is applied to the shell without touching
   // colors.json, and Ghostty is rethemed (`asahi-autotheme --preview`).
   // stopPreview() restores all three; setWallpaper() applies for real.
-  // The desktop is WallpaperManager's fade (picker backdrop + a Bottom-layer overlay
-  // on the other screens): hyprpaper only ever loads applied wallpapers.
+  // Hyprpaper only ever loads applied wallpapers. The slanted cut shows the new still
+  // (full-screen in the picker, then on the Bottom layer) until the apply has landed.
   //
   // Opt-in: Shift in the picker arms it, and from then on every preselected
   // wallpaper repaints in real time. Disarmed, browsing is thumbnails only —
@@ -73,7 +73,6 @@ Singleton {
   // the timer restarts per browse step and fires once the user pauses.
   readonly property int previewWaitMs: 70
   readonly property int previewThemeDelayMs: 100
-  readonly property int previewFadeMs: 320
   readonly property string autotheme: Quickshell.env("HOME") + "/.dotfiles/asahi/bin/asahi-autotheme"
 
   // Flavour (matugen scheme analogue). autotheme records it in colors.json, so
@@ -376,7 +375,7 @@ Singleton {
     saveProcess.running = true
     root.linkLockScreen(path)
 
-    // The fade shows it until hyprpaper has it (the old wallpaper used to stay ~1 s, then pop).
+    // The slanted cut shows it until hyprpaper has it (the old wallpaper used to stay ~1 s, then pop).
     root.fadePath = path
     root.apply(path)
     root.wallpaperSet(path)
