@@ -4,6 +4,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../../"
 import "../menu" as Menu
+import "Data.js" as Data
 
 // Launchpad-style app grid (Super+Alt+Space; omarchy's shell/plugins/dock/AppGrid.qml): every app on one grid, A–Z.
 // Typing filters (name start, then word start, then anywhere), arrows + Enter or a click launch, Esc clears the filter,
@@ -71,13 +72,13 @@ Scope {
     const l = root.launcher
     if (!root.shown || !l) return []
     const _ = l.hiddenVersion + l.pinnedApps.length
-    const q = root.query.trim().toLowerCase()
+    const q = Data.fold(root.query).trim()   // accents off on both sides, like the launcher
     const rank = d => {
-      const n = String(d.name || "").toLowerCase()
+      const n = Data.fold(d.name)
       if (!q) return 1
       if (n.startsWith(q)) return 1
       if (n.split(/[\s\-_.]+/).some(w => w.startsWith(q))) return 2
-      if (n.includes(q) || String(d.genericName || "").toLowerCase().includes(q)) return 3
+      if (n.includes(q) || Data.fold(d.genericName).includes(q)) return 3
       return 0
     }
     return (l.deApps || [])   // the last finished scan (the launcher's rule): no re-sort per remove / insert
@@ -206,8 +207,17 @@ Scope {
         // Typing: the model's id diff moves the cells that stay, so they glide to their new slot (the launcher rows' curve);
         // new cells fade in, dropped ones fade out (idea: vroomies' AppGrid).
         property bool glide: false
-        displaced: Transition { enabled: grid.glide; Menu.MenuAnim { properties: "x,y"; effects: true } }
-        move: Transition { enabled: grid.glide; Menu.MenuAnim { properties: "x,y"; effects: true } }
+        // A cell moved while it still fades in loses its `add` transition: both take enterT to 1 (it froze half faded).
+        displaced: Transition {
+          enabled: grid.glide
+          Menu.MenuAnim { properties: "x,y"; effects: true }
+          Menu.MenuAnim { property: "enterT"; to: 1; effects: true }
+        }
+        move: Transition {
+          enabled: grid.glide
+          Menu.MenuAnim { properties: "x,y"; effects: true }
+          Menu.MenuAnim { property: "enterT"; to: 1; effects: true }
+        }
         add: Transition { enabled: grid.glide; Menu.MenuAnim { property: "enterT"; from: 0; to: 1; effects: true } }
         remove: Transition { enabled: grid.glide; Menu.MenuAnim { property: "enterT"; to: 0; exit: true } }
         // Keys scroll only as far as the selected row needs, with half a row of the next one showing,

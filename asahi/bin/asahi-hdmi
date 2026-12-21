@@ -22,7 +22,7 @@ wait_s="${ASAHI_HDMI_WAIT_S:-6}"
 
 usage() {
   echo "usage: $0 <added|removed|sync|on|off> [HDMI-A-1|DP-n]" >&2
-  echo "       $0 save <name> <X>x<Y> | reset <name> | place <name>" >&2
+  echo "       $0 save <name> <X>x<Y> | keep <name> | reset <name> | place <name>" >&2
   echo "       $0 mode <name> <extend|mirror|laptop|external> | remember <name> <mode> | recall <name>" >&2
   exit 2
 }
@@ -76,22 +76,43 @@ edp_logical_h() {
   awk -v s="$(edp_scale)" 'BEGIN { printf "%d", int(1964 / s + 0.5) }'
 }
 
+# $1 = scale, $2 = a kept mode (default: the panel's own).
 lg_fields() {
+  local mode="${2:-3840x2160@60.000}"
   # cm = edid: wide-gamut LG, Asahi never signals sRGB (omarchy wide-gamut.lua; also in monitors.lua).
   # bitdepth 10: edid sets BT.2020 Colorspace, refused at 8 bpc since kernel 7.3.0-47 (EINVAL every frame).
-  printf 'mode = "3840x2160@60.000", position = "%sx-360", scale = %s, cm = "edid", bitdepth = 10' "$(anchor_offset 3840 "$1")" "$1"
+  printf 'mode = "%s", position = "%sx-360", scale = %s, cm = "edid", bitdepth = 10' "$mode" "$(anchor_offset "${mode%%x*}" "$1")" "$1"
 }
 
 dell_fields() {
-  local x y
-  x="$(anchor_offset 2560 "$1")"
-  y="$(awk -v h="$(edp_logical_h)" -v s="$1" 'BEGIN { printf "%d", h - int(1440 / s + 0.5) }')"
-  printf 'mode = "2560x1440@59.95100", position = "%sx%s", scale = %s' "$x" "$y" "$1"
+  local x y ph mode="${2:-2560x1440@59.95100}"
+  ph="${mode#*x}"
+  x="$(anchor_offset "${mode%%x*}" "$1")"
+  y="$(awk -v h="$(edp_logical_h)" -v s="$1" -v p="${ph%%@*}" 'BEGIN { printf "%d", h - int(p / s + 0.5) }')"
+  printf 'mode = "%s", position = "%sx%s", scale = %s' "$mode" "$x" "$y" "$1"
+}
+
+# "scale mode" of a mode pick kept in the Displays pane, while the sink still offers that size.
+kept_res() {
+  [ -s "$layout_file" ] || return 0
+  local desc kept res modes
+  desc="$(sink_desc)"
+  [ -n "$desc" ] || return 0
+  kept="$(jq -r --arg d "$desc" '.[$d] | select(.res != null and .key != null) | "\(.key | split("@")[0]) \(.res)"' "$layout_file" 2>/dev/null || true)"
+  [[ "$kept" =~ ^[0-9.]+\ [0-9]+x[0-9]+@[0-9.]+$ ]] || return 0
+  res="${kept#* }"
+  modes="$(hypr_json | jq -r --arg n "$name" '.[] | select(.name == $n) | (.availableModes // [])[]?')"
+  if has_res "${res%%@*}@" "$modes"; then printf '%s' "$kept"; fi
 }
 
 derived_fields() {
-  local desc modes sc
+  local desc modes sc kept res=""
   sc=$(saved_scale "$name")
+  kept="$(kept_res)"
+  if [ -n "$kept" ]; then
+    res="${kept#* }"
+    sc="${sc:-${kept%% *}}"   # picked with the mode: the panel's default scale may not fit it
+  fi
   desc="$(hypr_json | jq -r --arg n "$name" \
     '.[] | select(.name == $n) | (.description // "")')"
   modes="$(hypr_json | jq -r --arg n "$name" \
@@ -99,21 +120,21 @@ derived_fields() {
   case "$desc" in
   *P2723DE*)
     if has_res 2560x1440 "$modes"; then
-      dell_fields "${sc:-1.25}"
+      dell_fields "${sc:-1.25}" "$res"
       return
     fi
     ;;
   *ULTRAFINE*)
     if has_res 3840x2160 "$modes"; then
-      lg_fields "${sc:-1.875}"
+      lg_fields "${sc:-1.875}" "$res"
       return
     fi
     ;;
   esac
   case "$modes" in
-  *3840x2160*) lg_fields "${sc:-1.875}" ;;
-  *2560x1440*) dell_fields "${sc:-1.25}" ;;
-  *) printf 'mode = "preferred", position = "auto", scale = %s' "${sc:-1.5}" ;;
+  *3840x2160*) lg_fields "${sc:-1.875}" "$res" ;;
+  *2560x1440*) dell_fields "${sc:-1.25}" "$res" ;;
+  *) printf 'mode = "%s", position = "auto", scale = %s' "${res:-preferred}" "${sc:-1.5}" ;;
   esac
 }
 
@@ -191,7 +212,19 @@ save_layout() {
   edit_layout --arg d "$desc" --arg k "$(layout_key "$scale")" --arg p "$pos" '.[$d] = ((.[$d] // {}) + { key: $k, pos: $p })'
 }
 
-# Drops the kept position; the remembered mode (DisplayPrompt) stays.
+# A mode pick's Keep: the live mode, scale and position.
+keep_res() {
+  local desc live res pos scale
+  desc="$(sink_desc_or_die)"
+  live="$(hypr_json | jq -r --arg n "$name" '.[] | select(.name == $n and .disabled != true)
+    | "\(.width)x\(.height)@\(.refreshRate * 1000 | round / 1000) \(.x)x\(.y) \(.scale)"')"
+  read -r res pos scale <<<"$live" || true
+  [ -n "$scale" ] || { echo "$name is off" >&2; exit 1; }
+  edit_layout --arg d "$desc" --arg k "$(layout_key "$scale")" --arg p "$pos" --arg r "$res" \
+    '.[$d] = ((.[$d] // {}) + { key: $k, pos: $p, res: $r })'
+}
+
+# Drops the kept position and mode pick; the remembered mode (DisplayPrompt) stays.
 reset_layout() {
   [ -s "$layout_file" ] || return 0
   edit_layout --arg d "$(sink_desc)" 'if .[$d].mode? then .[$d] = { mode: .[$d].mode } else del(.[$d]) end'
@@ -221,7 +254,13 @@ recall_mode() {
 # HDMI-A-1 is reused: an enabled port with the UltraFine's x/y must not
 # count as "already set up" after the Dell EDID appears (or the reverse).
 live_layout_ok() {
-  local fields pos scale
+  local fields pos scale kept res
+  kept="$(kept_res)"
+  if [ -n "$kept" ]; then
+    res="${kept#* }"
+    hypr_json | jq -e --arg n "$name" --arg r "$res" '($r | split("@")) as $p | .[] | select(.name == $n)
+      | "\(.width)x\(.height)" == $p[0] and ((.refreshRate - ($p[1] | tonumber)) | fabs) < 0.1' >/dev/null || return 1
+  fi
   fields="$(layout_fields)"
   case "$fields" in
   *'position = "auto"'*) return 0 ;;
@@ -393,6 +432,9 @@ place)
   ;;
 save)
   save_layout "${3:-}"
+  ;;
+keep)
+  keep_res
   ;;
 reset)
   reset_layout

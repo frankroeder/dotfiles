@@ -268,7 +268,7 @@ Item {
     }
     stderr: StdioCollector { onStreamFinished: if (text.trim()) quickNetworkRoot.wifiQrError = text.trim().replace(/^asahi-wifi-qr: /, "") }
   }
-  // asahi-wifi-band pins the profile to 2.4/5 GHz (band-steering flaps). Cycles auto → 5 → 2.4.
+  // asahi-wifi-band pins the profile to 2.4/5 GHz (band-steering flaps). Cycles auto → 5 → 2.4 (QuickModels.nextBand).
   property string wifiBand: ""
   // Band labels the current SSID has shown. Grows until the SSID changes: a one-AP scan must not hide the pill.
   property var heldBands: []
@@ -293,7 +293,8 @@ Item {
   }
   function cycleBand() {
     if (bandSetProc.running) return
-    const next = ({ "auto": "5", "5": "2.4" })[quickNetworkRoot.wifiBand] || "auto"
+    const next = QuickModels.nextBand(quickNetworkRoot.wifiBand, quickNetworkRoot.heldBands)
+    if (next === (quickNetworkRoot.wifiBand || "auto")) return
     // A transient unit: destroying the pane mid-switch must not kill the script before its revert.
     bandSetProc.command = ["systemd-run", "--user", "--wait", "--quiet", "--collect",
       root.binDir + "/asahi-wifi-band", next]
@@ -422,9 +423,11 @@ Item {
     vpnListProc.running = true
   }
   function startVpnUp(target) {
-    // OpenConnect: the helper logs in with the dialog's username + password (stdin, written on start; never argv).
+    // OpenConnect: the helper logs in with the dialog's username + password (stdin, written on start; never argv). A
+    // transient unit, like the band switch: destroying the pane mid-login must not kill it.
     const login = target.kind === "openconnect"
-    vpnConnectProc.command = login ? [root.binDir + "/asahi-vpn-openconnect", target.uuid, quickNetworkRoot.vpnPromptUser]
+    vpnConnectProc.command = login ? ["systemd-run", "--user", "--wait", "--quiet", "--collect", "--pipe",
+      root.binDir + "/asahi-vpn-openconnect", target.uuid, quickNetworkRoot.vpnPromptUser]
       : ["nmcli"].concat(target.args || [])
     vpnConnectProc.stdinEnabled = login
     quickNetworkRoot.vpnStatus = (login ? "Signing in to " : "Connecting to ") + target.label + "…"
@@ -892,6 +895,7 @@ Item {
         const output = String(vpnConnErr.text || "") + "\n" + String(vpnConnOut.text || "")
         const why = output.replace(/\s+/g, " ").trim().slice(0, 140)
         quickNetworkRoot.vpnStatus = ""
+        if (!quickNetworkRoot.live) quickNetworkRoot.notifyNet("VPN failed", why || "VPN command failed")   // the launcher closed meanwhile
         // The helper's 2 = the server refused the login: ask again, with its words.
         if (code === 2 && target && target.kind === "openconnect") quickNetworkRoot.askVpnLogin(target, why || "Login failed")
         else quickNetworkRoot.vpnError = why || "VPN command failed"

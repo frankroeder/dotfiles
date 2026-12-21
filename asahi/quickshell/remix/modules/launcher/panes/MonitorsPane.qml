@@ -88,6 +88,7 @@ Item {
   // would turn eDP-1 off again: open it first, unless the lid really is closed (then the flag's
   // inhibitor is what keeps the closed lid from suspending).
   function extendMonitors() {
+    const scale = quickMonitorsRoot.revertScale   // a mode pick on probation: its scale must not outlive its mode
     quickMonitorsRoot.keepPositions = ({})
     quickMonitorsRoot.revertClamshell = false
     quickMonitorsRoot.revertLua = ""
@@ -97,7 +98,8 @@ Item {
       .map(m => root.binDir + "/asahi-hdmi reset " + m.name)
     const cs = root.binDir + "/asahi-clamshell"
     const open = ". " + root.binDir + "/lib/common.sh; " + cs + " status && ! lid_closed && " + cs + " open"
-    Quickshell.execDetached(["bash", "-c", resets.concat([open, "hyprctl reload"]).join("; ")])
+    const rescale = scale.length ? [root.binDir + "/asahi-monitor-scale remember " + scale[0] + " " + scale[1]] : []
+    Quickshell.execDetached(["bash", "-c", rescale.concat(resets, [open, "hyprctl reload"]).join("; ")])
     monDelay.restart()
   }
   property bool revertClamshell: false
@@ -172,17 +174,20 @@ Item {
     return quickMonitorsRoot.revertLeft > 0
   }
   // Arranged positions waiting for Keep; Keep writes them via asahi-hdmi save
-  // (~/.local/state/asahi/monitor-layout.json) so replug / reload keep them.
+  // (~/.local/state/asahi/monitor-layout.json) so replug / reload keep them. A kept mode pick goes there too
+  // (`keep`: the live mode, scale and position); eDP-1's lasts until the reload.
   property var keepPositions: ({})
   function keepChange() {
     const kp = quickMonitorsRoot.keepPositions
     for (const n of Object.keys(kp))
       if (/^(HDMI|DP)/.test(n)) Quickshell.execDetached([root.binDir + "/asahi-hdmi", "save", n, kp[n].x + "x" + kp[n].y])
+    const picked = quickMonitorsRoot.revertScale[1] || ""
+    if (/^(HDMI|DP)/.test(picked)) Quickshell.execDetached([root.binDir + "/asahi-hdmi", "keep", picked])
     quickMonitorsRoot.keepPositions = ({})
     quickMonitorsRoot.revertClamshell = false
     quickMonitorsRoot.revertLua = ""
     quickMonitorsRoot.disarmRevert()
-    quickMonitorsRoot.monStatus = "Kept"
+    quickMonitorsRoot.monStatus = picked === "eDP-1" ? "Kept until the next reload" : "Kept"
   }
   // Park the launcher on an output that survives the change, so Keep / Unmirror
   // stay visible and clickable (the panel is pinned to root.launcherScreen).
@@ -622,6 +627,7 @@ Item {
           Column {
             spacing: 2
             Text {
+              textFormat: Text.PlainText   // EDID text, here and in the tiles
               text: !idWin.mon ? "" : idWin.mon.name === "eDP-1" ? "Built-in display" : QuickModels.monitorTitle(idWin.mon)
               color: idWin.sel ? Style.m3onPrimary : Style.m3onSurface
               font.family: Style.menuSans; font.pixelSize: 26; font.weight: Font.DemiBold
@@ -835,6 +841,7 @@ Item {
                 Text {
                   id: vizName
                   width: parent.width; horizontalAlignment: Text.AlignHCenter
+                  textFormat: Text.PlainText
                   text: [QuickModels.monitorTitle(modelData) || "mon"].concat(vizMon.mirrorNames).join(" + ")
                   color: Style.m3onSurface; font.family: root.uiSans; font.weight: Font.DemiBold
                   font.pixelSize: root.fontPx(vizMon.h >= 72 ? 12 : 10)
@@ -856,6 +863,7 @@ Item {
             Text {
               visible: vizMon.h < 44 && !vizMon.srcMon
               anchors.centerIn: parent
+              textFormat: Text.PlainText
               text: QuickModels.monitorTitle(modelData) || "mon"
               color: Style.m3onSurface; font.family: root.uiSans; font.weight: Font.DemiBold; font.pixelSize: root.fontPx(9)
             }

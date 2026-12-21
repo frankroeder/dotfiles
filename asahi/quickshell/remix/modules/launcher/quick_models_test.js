@@ -294,6 +294,9 @@ assert.deepStrictEqual(M.ssidBands([
 assert.deepStrictEqual(M.holdBands(["5 GHz", "2.4 GHz"], ["5 GHz"]), ["5 GHz", "2.4 GHz"])
 assert.deepStrictEqual(M.holdBands(["5 GHz"], ["5 GHz", "2.4 GHz"]), ["5 GHz", "2.4 GHz"])
 assert.deepStrictEqual(M.holdBands([], []), [])
+assert.deepStrictEqual(["auto", "5", "2.4"].map(b => M.nextBand(b, ["2.4 GHz", "5 GHz"])), ["5", "2.4", "auto"])
+assert.deepStrictEqual(["auto", "5", "2.4"].map(b => M.nextBand(b, ["6 GHz", "5 GHz"])), ["5", "auto", "auto"])   // no 2.4 GHz: straight back
+assert.deepStrictEqual(["", "5"].map(b => M.nextBand(b, [])), ["auto", "auto"])
 assert.strictEqual(M.showBandControl("auto", ["5 GHz"], false), false)
 assert.strictEqual(M.showBandControl("auto", ["5 GHz", "2.4 GHz"], false), true)
 assert.strictEqual(M.showBandControl("5", ["5 GHz"], false), true)

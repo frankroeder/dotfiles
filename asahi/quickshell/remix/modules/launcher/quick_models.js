@@ -742,6 +742,14 @@ function holdBands(prev, next) {
   return b.length >= a.length ? b.slice() : a.slice()
 }
 
+// The pill's next band: auto, then 5, then 2.4, only through bands this SSID has shown. A band it lacks always failed
+// and reverted, so a pinned 5 GHz on a 5-only name never got back to auto.
+function nextBand(band, choices) {
+  var steps = ["auto"].concat(["5", "2.4"].filter(function(b) { return (choices || []).indexOf(b + " GHz") >= 0 }))
+  var i = steps.indexOf(band || "auto")
+  return i < 0 ? "auto" : steps[(i + 1) % steps.length]
+}
+
 // Show the band pill while a switch is running, while a band is pinned, or when this AP
 // is on more than one band (5 and 2.4, or a 6 GHz name beside one of those).
 function showBandControl(band, choices, busy) {
@@ -1250,6 +1258,7 @@ if (typeof module !== "undefined") {
     ssidBands: ssidBands,
     holdBands: holdBands,
     showBandControl: showBandControl,
+    nextBand: nextBand,
     parsePublicIp: parsePublicIp,
     splitNmcliLine: splitNmcliLine,
     nmcliFields: nmcliFields,
