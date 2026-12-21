@@ -64,6 +64,7 @@ dnf_install_user \
   ImageMagick \
   keychain \
   jq \
+  nmap-ncat \
   libnotify \
   lua \
   make \

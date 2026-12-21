@@ -63,9 +63,11 @@ comp_python() {
   fi
   if have uv; then
     # Run, not `have`: a restic restore leaves the links but not the envs (CACHEDIR.TAG → --exclude-caches); --force replaces them.
-    if ty --version >/dev/null 2>&1; then print_ok "ty already installed"; else uv tool install --force ty@latest; fi
+    # nvim/lsp/ty.lua starts this very file.
+    if "$HOME/.local/bin/ty" --version >/dev/null 2>&1; then print_ok "ty already installed"
+    else uv tool install --force ty@latest || print_error "ty install failed"; fi
     if ipython --version >/dev/null 2>&1; then print_ok "ipython already installed"
-    else uv tool install --force ipython --with matplotlib --with numpy; fi
+    else uv tool install --force ipython --with matplotlib --with numpy || print_error "ipython install failed"; fi
   else
     print_warning "uv not available for Python tool installation"
   fi
@@ -883,12 +885,13 @@ comp_asahi_snapper() {
     fi
     sudo dnf install -y snapper || { print_error "snapper install failed"; exit 1; }
     sudo snapper -c root create-config / || { print_error "snapper create-config root failed"; exit 1; }
-    if [ "$(findmnt -no FSTYPE /home)" = btrfs ] && [ ! -f /etc/snapper/configs/home ]; then
-      sudo snapper -c home create-config /home || { print_error "snapper create-config home failed"; exit 1; }
-    fi
-    sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer \
-      || { print_error "failed to enable snapper timers"; exit 1; }
   fi
+  # Not only beside a new root config: a run that stopped after it passed on the rerun, without snapshots of ~.
+  if [ "$(findmnt -no FSTYPE /home)" = btrfs ] && [ ! -f /etc/snapper/configs/home ]; then
+    sudo snapper -c home create-config /home || { print_error "snapper create-config home failed"; exit 1; }
+  fi
+  sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer \
+    || { print_error "failed to enable snapper timers"; exit 1; }
   sudo snapper -c root set-config TIMELINE_LIMIT_HOURLY=2-6 TIMELINE_LIMIT_DAILY=2-7 TIMELINE_LIMIT_WEEKLY=0-4 \
     TIMELINE_LIMIT_MONTHLY=0 TIMELINE_LIMIT_QUARTERLY=0 TIMELINE_LIMIT_YEARLY=0 NUMBER_LIMIT=2-10 FREE_LIMIT=0.2 \
     || { print_error "snapper set-config root failed"; exit 1; }
