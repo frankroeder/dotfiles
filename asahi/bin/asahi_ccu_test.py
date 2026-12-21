@@ -135,7 +135,7 @@ _home = Path(tempfile.mkdtemp())
 (_home / ".claude_same").mkdir()
 (_home / ".claude_same" / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "t3"}}))
 (_home / ".claude_same" / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "A@x.com"}}))
-eq([p.name for p in ccu.claude_usage.signed_in_dirs(_home)], [".claude", ".claude_robo"],
+eq([p.name for p, _oauth in ccu.claude_usage.signed_in(_home)], [".claude", ".claude_robo"],
    "every .claude* dir with its own email, same email dropped, empty dir dropped")
 eq(ccu.claude_usage.account_email(_home / ".claude"), "a@x.com", "default dir email is ~/.claude.json")
 eq(ccu.claude_usage.account_email(_home / ".claude_robo"), "b@y.com", "other dir email is its .claude.json")
@@ -147,6 +147,24 @@ _two = ccu.expand_claude(_base, [{"id": "claude", "email": "a@x.com"}, {"id": "c
 eq([s["id"] for s in _two], ["grok", "claude", "claude_robo"], "each Claude account is a card")
 eq((_two[1]["tag"], _two[2]["tag"]), ("a", "b"), "chip tags tell the accounts apart")
 eq(_two[1]["label"], "Claude", "account cards keep the Claude name")
+# Costs: each dir's own transcripts, under the id of its card (.claude_empty has none). Sketchybar's one card asks for
+# one account. $HOME moves for both; no network (pricing and the usage request are faked).
+_day = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+for _dir, _tok in ((".claude", 10), (".claude_robo", 7)):
+  (_home / _dir / "projects" / "p").mkdir(parents=True)
+  (_home / _dir / "projects" / "p" / "s.jsonl").write_text(json.dumps({
+    "requestId": _dir, "timestamp": _day, "message": {"role": "assistant", "model": "m", "usage": {"input_tokens": _tok}}}) + "\n")
+_asked: list[str] = []
+_saved = (os.environ["HOME"], ccu.ccu_cost.has_cli, ccu.ccu_cost.cost, ccu.claude_usage.fetch_account)
+os.environ["HOME"] = str(_home)
+ccu.ccu_cost.has_cli = lambda name: name == "claude"
+ccu.ccu_cost.cost = lambda *a: 0.0
+ccu.claude_usage.fetch_account = lambda config, oauth=None: _asked.append(config.name) or {"id": config.name}
+eq({p["id"]: p["total"]["tokens"] for p in ccu.ccu_cost.fetch_cost()["providers"]}, {"claude": 10, "claude_robo": 7},
+   "each account's card has its own token totals")
+ccu.claude_usage.fetch_usage()
+eq(_asked, [".claude"], "one card asks for one account")
+os.environ["HOME"], ccu.ccu_cost.has_cli, ccu.ccu_cost.cost, ccu.claude_usage.fetch_account = _saved
 shutil.rmtree(_home)
 lim = ccu.extra_windows([{"kind": "session", "label": "Session", "used": 40, "reset_unix": now + 3600}])[0]["weekly"]
 eq(ccu.window_name(lim["span"]), "session", "session extra keeps its 5-hour span")

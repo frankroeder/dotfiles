@@ -17,6 +17,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import claude_usage
+
 LITELLM_URL = (
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 )
@@ -270,8 +272,8 @@ def grok_days() -> dict[date, list[float]]:
   return dm
 
 
-def claude_days() -> dict[date, list[float]]:
-  root = Path.home() / ".claude" / "projects"
+def claude_days(config: Path) -> dict[date, list[float]]:
+  root = config / "projects"
   dm: dict[date, list[float]] = {}
   if not root.is_dir():
     return dm
@@ -354,7 +356,11 @@ def fetch_cost() -> dict[str, Any]:
   if has_cli("grok"):
     providers.append({"id": "grok", "label": "Grok", "source": "sessions", **windows(grok_days(), today)})
   if has_cli("claude"):
-    providers.append({"id": "claude", "label": "Claude", "source": "projects", **windows(claude_days(), today)})
+    # One entry per `~/.claude*` dir with transcripts, under the id of its usage card (claude_usage.account_id).
+    for config in claude_usage.config_dirs():
+      aid = claude_usage.account_id(config)
+      if aid == "claude" or (config / "projects").is_dir():
+        providers.append({"id": aid, "label": "Claude", "source": "projects", **windows(claude_days(config), today)})
   if has_cli("codex"):
     providers.append({"id": "codex", "label": "Codex", "source": "rollouts", **windows(codex_days(), today)})
   return {"error": None, "as_of": today.isoformat(), "providers": providers}

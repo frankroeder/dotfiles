@@ -149,10 +149,6 @@ def signed_in(home: Path | None = None) -> list[tuple[Path, dict[str, Any]]]:
   return out
 
 
-def signed_in_dirs(home: Path | None = None) -> list[Path]:
-  return [config for config, _oauth in signed_in(home)]
-
-
 def reset_unix(iso: str | None) -> int | None:
   if not iso:
     return None
@@ -378,14 +374,11 @@ def fetch_accounts_result() -> dict[str, Any]:
 def fetch_usage() -> dict[str, Any]:
   """The `~/.claude` account when it is signed in, else the first other account.
 
-  Sketchybar's one card uses this. asahi-ccu calls `fetch_accounts` and shows each.
+  Sketchybar's one card uses this (one request, not one per account). asahi-ccu calls `fetch_accounts`.
   """
-  accounts = fetch_accounts()
-  for acct in accounts:
-    if acct.get("id") == "claude":
-      return acct
+  accounts = signed_in()   # `~/.claude` first
   if accounts:
-    return accounts[0]
+    return fetch_account(*accounts[0])
   return build_error("no_oauth: Claude Code credentials missing")
 
 
