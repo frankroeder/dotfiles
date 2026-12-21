@@ -23,7 +23,7 @@ Scope {
     if (!r.card) return
     const send = ["notify-send", "-a", "Asahi Battery", "-u", r.card[3], "-i", "battery-alert"]
     // The ask carries no -t: notify-send stops listening at its own timeout while the card pauses on hover (a Low
-    // Power click after 30 s did nothing). It gets the shell's default timeout.
+    // Power click after 30 s did nothing). The shell gives it 30 s (lifeMs).
     if (r.card[0] === "Low battery" && PowerProfiles.profile !== PowerProfile.PowerSaver && !saverAsk.running) {
       saverAsk.command = send.concat(["-A", "saver=Low Power", "-A", "no=Not now", r.card[0], r.card[1] + " Switch to Low Power?"])
       saverAsk.running = true

@@ -119,9 +119,9 @@ relabel filter.
   off 5 → 10 → 20 → 40 s (was every 5 s all lock long, e.g. docked with the lid shut); one that ran out waiting for a
   finger re-arms after 1 s; a key (once per long backoff), the end of the blank (motion / key) or a display arriving
   (`Quickshell.screens`: lid open while docked) tries again at once. Nested with a fake PAM stack (`pam_exec` logging +
-  `pam_deny`): attempts at 0 / 5 / 15 / 35 s, a display added at 38 s → 38 / 43 s. No pause while the displays are
-  off (tried, then dropped in the 2026-11-23 review: a lid-open wake lights the panel without input, so Touch ID stayed
-  off until a key). Displays off 30 s after the last input on the
+  `pam_deny`): attempts at 0 / 5 / 15 / 35 s, a display added at 38 s → 38 / 43 s. Dark displays: nothing re-arms; a key /
+  motion, an arriving display or `asahi-idle wake` (a lid-open wake lights the panel without input: the 2026-11-23 try missed
+  it) starts it again. Displays off 30 s after the last input on the
   lock (`IdleMonitor`, `respectInhibitors: false`, `asahi-dpms off`; idea: omarchy quattro; a key / motion relights, a
   Touch ID unlock in the dark runs `asahi-dpms on`; `LOCK_BLANK_S` for tests; off in demo mode).
   Look rules kept from the 2026-11-18 redesign (his ask: vibrant + see Touch ID work): background = the clip's first
@@ -294,7 +294,7 @@ relabel filter.
   the geometry goes to the FIFO 50 ms after the `asahi-region` layer unmapped, so grim never sees it; the key again =
   cancel, a window / display shot key too); Tab or another chip's key = that chip: it answers empty and runs its capture
   with `ASAHI_SHOT_GEOMETRY`; no `ok` within 2 s = `region cancel <fifo>` (that pick only) + slurp. Over a fullscreen
-  window only it and pinned floating ones (PiP, webcam) are pickable. No hyprpicker freeze. Toasts, the notification
+  window only it, pinned floating ones (PiP, webcam) and dialogs opened over it (`allowedOverFullscreen`) are pickable. No hyprpicker freeze. Toasts, the notification
   sheet, polkit and Touch ID cards are `no_screen_share` (rules.lua, 2026-12-01: a share / recording sees a black box,
   no login code): grim is screencopy, so they are black in our own screenshots too. Super+F10/F11/F12 (window / smart / display),
   Super+mute/vol-/vol+; own keys only, no macOS Cmd+Shift+3/4/5 copies. Clipboard only
@@ -1467,7 +1467,7 @@ relabel filter.
   hover = summary in the hint line. Before: Saver / Balanced / Performance pills in the Battery pane hero (`powerprofilesctl get` on open, `set` on click,
   no polkit prompt for the active session; hidden without the daemon); nothing switches by itself (`low_power_mode` stays `never`:
   his call 12-10); the Low battery card (20 %) asks "Low Power / Not now" (`BatteryAlerts.qml`, `notify-send -A`; the
-  charger restores the profile from before). Bar: yellow dot on the battery glyph = Low Power
+  charger sets Balanced again). Bar: yellow dot on the battery glyph = Low Power
   (`PowerProfiles`, D-Bus, no poll); not measured yet. The rest of
   this note = the converted system before the reinstall: Aurora required `tuned` (active, profile `balanced`: schedutil;
   `tuned-adm active` says "not running" without D-Bus, e.g. sandboxed). Its per-policy `boost=1` gets EINVAL: global

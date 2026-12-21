@@ -176,7 +176,8 @@ Scope {
       property real pressY: 0
       property bool down: false
       readonly property bool dragging: win.down && !Geom.isClick(win.pressX, win.pressY, win.px, win.py)
-      readonly property var hovered: win.dragging ? null : Geom.windowAt(win.rects, win.px, win.py)
+      // Only under the pointer: a screen it left keeps its last px / py.
+      readonly property var hovered: win.dragging || root.pointerWin !== win ? null : Geom.windowAt(win.rects, win.px, win.py)
       readonly property var sel: win.dragging ? Geom.dragRect(win.pressX, win.pressY, win.px, win.py, win.sw, win.sh) : win.hovered
       // The undimmed hole: a window keeps its border in the light.
       readonly property var hole: !win.sel ? ({ x: 0, y: 0, w: 0, h: 0 })

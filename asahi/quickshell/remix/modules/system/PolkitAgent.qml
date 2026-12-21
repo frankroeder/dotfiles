@@ -25,7 +25,6 @@ Scope {
     && root.touchId.st.info.kind === "polkit" ? root.touchId.st : TouchModel.initial()
   // Shut lid: the card does not offer the finger. False until this request's read returns.
   property bool laptopClosed: false
-  property bool lidAgain: false
   readonly property var touchView: {
     if (root.laptopClosed) return {
       orb: "off", tone: "", strong: "",
@@ -38,29 +37,19 @@ Scope {
 
   readonly property var flow: agent.flow
   property var authScreen: null
-  function readLid() {
-    if (!root.flow) return
-    if (lidProc.running) { root.lidAgain = true; return }
-    lidProc.running = true
-  }
   onFlowChanged: {
     root.reveal = false   // a new request, or the end of one (Cancel too)
     root.laptopClosed = false
     if (!flow) return
     const mon = Hyprland.focusedMonitor
     authScreen = (mon && Quickshell.screens.find(s => s.name === mon.name)) || Quickshell.screens[0] || null
-    root.readLid()
+    lidProc.running = true   // one still running (2 s at most) answers for this request too
   }
   Process {
     id: lidProc
     command: [Quickshell.env("HOME") + "/.dotfiles/asahi/bin/asahi-lid-closed"]
     stdout: StdioCollector { id: lidOut; waitForEnd: true }
-    onExited: {
-      root.laptopClosed = String(lidOut.text || "").trim() === "closed"
-      if (!root.lidAgain) return
-      root.lidAgain = false
-      if (root.flow) lidProc.running = true
-    }
+    onExited: root.laptopClosed = String(lidOut.text || "").trim() === "closed"
   }
   property bool wrong: false
   // The eye / Ctrl+R: the typed password in plain text. Masked again on submit, a wrong password and each request.

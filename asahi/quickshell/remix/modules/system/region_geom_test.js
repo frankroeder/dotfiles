@@ -43,6 +43,11 @@ const pip = G.windowRects([{ at: [0, 0], size: [1920, 1080], workspace: { id: 1 
   { at: [100, 100], size: [300, 300], workspace: { id: 1 }, class: "thunar", floating: true }], 1, 0, 0, 1920, 1080);
 check(pip.length === 2 && G.windowAt(pip, 1600, 900).name === "firefox" && G.windowAt(pip, 200, 200).name === "mpv",
   "fullscreen: a pinned floating window over it (PiP) stays pickable, a plain floating one does not");
+const dialog = G.windowRects([{ at: [0, 0], size: [1920, 1080], workspace: { id: 1 }, class: "firefox", fullscreen: 1 },
+  { at: [600, 300], size: [700, 500], workspace: { id: 1 }, class: "chooser", floating: true, allowedOverFullscreen: true },
+  { at: [0, 0], size: [960, 1080], workspace: { id: 1 }, class: "ghostty", allowedOverFullscreen: true }], 1, 0, 0, 1920, 1080);
+check(dialog.length === 2 && G.windowAt(dialog, 700, 400).name === "chooser" && G.windowAt(dialog, 100, 100).name === "firefox",
+  "fullscreen: a dialog opened over it is pickable, a tile never is");
 
 check(same(G.dragRect(300, 200, 100.4, 50.6, 1920, 1080), { x: 100, y: 51, w: 200, h: 149 }), "drag up-left, rounded");
 check(same(G.dragRect(-20, 1000, 50, 1200, 1920, 1080), { x: 0, y: 1000, w: 50, h: 80 }), "drag clipped to the screen");

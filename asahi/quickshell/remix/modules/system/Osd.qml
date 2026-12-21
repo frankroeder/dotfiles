@@ -97,12 +97,14 @@ Scope {
   // At a limit (idea: elifouts' OsdShared, macOS): the keys and the bar wheel ask over IPC after every press, so a key
   // reading equal to the last one with nothing moved between = a press that did nothing. The fill then stretches a few px
   // past its end (up at the top) or its start (down at the bottom) and springs back; a mute flip shakes the glyph once.
-  // Per press, never looping, off under reduceMotion.
+  // Per press, never looping, off under reduceMotion. Only at an end (display: 4 % = its lowest level): a held key's
+  // readings arrive ~100 ms late, the last few all equal, and twitched the bar at mid-level.
   property var lastKey: ({})
   property int nudgeDir: 1
   property real nudge: 0
   function keyed(kind, pct) {
-    if (root.lastKey[kind] === pct && !Style.reduceMotion) { root.nudgeDir = pct >= 50 ? 1 : -1; nudgeAnim.restart() }
+    const atEnd = pct >= 100 || pct <= (kind === "brightness" ? 4 : 0)
+    if (atEnd && root.lastKey[kind] === pct && !Style.reduceMotion) { root.nudgeDir = pct >= 50 ? 1 : -1; nudgeAnim.restart() }
     root.lastKey[kind] = pct
   }
   SequentialAnimation {

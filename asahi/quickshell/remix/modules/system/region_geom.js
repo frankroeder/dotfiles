@@ -8,13 +8,13 @@ var CLICK_PX = 4
 
 // Hyprland clients (ipc objects: at, size, workspace, hidden, fullscreen, class, title) shown on this screen → local
 // rects, clipped to it (sw × sh). `wsId` = the screen's active workspace. A fullscreen / maximized window hides the
-// rest but pinned floating ones (Hyprland draws those over it: PiP, the webcam): only they count (else a click took the
-// hidden tile behind it).
+// rest but the floating ones Hyprland draws over it (pinned: PiP, the webcam; or opened over it, a file chooser:
+// `allowedOverFullscreen`, its renderer's own test): only they count (else a click took the hidden tile behind it).
 function windowRects(clients, wsId, ox, oy, sw, sh) {
   var out = []
   var shown = clients.filter(function (c) { return c && c.at && c.size && !c.hidden && c.workspace && c.workspace.id === wsId })
   if (shown.some(function (c) { return c.fullscreen > 0 }))
-    shown = shown.filter(function (c) { return c.fullscreen > 0 || c.pinned && c.floating })
+    shown = shown.filter(function (c) { return c.fullscreen > 0 || c.floating && (c.pinned || c.allowedOverFullscreen) })
   for (var i = 0; i < shown.length; i++) {
     var c = shown[i]
     var l = Math.max(0, c.at[0] - ox), t = Math.max(0, c.at[1] - oy)

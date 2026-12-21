@@ -1028,7 +1028,8 @@ Scope {
     readonly property int lifeMs: {
       if (!card.entry || card.critical) return 0
       const e = Number(card.entry.expire) || 0
-      const base = card.entry.urgency === 0 ? 5000 : 8000
+      // The low-battery question sends no timeout (BatteryAlerts.qml) and asks only once: as long as the plain card.
+      const base = card.entry.urgency === 0 ? 5000 : card.entry.appName === "Asahi Battery" ? 30000 : 8000
       return Math.min(30000, Math.max(base, e))
     }
     property int remaining: 0

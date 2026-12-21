@@ -90,7 +90,7 @@ ShellRoot {
   // and off again at release and at every lock's start (one left on must not carry into the next lock).
   property real lift: 0
   function xray(on) { Quickshell.execDetached(["hyprctl", "eval", "hl.config({ misc = { session_lock_xray = " + on + " } })"]) }
-  Component.onCompleted: { lock.xray(false); lock.startFingerprint() }
+  Component.onCompleted: { lock.xray(false); lock.screenCount = Quickshell.screens.length; lock.startFingerprint() }
   SequentialAnimation {
     id: liftOff
     PauseAnimation { duration: 250 }                 // the orb's check lands
@@ -148,7 +148,17 @@ ShellRoot {
     fpRetry.stop()
     lock.startFingerprint()
   }
-  Connections { target: Quickshell; function onScreensChanged() { lock.blanked = false; lock.wakeFingerprint() } }
+  // A display that goes lights nothing: only an arrival ends the blank (an unplug left Touch ID re-arming in the dark,
+  // and an unlock then skipped `asahi-dpms on`).
+  property int screenCount: 0
+  Connections {
+    target: Quickshell
+    function onScreensChanged() {
+      const more = Quickshell.screens.length > lock.screenCount
+      lock.screenCount = Quickshell.screens.length
+      if (more) { lock.blanked = false; lock.wakeFingerprint() }
+    }
+  }
   FileView {
     path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-idle-wake"
     watchChanges: true
