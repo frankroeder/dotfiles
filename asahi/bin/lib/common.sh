@@ -131,7 +131,7 @@ edp_scale() {
 # so a pinned x/y overlaps the panel as soon as the scale changes ("Your
 # monitor layout is set up incorrectly ... overlaps with other monitor(s)").
 anchor_offset() {
-  awk -v n="$1" -v s="$2" 'BEGIN { printf "%d", -n / s }'
+  awk -v n="$1" -v s="$2" 'BEGIN { printf "%d", -int(n / s + 0.5) }'   # 3840 / 1.666667 = 2303.9995: cut, it overlapped 1 px
 }
 
 # logind's lid state (Apple SMC switch).

@@ -322,14 +322,14 @@ lg43() {  # width height rate x scale [availableModes]
 }
 lg43 2560 1440 59.951 -2560 1
 run keep HDMI-A-1
-jq -e '.["LG Electronics LG ULTRAFINE 1"] == { key: "1.000@2.000", pos: "-2560x-360", res: "2560x1440@59.951" }' "$tmp/layout.json" >/dev/null \
+jq -e '.["LG Electronics LG ULTRAFINE 1"] == { key: "1.000000@2.000", pos: "-2560x-360", res: "2560x1440@59.951" }' "$tmp/layout.json" >/dev/null \
   || fail_at "keep saves mode, scale and position (got $(cat "$tmp/layout.json"))"
 : >"$kw_log"
 run sync
 grep -q . "$kw_log" && fail_at "sync leaves a live kept mode alone (got $(tr '\n' ' ' <"$kw_log"))"
 lg43 3840 2160 60 -2048 1.875
 run sync
-grep -q 'mode = "2560x1440@59.951", position = "-2560x-360", scale = 1.000, cm = "edid"' "$kw_log" \
+grep -q 'mode = "2560x1440@59.951", position = "-2560x-360", scale = 1.000000, cm = "edid"' "$kw_log" \
   || fail_at "sync brings the kept mode back (got $(tr '\n' ' ' <"$kw_log"))"
 # Another scale since (session file), or another eDP scale: the mode stays, the position is derived from its width.
 mkdir -p "$tmp/scales"
@@ -342,7 +342,7 @@ rm -f "$tmp/scales/HDMI-A-1"
 printf '1.6\n' >"$tmp/scales/eDP-1"
 : >"$kw_log"
 run on
-grep -q 'mode = "2560x1440@59.951", position = "-2560x-360", scale = 1.000,' "$kw_log" \
+grep -q 'mode = "2560x1440@59.951", position = "-2560x-360", scale = 1.000000,' "$kw_log" \
   || fail_at "another eDP scale keeps the mode and its scale (got $(tr '\n' ' ' <"$kw_log"))"
 rm -f "$tmp/scales/eDP-1"
 # Same size and scale, another rate.
@@ -358,8 +358,32 @@ run keep HDMI-A-1
 lg43 3840 2160 60 0 1.875 '["3840x2160@60.00Hz"]'
 : >"$kw_log"
 run on
-grep -q 'mode = "3840x2160@60.000"' "$kw_log" || fail_at "a mode the sink lacks is not forced (got $(tr '\n' ' ' <"$kw_log"))"
+grep -q 'mode = "3840x2160@60.000", position = "-2048x-360", scale = 1.875,' "$kw_log" \
+  || fail_at "a mode the sink lacks is not forced, nor its scale and position (got $(tr '\n' ' ' <"$kw_log"))"
+# The size at another rate only: not that mode either (Hyprland would try the kept rate as a custom modeline).
+lg43 2560 1440 143.973 -2560 1
+run keep HDMI-A-1
+lg43 3840 2160 60 0 1.875 '["3840x2160@60.00Hz","2560x1440@59.95Hz"]'
+: >"$kw_log"
+run on
+grep -q 'mode = "3840x2160@60.000", position = "-2048x-360", scale = 1.875,' "$kw_log" \
+  || fail_at "a rate the sink lacks is not forced (got $(tr '\n' ' ' <"$kw_log"))"
+# Arranged on that mode: the position holds, the mode pick goes.
+run save HDMI-A-1 100x200
+jq -e '.["LG Electronics LG ULTRAFINE 1"] == { key: "1.875000@2.000", pos: "100x200" }' "$tmp/layout.json" >/dev/null \
+  || fail_at "a position kept on another mode drops the pick (got $(cat "$tmp/layout.json"))"
+# A scale that does not divide in decimals: the right edge meets eDP-1, no 1 px overlap, also from the stored key.
+lg43 3840 2160 30 -2304 1.666667
+run keep HDMI-A-1
+printf '1.6\n' >"$tmp/scales/eDP-1"
+: >"$kw_log"
+run on
+grep -q 'mode = "3840x2160@30", position = "-2304x-360", scale = 1.666667,' "$kw_log" \
+  || fail_at "1.666667 lands on eDP-1's edge (got $(tr '\n' ' ' <"$kw_log"))"
+rm -f "$tmp/scales/eDP-1"
+printf '2\n' >"$tmp/scales/HDMI-A-1"
 run reset HDMI-A-1
+[ -e "$tmp/scales/HDMI-A-1" ] && fail_at "reset drops the scale picked with the mode"
 jq -e '. == {}' "$tmp/layout.json" >/dev/null || fail_at "reset drops the kept mode (got $(cat "$tmp/layout.json"))"
 lg43 3840 2160 60 0 1.875
 sed -i 's/"name":"HDMI-A-1","disabled":false/"name":"HDMI-A-1","disabled":true/' "$mon_json"

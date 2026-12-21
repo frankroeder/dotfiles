@@ -92,7 +92,8 @@ dell_fields() {
   printf 'mode = "%s", position = "%sx%s", scale = %s' "$mode" "$x" "$y" "$1"
 }
 
-# "scale mode" of a mode pick kept in the Displays pane, while the sink still offers that size.
+# "scale mode" of a mode pick kept in the Displays pane, while the sink still offers it: size and rate (± 1 Hz).
+# Another cable can offer the size at 60 Hz only, and Hyprland tries a rate no mode has as a custom modeline.
 kept_res() {
   [ -s "$layout_file" ] || return 0
   local desc kept res modes
@@ -102,7 +103,8 @@ kept_res() {
   [[ "$kept" =~ ^[0-9.]+\ [0-9]+x[0-9]+@[0-9.]+$ ]] || return 0
   res="${kept#* }"
   modes="$(hypr_json | jq -r --arg n "$name" '.[] | select(.name == $n) | (.availableModes // [])[]?')"
-  if has_res "${res%%@*}@" "$modes"; then printf '%s' "$kept"; fi
+  if [ -z "$modes" ] || awk -F '[@H]' -v size="${res%%@*}" -v rate="${res#*@}" \
+    '$1 == size && $2 - rate < 1 && rate - $2 < 1 { ok = 1 } END { exit !ok }' <<<"$modes"; then printf '%s' "$kept"; fi
 }
 
 derived_fields() {
@@ -145,21 +147,22 @@ sink_desc() {
 }
 
 layout_key() {
-  awk -v h="$1" -v e="$(edp_scale)" 'BEGIN { printf "%.3f@%.3f", h, e }'
+  awk -v h="$1" -v e="$(edp_scale)" 'BEGIN { printf "%.6f@%.3f", h, e }'   # 1.067 for 1.066667 put a 3840 px screen 1 px off
 }
 
 # "outputScale pos" for this sink when the entry was kept at the current eDP
 # scale. Empty when none. The output scale lives in the key: a reload that
 # only knows the monitors.lua default (Dell 1.25) must not apply that
-# default's x to a scale-1 panel (2560px at x=-2048 overlaps eDP-1).
+# default's x to a scale-1 panel (2560px at x=-2048 overlaps eDP-1). An entry kept with a mode only holds
+# while that mode comes back ($1 = kept_res): its scale and x on the panel's own mode overlapped eDP-1.
 saved_entry() {
   [ -s "$layout_file" ] || return 0
   local desc edp
   desc="$(sink_desc)"
   [ -n "$desc" ] || return 0
   edp="$(edp_scale)"
-  jq -r --arg d "$desc" --arg e "$edp" '
-    .[$d] | select(type == "object" and .key != null and .pos != null)
+  jq -r --arg d "$desc" --arg e "$edp" --arg res "$1" '
+    .[$d] | select(type == "object" and .key != null and .pos != null and (.res == null or $res != ""))
     | (.key | split("@")) as $p
     | select($p | length == 2)
     | select((($p[1] | tonumber) - ($e | tonumber) | fabs) < 0.02)
@@ -171,7 +174,7 @@ layout_fields() {
   local fields entry es ep file_scale
   fields="$(derived_fields)"
   file_scale="$(saved_scale "$name")"
-  entry="$(saved_entry)"
+  entry="$(saved_entry "$(kept_res)")"
   if [[ "$entry" =~ ^([0-9.]+)[[:space:]]+(-?[0-9]+x-?[0-9]+)$ ]]; then
     es="${BASH_REMATCH[1]}"
     ep="${BASH_REMATCH[2]}"
@@ -204,12 +207,15 @@ sink_desc_or_die() {
   printf '%s' "$desc"
 }
 
+# A position kept while another mode than the kept one is live: that mode goes, the position was arranged without it.
 save_layout() {
-  local pos="$1" desc scale
+  local pos="$1" desc scale size
   [[ "$pos" =~ ^-?[0-9]+x-?[0-9]+$ ]] || { echo "bad position: $pos" >&2; exit 1; }
   desc="$(sink_desc_or_die)"
   scale="$(hypr_json | jq -r --arg n "$name" '.[] | select(.name == $n) | .scale')"
-  edit_layout --arg d "$desc" --arg k "$(layout_key "$scale")" --arg p "$pos" '.[$d] = ((.[$d] // {}) + { key: $k, pos: $p })'
+  size="$(hypr_json | jq -r --arg n "$name" '.[] | select(.name == $n) | "\(.width)x\(.height)@"')"
+  edit_layout --arg d "$desc" --arg k "$(layout_key "$scale")" --arg p "$pos" --arg s "$size" '.[$d] = ((.[$d] // {}) + { key: $k, pos: $p }
+    | if (.res // $s) | startswith($s) then . else del(.res) end)'
 }
 
 # A mode pick's Keep: the live mode, scale and position.
@@ -224,10 +230,16 @@ keep_res() {
     '.[$d] = ((.[$d] // {}) + { key: $k, pos: $p, res: $r })'
 }
 
-# Drops the kept position and mode pick; the remembered mode (DisplayPrompt) stays.
+# Drops the kept position and mode pick; the remembered mode (DisplayPrompt) stays. A mode pick's session scale goes
+# with it (it was picked for that mode: 4K came back at 1440p's scale 2 until logout).
 reset_layout() {
   [ -s "$layout_file" ] || return 0
-  edit_layout --arg d "$(sink_desc)" 'if .[$d].mode? then .[$d] = { mode: .[$d].mode } else del(.[$d]) end'
+  local desc
+  desc="$(sink_desc)"
+  if jq -e --arg d "$desc" '.[$d].res? != null' "$layout_file" >/dev/null 2>&1; then
+    rm -f "${ASAHI_SCALE_DIR:-$(runtime_dir)/asahi-monitor-scale}/$name"
+  fi
+  edit_layout --arg d "$desc" 'if .[$d].mode? then .[$d] = { mode: .[$d].mode } else del(.[$d]) end'
 }
 
 # The new-display prompt's choice for this screen, beside its kept position. The key is the EDID
