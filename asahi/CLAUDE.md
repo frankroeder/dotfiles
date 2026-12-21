@@ -123,7 +123,8 @@ relabel filter.
   motion, an arriving display or `asahi-idle wake` (a lid-open wake lights the panel without input: the 2026-11-23 try missed
   it) starts it again. Displays off 30 s after the last input on the
   lock (`IdleMonitor`, `respectInhibitors: false`, `asahi-dpms off`; idea: omarchy quattro; a key / motion relights, a
-  Touch ID unlock in the dark runs `asahi-dpms on`; `LOCK_BLANK_S` for tests; off in demo mode).
+  Touch ID unlock in the dark runs `asahi-dpms on`; `LOCK_BLANK_S` for tests; off in demo mode); lit again without input (lid
+  opened after a dark lock slept, a display arriving) it goes dark after the same 30 s: no new idle period starts by itself.
   Look rules kept from the 2026-11-18 redesign (his ask: vibrant + see Touch ID work): background = the clip's first
   frame, sharp (a blurred / saturated copy was rejected); **no glow** ("blurry green fog"); accents =
   `lock_accents()` (the wallpaper accent pushed vivid: dark L ≥ 0.74, light ≤ 0.55, + its +40° neighbour) →
@@ -188,9 +189,10 @@ relabel filter.
   An eDP-1 scale change from the pane runs `asahi-monitor-scale place` (externals re-placed like Super+Ctrl+±; before,
   DP-1 kept its old x and overlapped). Keep → `asahi-hdmi save` →
   `~/.local/state/asahi/monitor-layout.json` (per sink desc + scales; `layout_fields` prefers it); Keep on a mode pick →
-  `asahi-hdmi keep` (`res` beside it: used at any eDP scale while the sink offers it; before, only the new scale survived a
-  reload, on the default mode; eDP-1's pick lasts until the reload); Extend →
-  `asahi-hdmi reset` + reload. No primary display; eDP-1 = mirror source + 0,0 anchor. USB-C `DP-n` are gated like
+  `asahi-hdmi keep` (`res` beside it: used at any eDP scale while the sink offers that size **and** rate ± 1 Hz — another
+  cable: 4K at 60 only —, else the entry's scale and position are ignored with it: applied to the panel's own mode they
+  overlapped eDP-1; before, only the new scale survived a reload, on the default mode; eDP-1's pick lasts until the
+  reload); Extend → `asahi-hdmi reset` (drops a kept mode's session scale too) + reload. No primary display; eDP-1 = mirror source + 0,0 anchor. USB-C `DP-n` are gated like
   HDMI-A-1 (`gated` list in `monitors.lua`; last named rule wins: reverse scan). Aurora's DTB gives each USB-C port its
   own output: DP-1..3 (expected Left Back / Left Front / Right — check per port), DP-4..6 = a dock's second stream;
   fairydust's DTB had one (DP-1, Left Front). `asahi-hdmi added`/`sync` enable after the settle (gen file per
@@ -452,7 +454,8 @@ relabel filter.
   So: < 1e6 s for all; Chromium's (`.chromium.` bus name) only once held still 12 s of playback (`lengthHeld`) and the
   clock restarted at the track change (`clockRanOn`); others at once. Firefox usually lacks length → placeholder. Seek
   holds target 1 s (no jump back). Items stay `visible` in a hidden PopupWindow: gate per-frame work on the window
-  (`WavySeekBar.live: root.visible`; else repainted while closed, +1.4 % CPU). IPC `media panel` → focused screen
+  (`WavySeekBar.live: root.visible`; else repainted while closed, +1.4 % CPU). Title / artist / album / cover come from
+  `Players.shown*` (held ≤ 1.5 s: Chromium blanks its metadata between tracks), never from `active` directly. IPC `media panel` → focused screen
   (`mediaPanelRequested` → `BarHost.requestPanel`). Rounded content needs `ClippingRectangle` (`clip` is rectangular).
   Lyrics strip (`services/Lyrics.qml`; Apple Music player, record title + artist = MPRIS ones): 3 fixed rows under the
   row, kept through a track change (no jump), gone for a track without lyrics; opens / closes on the 200 ms effects curve
@@ -466,7 +469,7 @@ relabel filter.
   `extension/clock.js` feeds MusicKit's per-track clock to Media Session. Linked into `~/.local/bin` (session PATH
   lacks `asahi/bin`). Shuffle / love / library bridge dropped (too much code). Lyrics: `extension/lyrics.js` (MAIN)
   fetches once per track through MusicKit's own client (`mk.api.music` `/v1/catalog/<sf>/songs/<catalog id>/syllable-lyrics`
-  first for word timings, else `lyrics`; the syllable answer stands in when `lyrics` fails), TTML → `{t, e, text, words}`
+  first for word timings, else `lyrics`; the syllable answer stands in when `lyrics` fails; both failed = again after 10 and 20 s), TTML → `{t, e, text, words}`
   lines (the host must pass `e` + `words`: without `e` only the intro break shows) → `relay.js` → `background.js` (`sendNativeMessage`, one-shot) →
   `asahi-apple-music-lyrics` → `$XDG_RUNTIME_DIR/asahi-apple-music-lyrics.json` (a record per track, no lines = none).
   The launcher rewrites `<profile>/NativeMessagingHosts/asahi.apple_music_lyrics.json` each run; manifest `key` pins
@@ -702,7 +705,8 @@ relabel filter.
   Super+Alt+R toggles `RecordPanel`; REC chip only while recording (click = panel, right-click = stop).
   `Recorder` singleton runs `asahi-cmd-record status --json` at start, on the script's `ipc call recording refresh`,
   1 s while recording; idle nothing polls. Webcam and camera-only takes record default source; screen takes default
-  sink's monitor (wf-recorder: one device; camera-only = ffmpeg). No pause (wf-recorder exits on SIGUSR1). Stop = SIGINT, SIGKILL only after 15 s (MP4
+  sink's monitor (wf-recorder: one device; camera-only = ffmpeg). The chip's mic level shows only when the take itself
+  records the mic (`mic` in the status, `Recorder.mic`), not for a call beside a system-audio take. No pause (wf-recorder exits on SIGUSR1). Stop = SIGINT, SIGKILL only after 15 s (MP4
   index written last), then detached `asahi-cmd-record finish <file>` (omarchy; stop clears the file marker: a later
   stop of a foreign wf-recorder (`pgrep` fallback) finished the old take again): unreadable file → critical card; else
   audio's first 0.4 s muted + loudnorm -14 LUFS (AAC 48k: loudnorm runs at 192k), video copied (no 0.1 s trim: needs a
@@ -716,7 +720,8 @@ relabel filter.
   "Obsoleting packages" are not updates. New query first stops a busy one (`running = true` on a busy Process delivers
   old rows). quickshell excluded on lionheartp copr (`dnf.sh` setopt; Upgrade all installed its build). Install /
   remove / upgrade: Ghostty via `asahi-launch-tui`, `ASAHI_TUI_WAIT=1` (`--wait-after-command`: result stays
-  readable). Crashing query still prints `{error, packages: []}` (EXIT trap). Test: `asahi/bin/asahi_pkg_test.sh`.
+  readable). Upgrade asks and downloads first, then installs exactly that set (`dnf -C upgrade -y`) under the sleep
+  block: an unanswered question inside it kept a shut laptop awake. Crashing query still prints `{error, packages: []}` (EXIT trap). Test: `asahi/bin/asahi_pkg_test.sh`.
   `dnf.sh` brings node + luac (for `make test-asahi`). After an upgrade (tui-upgrade,
   tui-flatpak-update, the `update` autoload) `qs ipc call updates refresh` re-checks at once (the icon stayed lit up to
   30 min). Flatpaks (idea: hyprconf): `updates` appends `flatpak
@@ -757,7 +762,9 @@ relabel filter.
 - **Encrypted USB drives** (round 6, omarchy #20099): Storage pane rows of a `crypto_LUKS` partition read "Encrypted" +
   Unlock → passphrase field in the row → `asahi-usb-storage unlock <part>` (passphrase on stdin, `udisksctl unlock
   --key-file /dev/stdin`, never argv), then the cleartext device mounts; Lock / Eject lock it again; a wrong passphrase
-  keeps the field (cleared) + the pane's red line. Test: `asahi/bin/asahi_usb_storage_test.sh`.
+  keeps the field (cleared) + the pane's red line. Every action runs in `LauncherWindow.usbAction`, not in the pane (a
+  tile switch destroys the pane and killed an eject between unmount and power-off); a failure nobody sees = a "Storage"
+  card. Test: `asahi/bin/asahi_usb_storage_test.sh`.
 - **Wallpaper**: one picker, `WallpaperManager` (Super+Shift+W); `ipc: "wallpaper"` + `wallpaper: true` in
   `quickDeckHidden` (not a Quick tile; search finds it). `WallpaperCarousel`: ←/→, Ctrl+h/l, wheel select; ⏎ applies,
   Esc restores. Live preview **opt-in** (`WallpaperService.liveMode`, default off; Shift / Shift+←/→ / Live chip);
@@ -765,7 +772,8 @@ relabel filter.
   = one queued `apply`. Wheel accumulates to 120. Colors: cached thumbs → `wallpaper_colors.js`; filter
   `WallpaperService.arranged(query)`. Test: `wallpaper_colors_test.js`. ⏎ holds the picker for the cut
   (`holdForCut` → `WallpaperService.introHold`: the intro clip starts when the picker is gone, its first second used to
-  play under it). `SlantCut.arrive` for the picture already sweeping goes on; it restarted from zero.
+  play under it; `introHold` = the picker's output name, "" = none: the other outputs show their own cut meanwhile).
+  `SlantCut.arrive` for the picture already sweeping goes on; it restarted from zero.
 - **Background intros** (omarchy): `modules/wallpaper/WallpaperIntro.qml` plays `<wallpaper dir>/intros/<stem>.mp4`
   once on every output (one `MediaPlayer` per output; Bottom layer `asahi-wall-intro`, above hyprpaper, below windows;
   muted; span on = each output its slice of one canvas, `wallpaper_intro_geom.js`, node-tested against
@@ -1226,7 +1234,8 @@ relabel filter.
   600 s, lock + off 900 s, no saver; the focused window on an external display: no step (projecting; not just any
   external on: docked, a laptop-side fullscreen still locks). Saver / dim fire at their own threshold only (a later
   listener must not dim twice).
-  **No idle sleep** (`off` = lock + display off, then waits for input; sleep = lid, power key, menu / bind).
+  **No idle sleep** (`off` = lock + display off, then waits for input; sleep = lid, power key, menu / bind). That wait ends with
+  Hyprland: left over it held the lock file, and the next session's first `off` neither locked nor went dark.
   **Claude Code at work** holds nothing (idle, lock, lid as usual; the agent runs on behind the lock): Claude Code hooks in
   `~/.claude/settings.json` (shared with macOS: each guarded `[ -x …/asahi-claude-activity ] && … || true`) run
   `asahi-claude-activity` — UserPromptSubmit / Pre- / PostToolUse touch `$XDG_RUNTIME_DIR/claude-activity/<session_id>`
@@ -1536,7 +1545,7 @@ relabel filter.
   `up` always fails) → the pane's pill and the toast's Reconnect (IPC `launcher vpnSignIn <uuid>`) open the Wi-Fi
   passphrase card in VPN mode (username + password) → `asahi-vpn-openconnect` (`openconnect --authenticate`, password
   on stdin, then `nmcli … passwd-file` on a pipe; exit 2 = refused → the card again with the server's line; username
-  saved as `vpn.user-name`). `tuhhvpn` in a terminal only while no profile exists. Test `asahi/bin/asahi_vpn_openconnect_test.sh`.
+  saved as `vpn.user-name`; the pane gone = a failure is a "Network" card). `tuhhvpn` in a terminal only while no profile exists. Test `asahi/bin/asahi_vpn_openconnect_test.sh`.
 - **Default apps**: `asahi/mimeapps.list` sends text, Markdown, JSON, YAML, TOML, Python, shell and logs to
   `asahi-nvim.desktop` (`asahi-launch-tui nvim %F`: Neovim in a Ghostty window with the shell's environment;
   `nvim.desktop` is Terminal=true and nothing runs it in a terminal); text/plain went to LibreOffice Writer before (by accident).
