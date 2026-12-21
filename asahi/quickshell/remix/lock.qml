@@ -70,7 +70,8 @@ ShellRoot {
     lock.touch = { orb: "match", tone: "ok", strong: "Unlocked", hint: "" }
     console.warn("Unlocked, exiting!")
     if (fpPam.active) fpPam.abort()
-    if (lock.blanked) Quickshell.execDetached([lock.dpms, "on"])   // Touch ID in the dark: light up for the desktop
+    // Touch ID in the dark: light up for the desktop. Always: an arriving display ends `blanked`, not the other one's dark.
+    if (!lock.demo) Quickshell.execDetached([lock.dpms, "on"])
     // ⌃↩, or ⌃ held as the finger lands (idea: end-4's coffee unlock): stay awake, only after PAM said yes. An hour,
     // not open-ended: a forgotten one still lets the idle lock come back (the bar's cup counts it down). A card says so
     // once the lock is gone; its button turns it off.
@@ -106,15 +107,23 @@ ShellRoot {
   readonly property string dpms: Quickshell.env("HOME") + "/.dotfiles/asahi/bin/asahi-dpms"
   readonly property string stayAwake: Quickshell.env("HOME") + "/.dotfiles/asahi/bin/asahi-stay-awake"
   property bool blanked: false
+  function blank() { lock.blanked = true; Quickshell.execDetached([lock.dpms, "off"]) }
   IdleMonitor {
+    id: idleMon
     enabled: !lock.demo && lock.phase !== "ok"
     timeout: Number(Quickshell.env("LOCK_BLANK_S")) || 30
     respectInhibitors: false   // a video's idle inhibitor must not keep a locked screen lit
     onIsIdleChanged: {
-      lock.blanked = isIdle
-      if (isIdle) Quickshell.execDetached([lock.dpms, "off"])
-      else lock.wakeFingerprint()
+      if (isIdle) lock.blank()
+      else { lock.blanked = false; lock.wakeFingerprint() }
     }
+  }
+  // Lit without input (a lid opened after a dark lock slept, a display plugged in): no new idle period starts, and
+  // hypridle's steps are spent too, so the lock stayed lit until a key.
+  Timer {
+    interval: idleMon.timeout * 1000
+    running: idleMon.enabled && idleMon.isIdle && !lock.blanked
+    onTriggered: lock.blank()
   }
 
   PamContext {

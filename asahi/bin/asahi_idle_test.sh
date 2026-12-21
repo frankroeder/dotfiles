@@ -33,7 +33,7 @@ done
 printf '#!/bin/sh\n[ -e "$XDG_RUNTIME_DIR/clamshell" ]\n' >"$bin/asahi-clamshell"
 printf '#!/bin/sh\n[ -e "$XDG_RUNTIME_DIR/stay-awake" ]\n' >"$bin/asahi-stay-awake"
 
-printf '#!/bin/sh\nif [ "$1" = activewindow ]; then printf "%%s\\n" "${FAKE_ACTIVE:-null}"; elif [ "$1" = clients ]; then printf "%%s\\n" "${FAKE_CLIENTS:-[]}"; else printf "%%s\\n" "$FAKE_MON"; fi\n' >"$fake/hyprctl"
+printf '#!/bin/sh\n[ ! -e "$XDG_RUNTIME_DIR/hypr-dead" ] || exit 4\nif [ "$1" = activewindow ]; then printf "%%s\\n" "${FAKE_ACTIVE:-null}"; elif [ "$1" = clients ]; then printf "%%s\\n" "${FAKE_CLIENTS:-[]}"; else printf "%%s\\n" "$FAKE_MON"; fi\n' >"$fake/hyprctl"
 printf '#!/bin/sh\necho "b $FAKE_LID"\n' >"$fake/busctl"
 printf '#!/bin/sh\n[ "${FAKE_LOCKED:-1}" = 1 ]\n' >"$fake/pgrep"
 printf '#!/bin/sh\necho "loginctl $*" >>"$CALLS"\n' >"$fake/loginctl"
@@ -150,6 +150,12 @@ grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'asahi-idle-brightness dim' "$CAL
 FAKE_LOCKED=0 idle at 300
 grep -q 'loginctl lock-session' "$CALLS" && grep -q 'asahi-dpms off' "$CALLS" && ! grep -q 'systemctl suspend' "$CALLS" \
   && pass "battery: off locks and darkens, no idle sleep" || fail_at "battery off: $(cat "$CALLS")"
+# Hyprland dies while the display is dark: the loop ends without a wake (it kept the lock file into the next session).
+printf '#!/bin/sh\ntouch "$XDG_RUNTIME_DIR/hypr-dead"\n' >"$run/on-sleep-5" && chmod +x "$run/on-sleep-5"
+FAKE_LOCKED=0 idle at 300
+grep -q 'off ends: no Hyprland' "$idle_log" && ! grep -q 'asahi-dpms on' "$CALLS" && [ "$(grep -cx 5 "$run/sleeps")" = 1 ] \
+  && pass "a dead Hyprland ends the off loop" || fail_at "dead Hyprland: $(cat "$CALLS") $(grep -cx 5 "$run/sleeps") waits"
+rm -f "$run/on-sleep-5" "$run/hypr-dead"
 
 # A fullscreen window (he may be watching): no saver, dim at 10 min, lock + off at 15, on both sources; under the lock the
 # usual steps; on an external display nothing at all.

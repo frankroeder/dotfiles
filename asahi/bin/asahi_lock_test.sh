@@ -134,8 +134,9 @@ else
   fail_at "lock review guards"
 fi
 if grep -q 'respectInhibitors: false' "$lockqml" && grep -q 'execDetached(\[lock.dpms, "off"\])' "$lockqml" \
-  && grep -q 'if (lock.blanked) Quickshell.execDetached(\[lock.dpms, "on"\])' "$lockqml"; then
-  pass "lock: displays off after 30 s idle (video inhibitors ignored), back on for a Touch ID unlock in the dark"
+  && grep -q 'if (!lock.demo) Quickshell.execDetached(\[lock.dpms, "on"\])' "$lockqml" \
+  && grep -q 'running: idleMon.enabled && idleMon.isIdle && !lock.blanked' "$lockqml"; then
+  pass "lock: displays off after 30 s idle (video inhibitors ignored), again after a wake without input, on at every unlock"
 else
   fail_at "lock idle blank"
 fi

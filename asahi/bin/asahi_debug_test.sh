@@ -358,6 +358,9 @@ got="$(dbg_status failed-units) $(dbg_status disk-root)"
 sa="$diag/etc/pam.d/system-auth"
 fp='auth sufficient pam_fprintd.so'
 gate='auth [success=1 default=ignore] pam_exec.so quiet'
+mkdir -p "$diag/usr/local/libexec" "$diag/home/ada/.dotfiles/asahi/bin"
+root_gate="$diag/usr/local/libexec/asahi-lid-closed"
+for f in "$root_gate" "$diag/home/ada/.dotfiles/asahi/bin/asahi-lid-closed"; do : >"$f"; chmod 555 "$f"; done
 got=""
 for lines in 'auth sufficient pam_unix.so' "$fp" "$gate /home/ada/.dotfiles/asahi/bin/asahi-lid-closed
 $fp" "$gate quiet_log /usr/local/libexec/asahi-lid-closed
@@ -365,8 +368,10 @@ $fp"; do
   printf '%s\n' "$lines" >"$sa"
   got+="[$(dbg_status lid-gate)]"
 done
+if [ "$(id -u)" != 0 ]; then chmod 755 "$root_gate"; got+="[$(dbg_status lid-gate)]"; else got+="[FAIL]"; fi
+rm -f "$root_gate"; got+="[$(dbg_status lid-gate)]"
 rm -f "$sa"
-[ "$got" = "[][WARN][FAIL][PASS]" ] && pass "lid gate: missing warns, a user-writable one fails" || fail_at "lid gate (got $got)"
+[ "$got" = "[][WARN][FAIL][PASS][FAIL][WARN]" ] && pass "lid gate: missing warns, a user-writable one fails" || fail_at "lid gate (got $got)"
 
 # Session rows: gnome-keyring + default alias + portal matching the theme + clean Hyprland config PASS; ksecretd, no alias,
 # a stale portal, a config error WARN; no owner stops at secret-service; deprecated keys WARN; no Hyprland SKIP.

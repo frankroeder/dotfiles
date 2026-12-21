@@ -250,7 +250,6 @@ trap 'rm -f "$started"; [ "$step" = off ] && rm -f "$locking" || true' EXIT
 woke() { [ "$stamp" -nt "$started" ]; }
 
 if [ "$step" != off ] && lock_running; then log "locked: $step goes dark (off)"; step=off; fi
-display_lit() { hyprctl monitors -j 2>/dev/null | jq -e 'any(.[]; .dpmsStatus)' >/dev/null; }
 
 case "$step" in
   saver)
@@ -281,8 +280,10 @@ case "$step" in
     "$bin/asahi-dpms" off
     sleep 1
     # No idle sleep: real input relights the panel (key_press_enables_dpms); watch for that (or a wake), undo the rest.
+    # Hyprland gone (crash, logout): the loop ends, else it held the lock file and the next session's first off did nothing.
     while ! woke; do
-      if display_lit; then log "input relit display"; wake; exit 0; fi
+      mons="$(hyprctl monitors -j 2>/dev/null)" || { log "off ends: no Hyprland"; exit 0; }
+      if jq -e 'any(.[]; .dpmsStatus)' <<<"$mons" >/dev/null 2>&1; then log "input relit display"; wake; exit 0; fi
       sleep 5
     done
     ;;

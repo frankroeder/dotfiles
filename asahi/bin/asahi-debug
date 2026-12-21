@@ -579,7 +579,9 @@ check_lid_gate() {
   gate=$(sed -n 's/^auth.*pam_exec\.so.* \(\/[^ ]*asahi-lid-closed\).*/\1/p' "$sa" | head -n 1)
   if [[ -z $gate ]]; then
     record WARN lid-gate "a shut lid still waits for the finger (./install.sh asahi-touchid)"
-  elif [[ $gate != /usr/local/libexec/* ]]; then
+  elif [[ ! -x $(diag_path "$gate") ]]; then
+    record WARN lid-gate "$gate is missing: a shut lid still waits for the finger (./install.sh asahi-touchid)"
+  elif [[ $gate != /usr/local/libexec/* ]] || { ((EUID != 0)) && [[ -w $(diag_path "$gate") ]]; }; then
     record FAIL lid-gate "PAM runs $gate as root, and you can write it: ./install.sh asahi-touchid"
   else
     record PASS lid-gate "a shut lid skips Touch ID ($gate)"

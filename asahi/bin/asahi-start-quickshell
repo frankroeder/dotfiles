@@ -21,15 +21,14 @@ modules=(
 note() { printf '%s %s\n' "$(date +%T)" "$*" >>"$log"; }
 
 if [ "${1:-}" = keep ]; then
-  crashes=0
+  crashes=()   # when ($SECONDS)
   while :; do
-    began=$SECONDS
     qs -n --no-detailed-logs -c "$2"
     rc=$?
     case $rc in 132 | 133 | 134 | 135 | 136 | 139) ;; *) exit 0 ;; esac   # ILL TRAP ABRT BUS FPE SEGV
-    if ((SECONDS - began < 60)); then crashes=$((crashes + 1)); else crashes=1; fi
+    crashes+=("$SECONDS")
     note "$2 crashed (signal $((rc - 128)))"
-    if ((crashes >= 3)); then
+    if ((${#crashes[@]} >= 3 && SECONDS - crashes[-3] < 60)); then
       hyprctl notify 3 15000 0 "Quickshell ($2) keeps crashing, not restarted: Super+Ctrl+Alt+W" >/dev/null 2>&1
       exit 1
     fi
