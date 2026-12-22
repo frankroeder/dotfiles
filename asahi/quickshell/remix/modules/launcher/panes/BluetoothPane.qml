@@ -321,21 +321,22 @@ Item {
   }
   readonly property string headStatus: {
     if (btPowerBusy) return t(btPowerProc.target === "on" ? "turningOn" : "turningOff")
-    if (!btOn) return t("btOffHint")
+    if (!btOn) return ""   // the empty state below says it
     if (!mon.updated) return t("looking")
     const known = btRows.filter(r => r.connected || r.paired || r.wired)
     const parts = [t("connectedOf", [known.filter(r => r.connected).length, known.length])]
+    if (mapLinks.length) return parts[0]   // the map below names the adapter and each dongle
     const nr = (mon.receivers || []).length
     if (nr) parts.push(I18n.trn(lang, "receiversN", nr, [nr]))
     const a = (mon.adapters || [])[0]
     if (a) parts.push(t(a.builtin ? "btBuiltin" : "btDongle") + (a.vendor ? " · " + a.vendor : ""))
     return parts.join(" · ")
   }
-  // Second header line (upstream's hero detail): lowest battery, missing access.
+  // Second header line: the weakest battery once it is low (its row shows it anyway, maybe below the fold), missing access.
   readonly property string headDetail: {
     const parts = []
     const low = mon.lowest
-    if (low && low.percent < 100) parts.push(t("lowestBattery", [low.percent]) + " · " + low.name)
+    if (low && mon.alert && mon.alert.state !== "ok") parts.push(t("lowestBattery", [low.percent]) + " · " + low.name)
     if (mon.phase === "permission" || (mon.denied || []).length) parts.push(t("accessNeeded"))
     return parts.join(" · ")
   }
@@ -519,7 +520,7 @@ Item {
             font.family: root.uiSans; font.pixelSize: root.fontPx(17); font.weight: Font.DemiBold; elide: Text.ElideRight
             font.variableAxes: Style.opsz(root.fontPx(17))
           }
-          Secondary { Layout.fillWidth: true; text: quickBtRoot.headStatus; font.pixelSize: root.fontPx(11) }
+          Secondary { Layout.fillWidth: true; visible: text !== ""; text: quickBtRoot.headStatus; font.pixelSize: root.fontPx(11) }
           Secondary {
             Layout.fillWidth: true; visible: text !== ""; text: quickBtRoot.headDetail; font.pixelSize: root.fontPx(10)
             color: quickBtRoot.stateColor(Services.BtMonitor.alert.state)
@@ -545,17 +546,9 @@ Item {
           tone: quickBtRoot.settingsOpen ? Style.m3primary : Style.m3onSurfaceVariant
           onClicked: quickBtRoot.settingsOpen = !quickBtRoot.settingsOpen
         }
-        Row {
-          spacing: 8
-          Secondary {
-            text: quickBtRoot.t(quickBtRoot.btOn ? "btOn" : "btOffState")
-            font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter
-          }
-          Menu.MenuSwitch {
-            anchors.verticalCenter: parent.verticalCenter
-            checked: quickBtRoot.btOn; locked: quickBtRoot.btPowerBusy
-            onToggled: quickBtRoot.toggleBt()
-          }
+        Menu.MenuSwitch {
+          checked: quickBtRoot.btOn; locked: quickBtRoot.btPowerBusy
+          onToggled: quickBtRoot.toggleBt()
         }
       }
     }
@@ -623,7 +616,6 @@ Item {
                   text: quickBtRoot.t("thisPc"); color: Style.m3onSurface
                   font.family: root.uiSans; font.pixelSize: root.fontPx(11); font.weight: Font.DemiBold
                 }
-                Secondary { text: quickBtRoot.mon.host || ""; font.pixelSize: root.fontPx(9) }
               }
             }
             Repeater {
@@ -737,9 +729,8 @@ Item {
                         Text {
                           anchors.verticalCenter: parent.verticalCenter
                           visible: text !== ""
-                          text: !devChip.modelData.online ? quickBtRoot.t("deviceOff")
-                            : (devChip.modelData.battery ? BtModel.batteryGlyph(devChip.modelData.battery) + " " + BtModel.batteryText(devChip.modelData.battery, quickBtRoot.t) : "")
-                          color: devChip.modelData.battery && devChip.modelData.battery.charging ? Style.green : quickBtRoot.stateColor(devChip.modelData.state)
+                          text: devChip.modelData.online ? "" : quickBtRoot.t("deviceOff")   // the battery is in the device's row
+                          color: quickBtRoot.stateColor(devChip.modelData.state)
                           font.family: root.uiFont; font.pixelSize: root.fontPx(10)
                         }
                       }

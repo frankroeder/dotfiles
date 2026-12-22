@@ -279,9 +279,11 @@ Item {
           Text {
             Layout.fillWidth: true
             text: tmRoot.tmState === "setup" ? "Not set up — run asahi-timemachine init"
-              : tmRoot.status.running ? Math.round((tmRoot.status.percent || 0) * 100) + "% · "
-                + (tmRoot.status.eta !== null && tmRoot.status.eta !== undefined ? "about " + tmRoot.dur(tmRoot.status.eta) + " left" : "scanning…")
-              : "Last backup " + tmRoot.ago(tmRoot.status.last_success)
+              // The ring beside it has the percent / the age.
+              : tmRoot.status.running ? (tmRoot.status.eta !== null && tmRoot.status.eta !== undefined
+                ? "About " + tmRoot.dur(tmRoot.status.eta) + " left" : "Scanning…")
+              : tmRoot.status.last_success ? "Last backup " + Qt.formatDateTime(new Date(tmRoot.status.last_success), "ddd d MMM · HH:mm")
+              : tmRoot.legacy.length ? "No restic backup yet · rsync " + tmRoot.legacy[0] : "No backup yet"
             color: Style.m3secondary; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.Medium; elide: Text.ElideRight
           }
           Secondary {
@@ -291,13 +293,17 @@ Item {
                 + " → " + tmRoot.destName
               : tmRoot.status.cleaning ? "Snapshot saved · thinning out old ones…"
               : tmRoot.tmState === "interrupted" ? "Interrupted (stopped, lid closed or network lost) — retries within the hour"
-              : tmRoot.tmState === "offline" ? "Backup drive not connected, host not reachable — retries hourly"
+              : tmRoot.tmState === "offline" ? (tmRoot.status.overdue ? "Overdue" : "Waiting") + ": connect "
+                + (tmRoot.status.dest ? tmRoot.status.dest.label : "the drive")
+                + (tmRoot.status.dest && !tmRoot.status.dest.host ? "" : " or reach " + (tmRoot.status.dest ? tmRoot.status.dest.host : "the host"))
+                + " — retries hourly"
               : tmRoot.tmState === "metered" ? "Waiting: metered network (phone hotspot) — no backup over it"
               : tmRoot.status.last_run && tmRoot.status.last_run.data_added !== undefined
                 ? "Last run added " + root.prettyBytes(tmRoot.status.last_run.data_added)
                   + " in " + tmRoot.dur(tmRoot.status.last_run.total_duration)
                   + " · " + (tmRoot.status.last_run.files_new || 0) + " new, " + (tmRoot.status.last_run.files_changed || 0) + " changed files"
                 : "restic · encrypted · deduplicated"
+            color: tmRoot.tmState === "offline" && tmRoot.status.overdue ? Style.orange : Style.m3onSurfaceVariant
             font.pixelSize: root.fontPx(11)
           }
           Secondary {
@@ -318,8 +324,7 @@ Item {
             Layout.fillWidth: true
             text: tmRoot.tmState === "failed" && tmRoot.status.error ? tmRoot.status.error
               : tmRoot.status.check_error ? "Integrity check failed: " + tmRoot.status.check_error
-              : tmRoot.status.overdue ? "No backup since " + Qt.formatDate(new Date(tmRoot.status.last_success), "d MMM")
-                + " — connect " + (tmRoot.status.dest ? tmRoot.status.dest.label : "the drive") + " or reach " + (tmRoot.status.dest ? tmRoot.status.dest.host : "the host")
+              : tmRoot.status.overdue && tmRoot.tmState !== "offline" ? "Overdue — Back up now starts one"   // offline: the line above says it
               : tmRoot.status.timer && tmRoot.status.timer !== "active" ? "Hourly schedule is " + tmRoot.status.timer + " — asahi-timemachine init"
               : lr.unreadable ? lr.unreadable + " files could not be read last run — asahi-timemachine log"
               : ""
@@ -356,21 +361,18 @@ Item {
       spacing: 12
       Repeater {
         model: [
-          { icon: "󰥔", label: "Last backup",
-            value: tmRoot.status.last_success ? tmRoot.ago(tmRoot.status.last_success) : (tmRoot.legacy.length ? "rsync " + tmRoot.legacy[0] : "never"),
-            sub: tmRoot.status.last_success ? Qt.formatDateTime(new Date(tmRoot.status.last_success), "ddd d MMM · HH:mm")
-              : tmRoot.status.running ? "first restic backup running" : "" },
           { icon: "󰃰", label: "Next backup",
-            value: tmRoot.status.running ? "running now" : tmRoot.due(tmRoot.status.next_due),
+            value: tmRoot.status.running ? "running now"
+              : tmRoot.tmState === "offline" && tmRoot.due(tmRoot.status.next_due) === "now" ? "once connected" : tmRoot.due(tmRoot.status.next_due),
             sub: "every " + Math.round((tmRoot.status.min_age_h || 72) / 24) + " days" },
           { icon: "󰆼", label: "Snapshots",
             value: tmRoot.snapshots.length + " restic",
             sub: tmRoot.legacy.length ? "+" + tmRoot.legacy.length + " rsync · last " + Qt.formatDate(new Date(tmRoot.legacy[0] + "T12:00:00"), "d MMM")
-              : "encrypted · deduplicated" },
+              : tmRoot.snapshots.length ? "since " + Qt.formatDate(new Date(tmRoot.snapshots[tmRoot.snapshots.length - 1].time), "d MMM") : "" },
           { icon: tmRoot.ov.target === "local" || (tmRoot.status.dest && tmRoot.status.dest.drive) ? "󰕓" : "󰒍", label: "Destination",
             value: tmRoot.destName || "—",
             sub: tmRoot.tmState === "offline" ? "not reachable"
-              : tmRoot.status.dest && tmRoot.status.dest.drive ? "USB drive connected"
+              : tmRoot.status.dest && tmRoot.status.dest.drive ? "connected"
               : "SFTP · " + (tmRoot.status.dest ? tmRoot.status.dest.label : "") }
         ]
         delegate: Rectangle {
@@ -465,8 +467,8 @@ Item {
           Item { Layout.fillWidth: true }
           Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 2; color: Style.m3primary }
           Secondary { text: "restic"; font.pixelSize: root.fontPx(8) }
-          Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 2; color: Style.m3tertiary }
-          Secondary { text: "rsync"; font.pixelSize: root.fontPx(8) }
+          Rectangle { visible: rsyncKey.visible; implicitWidth: 8; implicitHeight: 8; radius: 2; color: Style.m3tertiary }
+          Secondary { id: rsyncKey; visible: tmRoot.days.some(d => d.l > 0 && d.n === 0); text: "rsync"; font.pixelSize: root.fontPx(8) }
           Item { Layout.fillWidth: true }
           Secondary { text: "today"; font.pixelSize: root.fontPx(8) }
         }

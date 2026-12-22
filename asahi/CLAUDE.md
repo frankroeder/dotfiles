@@ -1380,6 +1380,12 @@ relabel filter.
   new objects, a remove + insert each: bind `LauncherWindow.deApps` (the last finished scan), never
   `applications.values`; the grid's model = ids (`ScriptModel`), cells look up `DesktopEntries.byId(id)` null-safe (the
   old object is deleted mid-rescan); a new query resets the selection in `syncIds`, after the ids moved.
+- **Each value once per pane** (his call 2026-12-22: the battery level beside its ring was "a waste"; every pane gone
+  through): a ring / slider / pill row already shows its number, so the headline beside it says something else (Battery:
+  state, Temps: the hottest sensor's name, Backup: date of the last backup, its age only in the ring), a header names no
+  count or device its list repeats (Network lists no connected row, Media hides a one-device list, Displays' facts line
+  skips what a pill row shows, the Bluetooth map has no battery %, its header only a low one), sizes read "N free of M".
+  Battery facts stay ≤ 6 (three rows: no scroll).
 - **Hardware pane** (Super+Ctrl+H, quick key `hardware`): `panes/HardwarePane.qml` over `asahi-hardware` (sysfs / procfs /
   DT as the user; `--live` = CPU clocks, GPU, ports, sensors every 2 s while shown; the live merge keeps static fields
   like the GPU core count). **Only what no sibling shows** (the first versions repeated them; `hub_test.js` and the
@@ -1405,7 +1411,7 @@ relabel filter.
   hero "CPU full clock / throttled". `asahi-cpu` "Pressure cpu X% mem Y%" (PSI avg10) and `asahi-memory` "Zram …
   (N.Nx)" → SysPanel "stall" line + swap ratio; heat tile shows the die °C. `asahi-metrics` `busy_pct` (io_ticks of
   the busiest disk) → Storage hero. `asahi-network` Bitrate "↓ rx ↑ tx". Displays: built-in only "14.2″ · 254 ppi"
-  (external EDID mm lie). Hardware "Slept Thu 16:29 · −2.32 Wh". Battery hero: the level only in the ring, the state as headline (a second % beside it: "a waste", his call 2026-12-22); 24 h charge curve from UPower
+  (external EDID mm lie). Hardware "Slept Thu 16:29 · −2.32 Wh". Battery hero: the level only in the ring, the state as headline (see "Each value once"); 24 h charge curve from UPower
   `GetHistory` (busctl JSON, one call per open; value-0 rows are UPower's daemon-start markers: dropped; on battery the
   hero's limit line becomes "On battery 2h 23m · used 37%" from the newest discharging run, state-0 rows skipped — the
   limit stays on the stepper / pills; 2026-12-01, idea: omarchy f3efe08) + the battery draw ("rate", state 2 only; 15-min means held as steps:
@@ -1622,7 +1628,7 @@ relabel filter.
   shown keep their place, new ones join at the end — a signal sort swapped rows every ~6 s scan; the 20 rows are picked
   before that, by rank and signal: cut after it, a full list let no new network in; in use first by a split, V4's
   `sort` is not stable) and **known networks
-  folded** (`wifiListRows`: connected row, one "Known networks · N" fold row for every other known / saved profile —
+  folded** (`wifiListRows`: the connected row only while filtering — the card above is it —, one "Known networks · N" fold row for every other known / saved profile —
   the list does not show where you have been —, then never-joined networks; `knownOpen` resets with the pane).
 - **Wi-Fi QR**: `asahi-wifi-qr` → `$XDG_RUNTIME_DIR` mode 600; `nmcli -s` for the PSK (the PNG holds it: deleted on
   Hide / disconnect / pane close). Code sits inside the Wi-Fi card

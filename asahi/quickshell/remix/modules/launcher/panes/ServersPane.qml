@@ -131,7 +131,7 @@ Item {
     property string glyph: ""
     property color tint: Style.m3primary
     property string title: ""
-    property string count: ""
+    property string count: ""   // ports and services: in the hero's chips
     Layout.fillWidth: true
     Layout.leftMargin: 6; Layout.rightMargin: 8
     Layout.bottomMargin: 2
@@ -222,7 +222,6 @@ Item {
           Section {
             glyph: "󰈀"
             title: "Listening"
-            count: srvRoot.listening.length + " ports" + (srvRoot.lanCount > 0 ? " · " + srvRoot.lanCount + " on the LAN" : "")
           }
           Repeater {
             model: srvRoot.listening
@@ -286,7 +285,6 @@ Item {
             glyph: "󰒓"
             tint: Style.m3tertiary
             title: "Services"
-            count: srvRoot.runningCount + " of " + srvRoot.services.length + " running"
           }
           Repeater {
             model: srvRoot.services

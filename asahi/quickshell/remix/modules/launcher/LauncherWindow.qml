@@ -451,7 +451,7 @@ Scope {
   function storagePct(used, total) {
     total = Number(total) || 0
     used = Number(used) || 0
-    return total > 0 ? Math.round(used * 100 / total) : 0
+    return total > 0 ? Math.ceil(used * 100 / total) : 0   // up, like df and the Storage pane (14 beside 15)
   }
   property string hubFastfetch: ""
   // Each Quick pane's last data (key → {property: value}), kept when the pane goes and put back when it is built again:
@@ -851,8 +851,7 @@ Scope {
         readonly property string rowValue: {
           if (modelData && modelData.key === "Mem") {
             return root.prettyBytes(quickHubRoot.ffMemTotalBytes * root.sidebarMem / 100)
-              + " / " + root.prettyBytes(quickHubRoot.ffMemTotalBytes)
-              + " (" + root.sidebarMem + "%)"
+              + " / " + root.prettyBytes(quickHubRoot.ffMemTotalBytes)   // the gauge has the percent
           }
           return (modelData && modelData.value) || "—"
         }
@@ -990,9 +989,7 @@ Scope {
             root.prettyBytes(diskUsed) + " / " + root.prettyBytes(diskTotal)
               + (disk.filesystem ? (" · " + disk.filesystem) : "")),
           quickHubRoot.ffRow("IP", "󰩠", Style.cyan, ip.ipv4 || "—"),
-          quickHubRoot.ffRow("Bat", "󰁹", Style.green,
-            (bat.capacity !== undefined ? (Math.round(bat.capacity) + "%") : "—")
-              + (batteryStatus ? (" · " + batteryStatus) : ""))
+          quickHubRoot.ffRow("Bat", "󰁹", Style.green, batteryStatus || "—")   // the level is the gauge's
         ]
       } catch (_) {
         quickHubRoot.ffLeftRows = [quickHubRoot.ffRow("fastfetch", "󰀦", Style.red, "unavailable")]
@@ -1164,7 +1161,7 @@ Scope {
           readonly property real h: visible ? height + 4 : 0
           visible: /.@/.test(quickHubRoot.ffTitle)   // user@host
           anchors { left: parent.left; right: parent.right; top: parent.top; margins: Style.menuCardPad }
-          text: quickHubRoot.ffTitle + ":~$ fastfetch"
+          text: "$ fastfetch"   // user@host is the title above
           textFormat: Text.PlainText
           color: Style.menuAccent
           font.family: Style.fontData; font.pixelSize: root.fontPx(10)

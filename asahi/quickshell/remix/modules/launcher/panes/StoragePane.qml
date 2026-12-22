@@ -44,6 +44,8 @@ Item {
     if (pct >= 75) return Style.orange
     return Style.m3secondary
   }
+  // Used is the ring's / the bar's share.
+  function freeOf(avail, total) { return root.prettyBytes(avail) + " free of " + root.prettyBytes(total) }
   // "fedora · btrfs zstd:1"
   function fsDetails(m) { return [m.label, m.fstype + (m.compress ? " " + m.compress : "")].filter(function(x) { return x }).join(" · ") }
 
@@ -227,8 +229,7 @@ Item {
             Text {
               Layout.fillWidth: true
               text: quickStorageRoot.rootMount
-                ? root.prettyBytes(quickStorageRoot.rootMount.used) + " / " + root.prettyBytes(quickStorageRoot.rootMount.total)
-                  + " · " + root.prettyBytes(quickStorageRoot.rootMount.avail) + " free"
+                ? quickStorageRoot.freeOf(quickStorageRoot.rootMount.avail, quickStorageRoot.rootMount.total)
                 : "Reading mount points…"
               color: Style.m3secondary; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.Medium; elide: Text.ElideRight
             }
@@ -473,13 +474,8 @@ Item {
                         }
                         Cell {
                           visible: partRoot.mounted
-                          w: 100
-                          text: root.prettyBytes(partRoot.modelData.used) + " / " + root.prettyBytes(partRoot.modelData.size)
-                        }
-                        Cell {
-                          visible: partRoot.mounted
-                          w: 70
-                          text: root.prettyBytes(partRoot.modelData.avail) + " free"
+                          w: 130
+                          text: quickStorageRoot.freeOf(partRoot.modelData.avail, partRoot.modelData.size)
                         }
                         Pill {
                           icon: ({ unlock: "󰿆", lock: "󰌾", unmount: "󰅖", mount: "󰋊" })[partRoot.verb]
@@ -574,11 +570,10 @@ Item {
                   value: mountRowRoot.modelData.pct / 100
                   fill: quickStorageRoot.mountColor(mountRowRoot.modelData.pct)
                 }
-                Cell { w: 100; text: root.prettyBytes(mountRowRoot.modelData.used) + " / " + root.prettyBytes(mountRowRoot.modelData.total) }
                 // Read-only (remounted after errors): free space is moot, flag it there.
                 Cell {
-                  w: 70
-                  text: mountRowRoot.modelData.ro ? "read-only" : root.prettyBytes(mountRowRoot.modelData.avail) + " free"
+                  w: 130
+                  text: mountRowRoot.modelData.ro ? "read-only" : quickStorageRoot.freeOf(mountRowRoot.modelData.avail, mountRowRoot.modelData.total)
                   color: mountRowRoot.modelData.ro ? Style.red : Style.m3onSurfaceVariant
                   font.weight: mountRowRoot.modelData.ro ? Font.DemiBold : Font.Normal
                 }

@@ -203,19 +203,20 @@ Item {
         ColumnLayout {
           Layout.fillWidth: true
           spacing: 4
-          Menu.MenuFadeText {
+          Menu.MenuFadeText {   // which sensor: the ring beside it has the value
             Layout.fillWidth: true
-            text: quickTempRoot.hottestSensor ? quickTempRoot.hottestSensor.value.toFixed(1) + "°C"
+            text: quickTempRoot.hottestSensor ? quickTempRoot.hottestSensor.displayLabel
               : (quickTempRoot.tempOutput ? "No sensors" : "Loading sensors…")
-            color: quickTempRoot.hottestSensor ? quickTempRoot.tempColor(quickTempRoot.hottestSensor.value) : Style.m3onSurfaceVariant
-            font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(26); font.weight: Font.DemiBold
-            font.variableAxes: Style.opsz(root.fontPx(26))
+            color: quickTempRoot.hottestSensor ? Style.m3onSurface : Style.m3onSurfaceVariant
+            font.family: root.uiSans; font.pixelSize: root.fontPx(17); font.weight: Font.DemiBold
+            font.variableAxes: Style.opsz(root.fontPx(17))
+            elide: Text.ElideRight
           }
           Text {
             Layout.fillWidth: true
             visible: !quickTempRoot.tempOutput || !!quickTempRoot.hottestSensor   // laid out while loading
             readonly property var hs: quickTempRoot.hottestSensor
-            text: hs ? (hs.groupDisplayName || hs.group) + "  ·  " + hs.displayLabel : " "
+            text: hs ? hs.groupDisplayName || hs.group : " "
             color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(12); font.weight: Font.Medium; elide: Text.ElideRight
           }
           Text {

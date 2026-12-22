@@ -421,7 +421,8 @@ Item {
             ["Kernel", hwRoot.val(hwRoot.hw.kernel)],
             ["m1n1", hwRoot.val(hwRoot.boot.stage1) + " · stage 2 " + hwRoot.val(hwRoot.boot.stage2)],
             ["U-Boot", hwRoot.val(hwRoot.boot.uboot)],
-            ["Firmware", "system " + hwRoot.val(hwRoot.boot.system_fw) + " · OS " + hwRoot.val(hwRoot.boot.os_fw)],
+            ["Firmware", (hwRoot.boot.system_fw && hwRoot.boot.system_fw !== "unknown" ? "system " + hwRoot.boot.system_fw + " · " : "")
+              + "OS " + hwRoot.val(hwRoot.boot.os_fw)],
             ["Wi-Fi / BT", hwRoot.radios.wifi ? hwRoot.radios.wifi + " · fw " + hwRoot.val(hwRoot.radios.wifi_fw) : "—"]
           ]
         }

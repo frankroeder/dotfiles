@@ -252,7 +252,7 @@ Item {
               }
               Text {
                 id: devPct
-                text: devCard.muted ? "Muted" : quickMediaRoot.pct(devCard.vol)
+                text: !devCard.activeNode ? "–" : devCard.muted ? "Muted" : quickMediaRoot.pct(devCard.vol)
                 color: devCard.muted ? Style.red : Style.m3primary
                 font.family: root.uiSans; font.pixelSize: root.fontPx(18); font.weight: Font.DemiBold
                 // Steady while the volume ticks: the device name and the mute button no longer shift.
@@ -274,9 +274,11 @@ Item {
               dimmed: devCard.muted
               onMoved: function(v) { devCard.isOut ? quickMediaRoot.setOutVol(v) : quickMediaRoot.setInVol(v) }
             }
-            Menu.MenuDivider { Layout.fillWidth: true }
-            // Every device listed (the card grows to fit; no scrolling).
+            Menu.MenuDivider { Layout.fillWidth: true; visible: devList.visible }
+            // Every device listed (the card grows to fit; no scrolling), once there is another one than the header's.
             Column {
+              id: devList
+              visible: devCard.devItems.some(n => QuickModels.audioNodeKey(n) !== QuickModels.audioNodeKey(devCard.activeNode))
               Layout.fillWidth: true
               spacing: 0
               Repeater {
@@ -321,7 +323,8 @@ Item {
                       font.weight: devRow.active ? Font.Medium : Font.Normal
                     }
                     Text {
-                      text: devRow.modelData && devRow.modelData.audio ? quickMediaRoot.pct(devRow.modelData.audio.volume) : ""
+                      // The one in use: the big percent above.
+                      text: !devRow.active && devRow.modelData && devRow.modelData.audio ? quickMediaRoot.pct(devRow.modelData.audio.volume) : ""
                       color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
                       Layout.minimumWidth: root.fontPx(28); horizontalAlignment: Text.AlignRight; font.features: Style.fontTabular
                     }
@@ -361,6 +364,7 @@ Item {
           spacing: 10
           CardTitle { icon: "󰝚"; label: "Stream mixer" }
           Text {
+            visible: (quickMediaRoot.displayStreams || []).length > 0   // none: the empty line below
             text: (quickMediaRoot.displayStreams || []).length + " active"
             color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(10)
           }

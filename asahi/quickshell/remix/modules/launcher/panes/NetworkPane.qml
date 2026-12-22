@@ -27,7 +27,7 @@ Item {
     // "Scanning…" until the first list lands: instant when NetworkManager scanned in the last 30 s (`--rescan auto` takes
     // its list then), else its scan (~4 s) — no own cache of older, soon-replaced rows.
     values: !quickNetworkRoot.wifiScanned ? []
-      : QuickModels.wifiListRows(quickNetworkRoot.wifiShown, quickNetworkRoot.wifiEnabled && !quickNetworkRoot.wifiMissing
+      : QuickModels.wifiListRows(quickNetworkRoot.wifiQuery === "" ? quickNetworkRoot.otherNetworks : quickNetworkRoot.wifiShown, quickNetworkRoot.wifiEnabled && !quickNetworkRoot.wifiMissing
         ? quickNetworkRoot.savedRows : [],
         quickNetworkRoot.knownOpen || quickNetworkRoot.wifiQuery !== "")
   }
@@ -38,6 +38,8 @@ Item {
   function wifiMatch(n) { return n.ssid.toLowerCase().indexOf(quickNetworkRoot.wifiQuery.toLowerCase()) !== -1 }
   readonly property var wifiShown: quickNetworkRoot.wifiQuery === "" || !quickNetworkRoot.wifiEnabled ? quickNetworkRoot.wifiNetworks || []
     : QuickModels.wifiSections(quickNetworkRoot.wifiAll.filter(quickNetworkRoot.wifiMatch).slice(0, 20))
+  // The connected network is the card above (signal, security, Disconnect, Details); only a filter lists it.
+  readonly property var otherNetworks: (quickNetworkRoot.wifiNetworks || []).filter(n => !n.active)
   // NetworkManager lists no Wi-Fi device (brcmfmac or its firmware did not load): say so instead of "No network".
   property bool wifiMissing: false
   property bool knownOpen: false   // the "Known networks" fold, closed on every open of the pane
@@ -1507,7 +1509,7 @@ Item {
             delegate: Pill {
               required property var modelData
               readonly property int count: modelData.key === "devices" ? (quickNetworkRoot.lan.total || 0)
-                : (quickNetworkRoot.wifiEnabled ? (quickNetworkRoot.wifiNetworks || []).length : 0)
+                : (quickNetworkRoot.wifiEnabled ? quickNetworkRoot.otherNetworks.length : 0)
               icon: modelData.icon
               label: modelData.label + (count ? " " + count : "")
               selected: quickNetworkRoot.shownTab === modelData.key
@@ -1740,7 +1742,7 @@ Item {
             tint: quickNetworkRoot.wifiEnabled && !missing ? Style.m3primary : Style.m3onSurfaceVariant
             title: missing ? "No Wi-Fi adapter" : !quickNetworkRoot.wifiEnabled ? "Networks hidden"
               : quickNetworkRoot.wifiQuery !== "" ? "No network named “" + quickNetworkRoot.wifiQuery + "”"
-              : (scanning ? "Scanning…" : "No networks found")
+              : (scanning ? "Scanning…" : quickNetworkRoot.activeNet ? "No other networks found" : "No networks found")
             detail: missing ? "NetworkManager sees no Wi-Fi device: the driver or its firmware did not load (journalctl -k -g brcmfmac)."
               : !quickNetworkRoot.wifiEnabled ? "Turn on Wi-Fi to see networks nearby." : ""
             actionIcon: !quickNetworkRoot.wifiEnabled ? "󰤨" : "󰑐"

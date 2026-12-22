@@ -100,10 +100,22 @@ Item {
     const all = factPairs(quickBatteryRoot.batLines)
     return all.filter(function(f) { return ["Health", "Cycles", "Power", "Temp"].indexOf(f.k) >= 0 })
   }
-  // The chip row already shows Health / Cycles / Power / Temp.
+  // Only what no sibling shows: the chip row has Health / Cycles / Power / Temp, the pills the charge limit, the SMC card
+  // the charger (an input limit of 0 W = unplugged).
   readonly property var batFacts: {
     const chipKeys = quickBatteryRoot.batChips.map(function(f) { return f.k })
-    return factPairs(quickBatteryRoot.batDetailLines).filter(function(f) { return f.k.indexOf("Time") !== 0 && chipKeys.indexOf(f.k) < 0 })
+    const facts = factPairs(quickBatteryRoot.batDetailLines).filter(function(f) {
+      return f.k.indexOf("Time") !== 0 && chipKeys.indexOf(f.k) < 0 && f.k !== "Charge limits" && f.k !== "AC online"
+        && !(f.k === "Input limit" && parseFloat(f.v) === 0)
+    })
+    // Six fit without scrolling: the pack's date joins its model, on the charger (one more row) the amps join the volts.
+    const join = function(a, b) {
+      const i = facts.findIndex(f => f.k === a), j = facts.findIndex(f => f.k === b)
+      if (i >= 0 && j >= 0) { facts[i] = { k: a, v: facts[i].v + " · " + facts[j].v }; facts.splice(j, 1) }
+    }
+    if (facts.length > 6) join("Model", "Mfg")
+    if (facts.length > 6) join("Voltage", "Current")
+    return facts
   }
   readonly property bool batCharging: (quickBatteryRoot.batClass || []).indexOf("charging") >= 0
   function ringColor() {
@@ -692,7 +704,8 @@ Item {
             }
           }
           Repeater {
-            model: quickBatteryRoot.smcLoaded ? quickBatteryRoot.smcPower : [{ label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }]
+            // Unplugged: Charger Input says it, "AC Input Power 0.00 W" said it again.
+            model: quickBatteryRoot.smcLoaded ? quickBatteryRoot.smcPower.filter(p => !(quickBatteryRoot.chargerV < 1 && /^AC Input/.test(p.label || ""))) : [{ label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }]
             delegate: RowLayout {
               required property var modelData
               Layout.fillWidth: true; Layout.fillHeight: true

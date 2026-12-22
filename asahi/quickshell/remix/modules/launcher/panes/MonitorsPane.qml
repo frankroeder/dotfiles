@@ -26,15 +26,21 @@ Item {
   property string monStatus: ""
 
   function luaString(value) { return "\"" + String(value || "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + "\"" }
-  // Display text only; QuickModels.monitorModeString is the Hyprland mode string.
-  function monitorModeLabel(m) {
+  // The selected display's facts, only what no control row below shows: mode and rate where there is no choice of them,
+  // panel size, position beside another display, variable refresh (`vrr` in monitors -j: read-only; eDP-1 asks for it in
+  // monitors.lua, off there = the kernel lacks it).
+  function monitorFacts(m) {
     if (!m) return ""
-    const hz = m.refreshRate ? " · " + Math.round(Number(m.refreshRate) * 100) / 100 + " Hz" : ""
     // Panel size + density for the built-in only: external EDIDs lie about mm (the LG says 700×400 for a 24").
     const pw = Number(m.physicalWidth) || 0, ph = Number(m.physicalHeight) || 0
-    const panel = String(m.name || "").indexOf("eDP") === 0 && pw > 0 && ph > 0
-      ? " · " + (Math.hypot(pw, ph) / 25.4).toFixed(1) + "″ · " + Math.round((m.width || 0) * 25.4 / pw) + " ppi" : ""
-    return (m.width || 0) + "×" + (m.height || 0) + hz + panel
+    const builtin = String(m.name || "").indexOf("eDP") === 0
+    return [
+      (quickMonitorsRoot.resolutionOpts || []).length > 1 ? "" : (m.width || 0) + "×" + (m.height || 0),
+      (quickMonitorsRoot.refreshOpts || []).length > 1 || !m.refreshRate ? "" : Math.round(Number(m.refreshRate) * 100) / 100 + " Hz",
+      builtin && pw > 0 && ph > 0 ? (Math.hypot(pw, ph) / 25.4).toFixed(1) + "″ · " + Math.round((m.width || 0) * 25.4 / pw) + " ppi" : "",
+      quickMonitorsRoot.enabledMonCount > 1 && !m.disabled ? "at " + (m.x || 0) + "," + (m.y || 0) : "",
+      m.vrr ? "Variable refresh (ProMotion) on" : builtin ? "Fixed refresh, ProMotion not exposed by the kernel yet" : "Fixed refresh"
+    ].filter(x => x).join(" · ")
   }
   // Enabled only: `monitors all -j` lists disabled outputs, and picking one as
   // the mirror source (clamshell'd eDP-1) points the live display at nothing.
@@ -659,6 +665,7 @@ Item {
         color: Style.m3onSurface; font.pixelSize: root.fontPx(13); font.family: root.uiSans; font.weight: Font.DemiBold
       }
       Menu.MenuBadge {
+        visible: (quickMonitorsRoot.mons || []).length > 1
         fontScale: root.uiFontScale
         text: QuickModels.enabledMonitors(quickMonitorsRoot.mons).length + "/" + (quickMonitorsRoot.mons || []).length
       }
@@ -975,7 +982,7 @@ Item {
         readonly property var fm: quickMonitorsRoot.focusedMon
         RowLayout {
           Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
-          Layout.preferredHeight: Math.max(44, dispHead.implicitHeight + 14)   // three lines: name, mode, refresh
+          Layout.preferredHeight: Math.max(44, dispHead.implicitHeight + 14)
           spacing: 10
           Text {
             text: dispCol.fm && dispCol.fm.name === "eDP-1" ? "󰌢" : "󰍹"
@@ -992,21 +999,9 @@ Item {
             }
             Text {
               width: parent.width
-              text: dispCol.fm ? quickMonitorsRoot.monitorModeLabel(dispCol.fm) + " · " + QuickModels.formatScale(dispCol.fm.scale || 1) + "× · "
-                + (dispCol.fm.x || 0) + "," + (dispCol.fm.y || 0) : ""
+              text: quickMonitorsRoot.monitorFacts(dispCol.fm)
               color: Style.m3onSurfaceVariant; font.pixelSize: root.fontPx(9); font.family: root.uiSans; elide: Text.ElideRight
             }
-            // Read-only VRR state (`vrr` in monitors -j). eDP-1 asks for it (monitors.lua); off there = kernel lacks it.
-            Text {
-              width: parent.width
-              text: !dispCol.fm ? "" : dispCol.fm.vrr ? "Variable refresh (ProMotion) on"
-                : dispCol.fm.name === "eDP-1" ? "Fixed refresh · ProMotion not exposed by the kernel yet" : "Fixed refresh"
-              color: Style.m3onSurfaceVariant; font.pixelSize: root.fontPx(9); font.family: root.uiSans; elide: Text.ElideRight
-            }
-          }
-          Text {
-            text: dispCol.fm && dispCol.fm.disabled ? "Off" : "On"
-            color: Style.m3onSurfaceVariant; font.pixelSize: root.fontPx(10); font.family: root.uiSans
           }
           // Locked on the last enabled display.
           Menu.MenuSwitch {
