@@ -109,7 +109,9 @@ relabel filter.
   would hold a typed password 30 s). Aurora's lockout lines ("Too many failed fingerprint attempts…", "Your password
   is required…") end Touch ID for that lock (red orb). It prints "Session locked" once Hyprland confirmed the lock
   (`secureStateChanged`; 0.4 s nested, displays on or off) and "Unlocked, exiting!" when PAM says yes (the guard and
-  the intro key on them). State IPC only with `LOCK_DEMO=1` (screenshots); `LOCK_IPC_SUBMIT=1` =
+  the intro key on them). No hot reload while it locks
+  (`settings.watchFiles: lock.demo`: a merge that touched an imported file reloaded the running lock). State IPC only with
+  `LOCK_DEMO=1` (screenshots); `LOCK_IPC_SUBMIT=1` =
   a test submit that still needs PAM. Never test wrong passwords against the real finger context (a touch in between
   unlocks: it did once). The orb does not breathe on the lock (`breathe: false`; measured nested 50 + 37 → 3 + 1 ms/s
   qs + compositor): states change colour and shape, results pop; keys add printable text only (Delete, Tab, Ctrl

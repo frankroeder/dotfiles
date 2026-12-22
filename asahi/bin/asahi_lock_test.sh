@@ -133,6 +133,8 @@ if ! grep -q 'qs -n' "$lock" && grep -q 'breathe: false' "$lockqml" \
 else
   fail_at "lock review guards"
 fi
+grep -q '^  settings.watchFiles: lock.demo$' "$lockqml" && pass "lock: no hot reload while it locks (the demo reloads)" ||
+  fail_at "lock.qml reloads on a file change"
 if grep -q 'respectInhibitors: false' "$lockqml" && grep -q 'execDetached(\[lock.dpms, "off"\])' "$lockqml" \
   && grep -q 'if (!lock.demo) Quickshell.execDetached(\[lock.dpms, "on"\])' "$lockqml" \
   && grep -q 'running: idleMon.enabled && idleMon.isIdle && !lock.blanked' "$lockqml"; then

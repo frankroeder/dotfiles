@@ -21,6 +21,9 @@ ShellRoot {
   id: lock
 
   readonly property bool demo: Quickshell.env("LOCK_DEMO") === "1"
+  // No hot reload while it locks: a git pull / merge or an agent's edit of any file it imports restarted the running lock
+  // (typed password, fingerprint run and all).
+  settings.watchFiles: lock.demo
   readonly property string pamDir: Quickshell.env("LOCK_PAM_DIR") || (Quickshell.env("HOME") + "/.dotfiles/asahi/quickshell/lockpam")
   property bool shown: false             // the UI's entrance / exit; the lock itself holds until `released`
   property string phase: "idle"          // idle | typing | checking | wrong | ok
