@@ -36,4 +36,9 @@ check "the third crash in a minute gives up" "$(keep 139 139 139 139)" 3
 check "giving up says so" "$(grep -c 'keeps crashing' "$tmp/notify")" 1
 check "no display left: no restart" "$(DISPLAY_NAME=wayland-gone keep 139 0)" 1
 
+# Every IPC call says --any-display: an instance is found by QT_QPA_PLATFORM + display otherwise. A shell started from a
+# terminal then answered no Hyprland bind (panels, volume card), and scripts from a terminal or a unit never found it.
+bare=$(cd "$ROOT/.." && grep -rnE -- '-c (remix|screensaver) ipc [^-]' bin hypr quickshell Thunar | grep -v '_test\.')
+check "every qs ipc call uses --any-display" "$bare" ""
+
 [ "$fail" = 0 ] && echo "asahi_start_quickshell_test.sh: all ok" || exit 1

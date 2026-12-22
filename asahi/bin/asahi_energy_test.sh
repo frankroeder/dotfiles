@@ -108,7 +108,7 @@ setfile="$tmp/set"
 out=$(PATH="$tmp/bin:$PATH" BRIGHTNESS_CUR=79 BRIGHTNESS_MAX=500 BRIGHTNESS_SET="$setfile" QS_LOG="$tmp/qs.log" \
   "$ROOT/asahi-media-control" brightness raise)
 [ "$(cat "$setfile")" = 101 ] || fail_at "brightness raise from 79 of 500 (40 %) sets 101 (got $(cat "$setfile"))"
-grep -qx -- '-c remix ipc call osd brightnessSet 40' "$tmp/qs.log" || fail_at "OSD shows the perceptual 40 % (got $(cat "$tmp/qs.log"))"
+grep -qx -- '-c remix ipc --any-display call osd brightnessSet 40' "$tmp/qs.log" || fail_at "OSD shows the perceptual 40 % (got $(cat "$tmp/qs.log"))"
 pass "brightness keys step 5 % on the perceptual curve, OSD in perceptual %"
 
 . "$ROOT/lib/common.sh"

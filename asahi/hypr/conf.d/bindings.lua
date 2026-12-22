@@ -17,7 +17,7 @@ function asahi_run_bind(desc)
 end
 
 local function quick(key)
-  return "qs -c remix ipc call launcher quick " .. key
+  return "qs -c remix ipc --any-display call launcher quick " .. key
 end
 
 local function focused_ghostty()
@@ -39,15 +39,15 @@ end, { desc = "Terminal (new window in the focused terminal's directory)" })
 -- Thunar in the focused terminal's folder (Ghostty's prompt title), else at home.
 hl.bind(mod .. " + Z", hl.dsp.exec_cmd(scripts .. "/asahi-files-here"), { desc = "Filemanager" })
 hl.bind(mod .. " + SPACE", hl.dsp.global "quickshell:launcher-toggle", { desc = "Launcher" })
-hl.bind(mod .. " + ALT + SPACE", hl.dsp.exec_cmd "qs -c remix ipc call launcher apps", { desc = "All apps (Launchpad grid)" })
+hl.bind(mod .. " + ALT + SPACE", hl.dsp.exec_cmd "qs -c remix ipc --any-display call launcher apps", { desc = "All apps (Launchpad grid)" })
 hl.bind(
   mod .. " + SHIFT + W",
-  hl.dsp.exec_cmd "qs -c remix ipc call wallpaper toggle",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call wallpaper toggle",
   { desc = "Wallpaper picker" }
 )
 hl.bind(
   mod .. " + B",
-  hl.dsp.exec_cmd "qs -c remix ipc call wallpaper next",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call wallpaper next",
   { desc = "Next wallpaper" }
 )
 -- Writing tools on the selection (copied with Ctrl+C; primary in terminals): proofread / rewrite / concise.
@@ -174,7 +174,7 @@ hl.bind(mod .. " + CONTROL + I", hl.dsp.exec_cmd(scripts .. "/asahi-stay-awake t
 -- Night light is menu-only (omarchy 4.5): Launcher > Actions > Night light toggle. No bind: N stays free for windows.
 hl.bind(
   mod .. " + CONTROL + E",
-  hl.dsp.exec_cmd "qs -c remix ipc call launcher openCategory Emoji",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call launcher openCategory Emoji",
   { desc = "Emoji picker" }
 )
 hl.bind(mod .. " + CONTROL + C", hl.dsp.global "quickshell:calendar-toggle", { desc = "Calendar" })
@@ -202,7 +202,7 @@ hl.bind(mod .. " + Escape", hl.dsp.exec_cmd(scripts .. "/asahi-lock"),
   { locked = true, submap_universal = true, dont_inhibit = true, desc = "Lock" })
 hl.bind(
   mod .. " + SHIFT + Escape",
-  hl.dsp.exec_cmd "qs -c remix ipc call launcher openCategory System",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call launcher openCategory System",
   { desc = "System menu" }
 )
 -- Suspend only (no disk hibernation); asahi-idle sleep refuses with an external display on (DCP hang
@@ -242,17 +242,17 @@ hl.bind(mod .. " + ALT + XF86AudioMute", hl.dsp.exec_cmd(scripts .. "/asahi-cmd-
 -- Notifications: the whole family lives on comma.
 hl.bind(
   mod .. " + comma",
-  hl.dsp.exec_cmd "qs -c remix ipc call notifications act",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call notifications act",
   { desc = "Act on newest notification" }
 )
 hl.bind(
   mod .. " + ALT + comma",
-  hl.dsp.exec_cmd "qs -c remix ipc call notifications dismissOne",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call notifications dismissOne",
   { desc = "Dismiss last notification" }
 )
 hl.bind(
   mod .. " + SHIFT + comma",
-  hl.dsp.exec_cmd "qs -c remix ipc call notifications dismissAll",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call notifications dismissAll",
   { desc = "Dismiss all notifications" }
 )
 hl.bind(
@@ -262,7 +262,7 @@ hl.bind(
 )
 hl.bind(
   mod .. " + CONTROL + ALT + comma",
-  hl.dsp.exec_cmd "qs -c remix ipc call notifications toggleHistory",
+  hl.dsp.exec_cmd "qs -c remix ipc --any-display call notifications toggleHistory",
   { desc = "Notification history" }
 )
 -- Reloads
@@ -294,7 +294,7 @@ hl.bind(mod .. " + L", hl.dsp.focus { direction = "r" }, { desc = "Focus right" 
 hl.bind(mod .. " + K", hl.dsp.focus { direction = "u" }, { desc = "Focus up" })
 -- Held past the key-repeat delay: the keybinding overview (omarchy's Super+K, "whenever you blank on a binding"; his
 -- pick 2026-11-09, the only overview bind); a tap stays focus up (HJKL).
-hl.bind(mod .. " + K", hl.dsp.exec_cmd "qs -c remix ipc call launcher openCategory Keys", { long_press = true, desc = "Keybindings (hold)" })
+hl.bind(mod .. " + K", hl.dsp.exec_cmd "qs -c remix ipc --any-display call launcher openCategory Keys", { long_press = true, desc = "Keybindings (hold)" })
 hl.bind(mod .. " + J", hl.dsp.focus { direction = "d" }, { desc = "Focus down" })
 
 -- Move windows

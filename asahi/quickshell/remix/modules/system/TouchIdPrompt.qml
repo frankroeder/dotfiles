@@ -65,7 +65,7 @@ Scope {
   }
   Timer { id: restart; interval: 5000; onTriggered: monitor.running = true }
 
-  // Preview without a finger: qs -c remix ipc call touchid feed '{"ev":"start","kind":"sudo","title":"sudo",…}'
+  // Preview without a finger: qs -c remix ipc --any-display call touchid feed '{"ev":"start","kind":"sudo","title":"sudo",…}'
   IpcHandler {
     target: "touchid"
     function feed(json: string): void { try { root.feed(JSON.parse(json)) } catch (e) {} }

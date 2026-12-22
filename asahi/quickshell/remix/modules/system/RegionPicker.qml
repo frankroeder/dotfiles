@@ -91,7 +91,7 @@ Scope {
     }
   }
 
-  // asahi-region-pick; by hand: qs -c remix ipc call region pick ocr ""   (no fifo = run the chip's capture)
+  // asahi-region-pick; by hand: qs -c remix ipc --any-display call region pick ocr ""   (no fifo = run the chip's capture)
   IpcHandler {
     target: "region"
     function pick(mode: string, fifo: string): string { return root.pick(mode, fifo) }

@@ -179,7 +179,7 @@ Scope {
     onExited: code => root.applied(code === 0, modeErr.text)
   }
 
-  // `asahi-hdmi added` / `removed`; by hand: qs -c remix ipc call display plugged DP-1
+  // `asahi-hdmi added` / `removed`; by hand: qs -c remix ipc --any-display call display plugged DP-1
   IpcHandler {
     target: "display"
     function plugged(name: string): void { root.plugged(name) }

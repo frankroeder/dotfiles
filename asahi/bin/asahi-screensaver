@@ -27,7 +27,7 @@ screensaver_running() { screensaver_pids >/dev/null; }
 
 wait_for_screensaver_ipc() {
   for _ in $(seq 1 50); do
-    if qs -c screensaver ipc call saver stop >/dev/null 2>&1; then
+    if qs -c screensaver ipc --any-display call saver stop >/dev/null 2>&1; then
       return 0
     fi
     sleep 0.1
@@ -63,5 +63,5 @@ if [ "$action" = stop ]; then
   exit 0
 fi
 # scene <name>: that scene alone until any input ends the saver (the Screensaver pane's right-click).
-if [ "$action" = scene ]; then exec qs -c screensaver ipc call saver scene "$2"; fi
-exec qs -c screensaver ipc call saver "$action"
+if [ "$action" = scene ]; then exec qs -c screensaver ipc --any-display call saver scene "$2"; fi
+exec qs -c screensaver ipc --any-display call saver "$action"

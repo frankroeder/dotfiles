@@ -10,7 +10,7 @@ import Quickshell.Io
 // mid-flight without restart.
 //
 // Activation: IPC only. Bind your preferred trigger to e.g.
-//   qs -c screensaver ipc call saver toggle
+//   qs -c screensaver ipc --any-display call saver toggle
 // Dismiss: any mouse move, click, or key press.
 ShellRoot {
     id: root

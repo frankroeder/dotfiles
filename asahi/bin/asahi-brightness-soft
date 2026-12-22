@@ -31,5 +31,5 @@ case "$step" in
 esac
 printf '%s\n' "$target" >"$state_file"
 
-qs -c remix ipc call dim set "$monitor" "$target" >/dev/null 2>&1 || true
+qs -c remix ipc --any-display call dim set "$monitor" "$target" >/dev/null 2>&1 || true
 printf '%s\n' "$target"

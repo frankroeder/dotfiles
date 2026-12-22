@@ -23,7 +23,7 @@ volume_step() {
 }
 
 unmute_if_muted() {
-  if timeout 2 wpctl get-volume "$1" | grep -q MUTED; then
+  if timeout 2 wpctl get-volume "$1" | grep MUTED >/dev/null; then
     timeout 2 wpctl set-mute "$1" 0
   fi
 }
@@ -39,7 +39,7 @@ monitor_is_internal() {
 show_osd() {
   local function="$1"
   shift || true
-  qs -c remix ipc call osd "$function" "$@" >/dev/null 2>&1 || true
+  qs -c remix ipc --any-display call osd "$function" "$@" >/dev/null 2>&1 || true
 }
 
 # Idle-dimmed / idled off (asahi-idle-brightness): this press is also the wake. Take its lock and its
@@ -103,7 +103,7 @@ case "$target" in
     playerctl "$action"
     # The now-playing card (cover + title) once the player reports the new track; off with its Actions switch.
     case "$action" in
-      next | previous | play-pause) qs -c remix ipc call nowplaying key "$action" >/dev/null 2>&1 || true ;;
+      next | previous | play-pause) qs -c remix ipc --any-display call nowplaying key "$action" >/dev/null 2>&1 || true ;;
     esac
     ;;
   brightness)
