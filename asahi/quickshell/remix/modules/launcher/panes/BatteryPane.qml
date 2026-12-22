@@ -430,21 +430,13 @@ Item {
         ColumnLayout {
           Layout.fillWidth: true
           spacing: 4
-          RowLayout {
-            spacing: 12
-            Menu.MenuFadeText {
-              text: quickBatteryRoot.batPercentage < 0 ? "—" : quickBatteryRoot.batPercentage + "%"
-              color: quickBatteryRoot.ringColor()
-              font.family: root.uiSans; font.pixelSize: root.fontPx(30); font.weight: Font.DemiBold
-              font.variableAxes: Style.opsz(root.fontPx(30))
-            }
-            Text {
-              visible: quickBatteryRoot.batStatus !== ""
-              text: quickBatteryRoot.batStatus
-              color: quickBatteryRoot.batColor()
-              font.family: root.uiSans; font.pixelSize: root.fontPx(14); font.weight: Font.Medium
-              Layout.alignment: Qt.AlignBaseline
-            }
+          Menu.MenuFadeText {   // the state only: the ring beside it has the level
+            Layout.fillWidth: true
+            text: quickBatteryRoot.batStatus || " "
+            color: quickBatteryRoot.batColor()
+            font.family: root.uiSans; font.pixelSize: root.fontPx(17); font.weight: Font.DemiBold
+            font.variableAxes: Style.opsz(root.fontPx(17))
+            elide: Text.ElideRight
           }
           Text {   // laid out until the first read (batStatus "")
             visible: quickBatteryRoot.batStatus === "" || quickBatteryRoot.batTimeRemaining !== "" && quickBatteryRoot.batTimeRemaining !== "n/a"

@@ -1405,7 +1405,7 @@ relabel filter.
   hero "CPU full clock / throttled". `asahi-cpu` "Pressure cpu X% mem Y%" (PSI avg10) and `asahi-memory` "Zram …
   (N.Nx)" → SysPanel "stall" line + swap ratio; heat tile shows the die °C. `asahi-metrics` `busy_pct` (io_ticks of
   the busiest disk) → Storage hero. `asahi-network` Bitrate "↓ rx ↑ tx". Displays: built-in only "14.2″ · 254 ppi"
-  (external EDID mm lie). Hardware "Slept Thu 16:29 · −2.32 Wh". Battery hero: 24 h charge curve from UPower
+  (external EDID mm lie). Hardware "Slept Thu 16:29 · −2.32 Wh". Battery hero: the level only in the ring, the state as headline (a second % beside it: "a waste", his call 2026-12-22); 24 h charge curve from UPower
   `GetHistory` (busctl JSON, one call per open; value-0 rows are UPower's daemon-start markers: dropped; on battery the
   hero's limit line becomes "On battery 2h 23m · used 37%" from the newest discharging run, state-0 rows skipped — the
   limit stays on the stepper / pills; 2026-12-01, idea: omarchy f3efe08) + the battery draw ("rate", state 2 only; 15-min means held as steps:
