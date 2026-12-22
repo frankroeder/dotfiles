@@ -8,7 +8,7 @@ import "../temp_display.js" as TempDisplay
 
 // Temperatures pane: sensor groups from asahi-temperature.
 // `root` is the LauncherWindow (fontPx, uiFont/uiSans, launcherGeom, quickMode, quickPaneKey, binDir, ...).
-// M3 look (caelestia Performance): hero card with the hottest sensor as a ring gauge, group cards with heat bars.
+// M3 look (caelestia Performance): hero card with the average as a ring gauge, group cards with heat bars.
 Item {
   property var root
   id: quickTempRoot
@@ -18,12 +18,17 @@ Item {
   property var tempSensors: []
   property var tempGroups: []
   property var tempRows: []
-  // Open folds by title: a poll that reorders the groups (hottest first) rebuilds the cards, a delegate flag was lost.
+  // Open folds by title: a chip that comes or goes rebuilds the cards, a delegate flag was lost.
   property var openFolds: ({})
   function toggleFold(t) { const o = Object.assign({}, quickTempRoot.openFolds); o[t] = !o[t]; quickTempRoot.openFolds = o }
   property var tempValues: ({})
   property string tempStructureKey: ""
-  property var hottestSensor: null
+  property real average: NaN
+  property real hottest: NaN
+  property real coolest: NaN
+  property int heat: 0   // TempDisplay.heatStep of the average
+  readonly property color heatColor: tempSensors.length ? [Style.green, Style.yellow, Style.orange, Style.red][heat] : Style.m3onSurfaceVariant
+  readonly property string fullClock: "full clock  ·  no throttling"
   property var tempFans: []
   // Kernel CPU throttling per cluster ({type, cur, max}; cur 0 = full clock).
   property var tempThrottle: []
@@ -39,7 +44,10 @@ Item {
     const rows = TempDisplay.tempDisplayRows(parsed.groups)
     quickTempRoot.tempSensors = parsed.sensors
     quickTempRoot.tempGroups = parsed.groups
-    quickTempRoot.hottestSensor = parsed.hottest
+    quickTempRoot.average = parsed.average
+    quickTempRoot.hottest = parsed.hottest ? parsed.hottest.value : NaN
+    quickTempRoot.coolest = parsed.coolest ? parsed.coolest.value : NaN
+    quickTempRoot.heat = TempDisplay.heatStep(parsed.average, quickTempRoot.heat)
     quickTempRoot.tempFans = parsed.fans || []
     quickTempRoot.tempThrottle = parsed.throttle || []
     const nextKey = TempDisplay.structureKey(rows)
@@ -79,8 +87,6 @@ Item {
     interval: 2500; running: root.shouldShow && root.quickMode && root.quickPaneKey === "temp"; repeat: true; triggeredOnStart: true
     onTriggered: if (!tProc.running) tProc.running = true
   }
-
-  component Chip: Menu.MenuChip { fontScale: root.uiFontScale }
 
   // Sensor row: name + description, thin heat bar, °C value coloured by heat.
   // Width is bound to tempValues[sensorKey] so live polls do not rebuild the row
@@ -127,7 +133,7 @@ Item {
       fill: quickTempRoot.tempColor(liveValue)
     }
     Text {
-      Layout.preferredWidth: Math.round(root.fontPx(12) * 3.6); horizontalAlignment: Text.AlignRight
+      Layout.preferredWidth: Math.round(root.fontPx(12) * 4.2); horizontalAlignment: Text.AlignRight   // room for "111.9°C"
       text: liveValue.toFixed(1) + "°C"; color: quickTempRoot.tempColor(liveValue)
       font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
     }
@@ -178,7 +184,9 @@ Item {
     anchors.fill: parent
     spacing: 12
 
-    // Hero: hottest sensor ring gauge + summary chips.
+    // Hero: the average of all sensors in the ring, as a word beside it, the spread on a scale; fans and throttling right.
+    // Nothing here is laid out by a live value: the hottest sensor's name as headline changed on 17 of 23 polls (his report
+    // 2026-12-22: "makes the text jump"), its description line came and went with it.
     Rectangle {
       Layout.fillWidth: true
       implicitHeight: heroRow.implicitHeight + 2 * Style.menuHeroPad
@@ -190,11 +198,10 @@ Item {
         anchors.margins: Style.menuHeroPad
         spacing: Style.menuHeroGap
         Menu.MenuHudDial {
-          readonly property real hot: quickTempRoot.hottestSensor ? quickTempRoot.hottestSensor.value : 0
           Layout.preferredWidth: Math.round(90 * root.uiFontScale); Layout.preferredHeight: Layout.preferredWidth
-          value: Math.max(0, Math.min(100, hot))
-          accent: quickTempRoot.hottestSensor ? quickTempRoot.tempColor(hot) : Style.m3outline
-          label: "Hottest"
+          value: isFinite(quickTempRoot.average) ? Math.max(0, Math.min(100, quickTempRoot.average)) : 0
+          accent: quickTempRoot.heatColor
+          label: "Average"
           icon: "󰔏"
           suffix: "°C"
           fontFamily: root.uiFont
@@ -203,85 +210,129 @@ Item {
         ColumnLayout {
           Layout.fillWidth: true
           spacing: 4
-          Menu.MenuFadeText {   // which sensor: the ring beside it has the value
+          Menu.MenuFadeText {   // what the average means: the ring beside it has the number
             Layout.fillWidth: true
-            text: quickTempRoot.hottestSensor ? quickTempRoot.hottestSensor.displayLabel
+            text: quickTempRoot.tempSensors.length ? TempDisplay.HEAT_WORDS[quickTempRoot.heat]
               : (quickTempRoot.tempOutput ? "No sensors" : "Loading sensors…")
-            color: quickTempRoot.hottestSensor ? Style.m3onSurface : Style.m3onSurfaceVariant
+            color: quickTempRoot.heatColor
             font.family: root.uiSans; font.pixelSize: root.fontPx(17); font.weight: Font.DemiBold
             font.variableAxes: Style.opsz(root.fontPx(17))
             elide: Text.ElideRight
           }
-          Text {
+          Text {   // same wording as a folded row below
             Layout.fillWidth: true
-            visible: !quickTempRoot.tempOutput || !!quickTempRoot.hottestSensor   // laid out while loading
-            readonly property var hs: quickTempRoot.hottestSensor
-            text: hs ? hs.groupDisplayName || hs.group : " "
-            color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(12); font.weight: Font.Medium; elide: Text.ElideRight
+            text: quickTempRoot.tempSensors.length
+              ? quickTempRoot.tempSensors.length + " sensors  ·  " + quickTempRoot.coolest.toFixed(0) + "–" + quickTempRoot.hottest.toFixed(0) + "°C" : " "
+            color: Style.m3onSurface; font.family: root.uiSans; font.features: Style.fontTabular
+            font.pixelSize: root.fontPx(12); elide: Text.ElideRight
           }
-          Text {
+          // Every sensor as a tick, the average as the bar (the Battery pane's sleep strip).
+          Item {
+            id: strip
             Layout.fillWidth: true
-            visible: !quickTempRoot.tempOutput || (!!quickTempRoot.hottestSensor && !!quickTempRoot.hottestSensor.desc)
-            text: quickTempRoot.hottestSensor ? quickTempRoot.hottestSensor.desc : " "
-            color: Style.m3onSurfaceVariant; font.family: root.uiSans; font.pixelSize: root.fontPx(10); elide: Text.ElideRight
-          }
-          RowLayout {
+            Layout.maximumWidth: Math.round(quickTempRoot.width * 0.42)
             Layout.topMargin: 6
-            spacing: 8
-            Chip { icon: "󰔏"; label: (quickTempRoot.tempSensors || []).length + " sensors"; bg: Style.m3secondaryContainer }
-            Chip { icon: "󰕰"; label: (quickTempRoot.tempRows || []).length + " groups"; bg: Style.m3tertiaryContainer }
-            Item { Layout.fillWidth: true }
-            ColumnLayout {
-              visible: (quickTempRoot.tempFans || []).length > 0 || (quickTempRoot.tempThrottle || []).length > 0
-              spacing: 4
-              Repeater {
-                model: quickTempRoot.tempFans
-                RowLayout {
-                  required property var modelData
-                  spacing: 8
-                  Text {
-                    text: "󰈐"
-                    color: Style.m3primary
-                    font.family: root.uiFont; font.pixelSize: root.fontPx(13)
-                  }
-                  Text {
-                    text: modelData.displayLabel || modelData.label || "Fan"
-                    color: Style.m3onSurface
-                    font.family: root.uiSans; font.pixelSize: root.fontPx(11)
-                  }
-                  Text {
-                    font.features: Style.fontTabular
-                    text: Math.round(modelData.value || 0) + " RPM"
-                      + (isFinite(modelData.min) && isFinite(modelData.max)
-                        ? ("  ·  " + modelData.min + "–" + modelData.max)
-                        : "")
-                    color: Style.m3onSurfaceVariant
-                    font.family: root.uiSans; font.pixelSize: root.fontPx(11)
-                  }
-                }
-              }
-              // The kernel's cpufreq cooling: "full clock", or which cluster is held back and how far.
-              RowLayout {
-                visible: (quickTempRoot.tempThrottle || []).length > 0
-                spacing: 8
-                Text {
-                  text: "󰍛"
-                  color: quickTempRoot.throttled.length > 0 ? Style.orange : Style.m3primary
-                  font.family: root.uiFont; font.pixelSize: root.fontPx(13)
-                }
-                Text {
-                  text: "CPU"
-                  color: Style.m3onSurface
-                  font.family: root.uiSans; font.pixelSize: root.fontPx(11)
-                }
-                Text {
-                  text: quickTempRoot.throttled.length === 0 ? "full clock  ·  no throttling"
-                    : "throttled  ·  " + quickTempRoot.throttled.map(t => t.type.replace("cpufreq-", "") + " " + t.cur + "/" + t.max).join(", ")
-                  color: quickTempRoot.throttled.length > 0 ? Style.orange : Style.m3onSurfaceVariant
-                  font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(11)
-                }
+            implicitHeight: root.fontPx(16)
+            opacity: quickTempRoot.tempSensors.length ? 1 : 0
+            readonly property int from: 20
+            readonly property int to: 100
+            function at(v) { return Math.max(0, Math.min(1, (v - from) / (to - from))) * width }
+            // The first values snap, later ones glide.
+            property bool settled: false
+            Timer { running: strip.width > 0 && quickTempRoot.tempSensors.length > 0; interval: 400; onTriggered: strip.settled = true }
+            Rectangle {
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width; height: 2; radius: 1
+              color: Style.menuMeterTrack
+            }
+            Repeater {
+              model: quickTempRoot.tempSensors.length
+              delegate: Rectangle {
+                required property int index
+                readonly property real v: (quickTempRoot.tempSensors[index] || {}).value || 0
+                x: Math.min(strip.width - width, strip.at(v))
+                anchors.verticalCenter: parent.verticalCenter
+                width: 2; height: 10; radius: 1
+                color: Qt.alpha(quickTempRoot.tempColor(v), 0.55)
+                Behavior on x { enabled: strip.settled && !Style.reduceMotion && root.shouldShow; Menu.MenuAnim {} }
               }
             }
+            Rectangle {
+              x: Math.min(strip.width - width, strip.at(quickTempRoot.average) - 1.5)
+              anchors.verticalCenter: parent.verticalCenter
+              visible: isFinite(quickTempRoot.average)
+              width: 4; height: strip.height; radius: 2
+              color: quickTempRoot.heatColor
+              Behavior on x { enabled: strip.settled && !Style.reduceMotion && root.shouldShow; Menu.MenuAnim {} }
+            }
+          }
+          Item {   // °C axis
+            Layout.fillWidth: true
+            Layout.maximumWidth: strip.Layout.maximumWidth
+            Layout.topMargin: -3
+            implicitHeight: root.fontPx(8) + 3
+            opacity: strip.opacity
+            Repeater {
+              model: [20, 40, 60, 80, 100]
+              delegate: Text {
+                required property int modelData
+                x: Math.max(0, Math.min(parent.width - width, strip.at(modelData) - width / 2))
+                text: modelData + (modelData === strip.to ? "°C" : "")
+                color: Style.m3onSurfaceVariant
+                font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(8)
+              }
+            }
+          }
+        }
+        // Fixed columns: an RPM that gains digits or a throttled cluster moves nothing.
+        GridLayout {
+          id: coolGrid
+          visible: quickTempRoot.tempFans.length > 0 || quickTempRoot.tempThrottle.length > 0
+          columns: 3
+          columnSpacing: 8; rowSpacing: 6
+          TextMetrics { id: clockW; text: quickTempRoot.fullClock; font.family: root.uiSans; font.pixelSize: root.fontPx(11) }
+          TextMetrics { id: fanW; text: "8888 RPM  ·  8888–8888"; font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(11) }
+          readonly property int valueW: Math.ceil(Math.max(clockW.advanceWidth, fanW.advanceWidth))
+          Repeater {
+            model: quickTempRoot.tempFans.length * 3
+            delegate: Text {
+              required property int index
+              readonly property var fan: quickTempRoot.tempFans[Math.floor(index / 3)] || {}
+              readonly property int col: index % 3
+              Layout.row: Math.floor(index / 3); Layout.column: col
+              Layout.preferredWidth: col === 2 ? coolGrid.valueW : -1
+              text: col === 0 ? "󰈐" : col === 1 ? fan.displayLabel || fan.label || "Fan"
+                : Math.round(fan.value || 0) + " RPM" + (isFinite(fan.min) && isFinite(fan.max) ? "  ·  " + fan.min + "–" + fan.max : "")
+              color: col === 0 ? Style.m3primary : col === 1 ? Style.m3onSurface : Style.m3onSurfaceVariant
+              font.family: col === 0 ? root.uiFont : root.uiSans
+              font.features: col === 2 ? Style.fontTabular : Style.fontFeatures
+              font.pixelSize: root.fontPx(col === 0 ? 13 : 11)
+            }
+          }
+          // The kernel's cpufreq cooling: "full clock", or which cluster is held back and how far.
+          Text {
+            visible: quickTempRoot.tempThrottle.length > 0
+            Layout.row: quickTempRoot.tempFans.length; Layout.column: 0
+            text: "󰍛"
+            color: quickTempRoot.throttled.length > 0 ? Style.orange : Style.m3primary
+            font.family: root.uiFont; font.pixelSize: root.fontPx(13)
+          }
+          Text {
+            visible: quickTempRoot.tempThrottle.length > 0
+            Layout.row: quickTempRoot.tempFans.length; Layout.column: 1
+            text: "CPU"
+            color: Style.m3onSurface
+            font.family: root.uiSans; font.pixelSize: root.fontPx(11)
+          }
+          Text {
+            visible: quickTempRoot.tempThrottle.length > 0
+            Layout.row: quickTempRoot.tempFans.length; Layout.column: 2
+            Layout.preferredWidth: coolGrid.valueW
+            wrapMode: Text.Wrap
+            text: quickTempRoot.throttled.length === 0 ? quickTempRoot.fullClock
+              : "throttled  ·  " + quickTempRoot.throttled.map(t => t.type.replace("cpufreq-", "") + " " + t.cur + "/" + t.max).join(", ")
+            color: quickTempRoot.throttled.length > 0 ? Style.orange : Style.m3onSurfaceVariant
+            font.family: root.uiSans; font.pixelSize: root.fontPx(11)
           }
         }
       }
@@ -334,7 +385,7 @@ Item {
             ColumnLayout {
               id: groupCol
               anchors.fill: parent; anchors.margins: 12
-              spacing: 8
+              spacing: 6   // with 8 the laptop's list scrolled by a few px
               RowLayout {
                 id: headRow
                 Layout.fillWidth: true

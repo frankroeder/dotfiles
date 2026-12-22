@@ -369,9 +369,10 @@ Item {
           label: last && hwRoot.when(last.at) ? "Slept " + hwRoot.when(last.at) : "Last sleep"
           value: !last ? "—" : last.w !== null ? last.w.toFixed(2) + " W"
             : last.gained_wh !== null ? "+" + last.gained_wh.toFixed(2) + " Wh" : "on AC"
+          // The tile holds two facts: how long, then the refused sleeps of this boot, else the Wh used.
           detail: !hwRoot.loaded ? "" : [last ? hwRoot.span(last.minutes) + (last.ac ? " on AC" : "") : "none logged",
-            last && last.used_wh !== null && last.used_wh !== undefined ? "−" + Number(last.used_wh).toFixed(2) + " Wh" : "",
-            hwRoot.sleep.ok ? hwRoot.sleep.ok + " ok" : "", hwRoot.sleep.failed ? hwRoot.sleep.failed + " failed" : ""].filter(x => x).join(" · ")
+            hwRoot.sleep.failed ? hwRoot.sleep.failed + " of " + ((hwRoot.sleep.ok || 0) + hwRoot.sleep.failed) + " failed"
+              : last && last.used_wh !== null && last.used_wh !== undefined ? "−" + Number(last.used_wh).toFixed(2) + " Wh" : ""].filter(x => x).join(" · ")
         }
         // asahi-debug: the count here, the names of what did not pass underneath; a click opens the full report.
         Tile {
@@ -419,7 +420,8 @@ Item {
           title: "System"; glyph: "󰍛"
           rows: [
             ["Kernel", hwRoot.val(hwRoot.hw.kernel)],
-            ["m1n1", hwRoot.val(hwRoot.boot.stage1) + " · stage 2 " + hwRoot.val(hwRoot.boot.stage2)],
+            ["m1n1", hwRoot.val(hwRoot.boot.stage1) + (hwRoot.boot.stage1 && hwRoot.boot.stage1 === hwRoot.boot.stage2 ? " · both stages"
+              : " · stage 2 " + hwRoot.val(hwRoot.boot.stage2))],
             ["U-Boot", hwRoot.val(hwRoot.boot.uboot)],
             ["Firmware", (hwRoot.boot.system_fw && hwRoot.boot.system_fw !== "unknown" ? "system " + hwRoot.boot.system_fw + " · " : "")
               + "OS " + hwRoot.val(hwRoot.boot.os_fw)],

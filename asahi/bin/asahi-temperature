@@ -44,7 +44,7 @@ sensor_desc() {
   case "$1:$2" in
     macsmc_hwmon:NAND\ Flash\ Temperature) desc="SMC storage/NAND area sensor." ;;
     macsmc_hwmon:Battery\ Hotspot) desc="SMC battery-near hotspot; useful chassis heat proxy." ;;
-    macsmc_hwmon:Charge\ Regulator\ Temp) desc="SMC charge/power regulation; often the hottest system sensor." ;;
+    macsmc_hwmon:Charge\ Regulator\ Temp) desc="SMC charge/power regulation; warm while charging." ;;
     macsmc_hwmon:WiFi/BT\ Module\ Temp) desc="SMC Wi-Fi/Bluetooth module temperature." ;;
     macsmc_hwmon:Heatpipe\ Power) desc="SMC estimate of SoC heatpipe dissipation." ;;
     macsmc_hwmon:SoC\ Die\ Temperature) desc="The SoC's own die temperature." ;;

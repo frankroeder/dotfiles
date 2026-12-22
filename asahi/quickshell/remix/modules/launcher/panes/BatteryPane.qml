@@ -65,15 +65,6 @@ Item {
   // Placeholder rows until the first read so the facts card below does not jump.
   property bool smcLoaded: false
 
-  readonly property var batDetailLines: {
-    const lines = quickBatteryRoot.batLines || []
-    return lines.filter(function(l) {
-      if (!l) return false
-      if (l.indexOf("Power:") === 0) return false
-      if (l.indexOf("Time to ") === 0) return false
-      return true
-    })
-  }
   // "Key: value | Key: value" tooltip lines → [{k, v}] pairs.
   function factPairs(lines) {
     const out = []
@@ -83,40 +74,31 @@ Item {
         const idx = parts[j].indexOf(":")
         if (idx <= 0) continue
         const k = parts[j].substring(0, idx).trim()
-        const v = parts[j].substring(idx + 1).trim()
-        // Mode is sysfs charge_behaviour: every mode, the active one in brackets ("[auto] inhibit-charge").
-        const active = k === "Mode" ? /\[([^\]]+)\]/.exec(v) : null
-        out.push({ k: k, v: active ? active[1] : v })
+        out.push({ k: k, v: parts[j].substring(idx + 1).trim() })
       }
     }
     return out
   }
   function factGlyph(key) {
     const g = { "Energy": "󱐋", "Design": "󰂎", "Health": "󰓙", "Cycles": "󰑐", "Temp": "󰔏", "Voltage": "󰚥", "Current": "󰢝",
-      "Charge limits": "󰂅", "Mode": "󰒓", "AC online": "󰚥", "Input limit": "󰚥", "Model": "󰘚", "Mfg": "󰃭", "Power": "󱐋" }
+      "Model": "󰘚", "Mfg": "󰃭", "Power": "󱐋" }
     return g[key] || "󰋼"
   }
   readonly property var batChips: {
     const all = factPairs(quickBatteryRoot.batLines)
     return all.filter(function(f) { return ["Health", "Cycles", "Power", "Temp"].indexOf(f.k) >= 0 })
   }
-  // Only what no sibling shows: the chip row has Health / Cycles / Power / Temp, the pills the charge limit, the SMC card
-  // the charger (an input limit of 0 W = unplugged).
-  readonly property var batFacts: {
-    const chipKeys = quickBatteryRoot.batChips.map(function(f) { return f.k })
-    const facts = factPairs(quickBatteryRoot.batDetailLines).filter(function(f) {
-      return f.k.indexOf("Time") !== 0 && chipKeys.indexOf(f.k) < 0 && f.k !== "Charge limits" && f.k !== "AC online"
-        && !(f.k === "Input limit" && parseFloat(f.v) === 0)
-    })
-    // Six fit without scrolling: the pack's date joins its model, on the charger (one more row) the amps join the volts.
-    const join = function(a, b) {
-      const i = facts.findIndex(f => f.k === a), j = facts.findIndex(f => f.k === b)
-      if (i >= 0 && j >= 0) { facts[i] = { k: a, v: facts[i].v + " · " + facts[j].v }; facts.splice(j, 1) }
-    }
-    if (facts.length > 6) join("Model", "Mfg")
-    if (facts.length > 6) join("Voltage", "Current")
-    return facts
-  }
+  // Only what no sibling shows: the chip row has Health / Cycles / Power / Temp, the pills the charge limit and its mode
+  // (Hold = `auto-discharge`, Full = `auto`), the SMC card the charger and its limit. Six: three rows, no scroll.
+  readonly property var batFacts: factPairs(quickBatteryRoot.batLines).filter(f =>
+    ["Energy", "Design", "Voltage", "Current", "Model", "Mfg"].indexOf(f.k) >= 0)
+  // Rows are keyed by name and look their value up: an array of pairs is a new model on every 3 s poll, it rebuilt each row.
+  readonly property var batValues: factPairs(quickBatteryRoot.batLines).reduce((m, f) => { m[f.k] = f.v; return m }, {})
+  readonly property string chipKeys: batChips.map(f => f.k).join("|")
+  readonly property string factKeys: batFacts.map(f => f.k).join("|")
+  // Unplugged, "AC Input Power 0.00 W" only repeats Charger Input's "unplugged". " " = a row's room until the first read.
+  readonly property string smcKeys: smcLoaded ? smcPower.map(p => p.label || "").filter(l => !(chargerV < 1 && /^AC Input/.test(l))).join("|") : " | | | "
+  readonly property var smcValues: smcPower.reduce((m, p) => { m[p.label || ""] = p.value; return m }, {})
   readonly property bool batCharging: (quickBatteryRoot.batClass || []).indexOf("charging") >= 0
   function ringColor() {
     if (quickBatteryRoot.batCharging) return Style.green   // charging = green everywhere (bar chip, Bluetooth pane)
@@ -642,18 +624,20 @@ Item {
       spacing: 8
       visible: quickBatteryRoot.batChips.length > 0
       Repeater {
-        model: quickBatteryRoot.batChips
+        model: quickBatteryRoot.chipKeys === "" ? [] : quickBatteryRoot.chipKeys.split("|")
         delegate: Chip {
-          required property var modelData
+          required property string modelData
           required property int index
-          icon: quickBatteryRoot.factGlyph(modelData.k)
+          readonly property string v: quickBatteryRoot.batValues[modelData] || ""
+          icon: quickBatteryRoot.factGlyph(modelData)
           numeric: true   // Power / Temp tick every 3 s
+          widest: modelData === "Power" ? "Power 88.8 W ↓" : ""
           // Apple's yardstick (80 % of design capacity at 1000 cycles; service below 80 %): orange within reach of it.
           // real, not int: a missing sysfs value ("n/a") stays NaN and reads as is (an int made it "Health 0%" in orange).
-          readonly property real ref: modelData.k === "Health" ? parseInt(modelData.v) : modelData.k === "Cycles" ? parseInt(modelData.v) : NaN
-          readonly property bool nearRef: modelData.k === "Health" ? ref < 85 : modelData.k === "Cycles" ? ref >= 900 : false
-          label: isNaN(ref) ? modelData.k + " " + modelData.v.split(" (")[0]
-            : modelData.k === "Health" ? "Health " + ref + "%" : "Cycles " + ref + "/1000"
+          readonly property real ref: modelData === "Health" || modelData === "Cycles" ? parseInt(v) : NaN
+          readonly property bool nearRef: modelData === "Health" ? ref < 85 : modelData === "Cycles" ? ref >= 900 : false
+          label: isNaN(ref) ? modelData + " " + v.split(" (")[0]
+            : modelData === "Health" ? "Health " + ref + "%" : "Cycles " + ref + "/1000"
           fg: nearRef ? Style.orange : Style.m3onSurface
           bg: nearRef ? Qt.alpha(Style.orange, 0.16) : index % 2 === 0 ? Style.m3secondaryContainer : Style.m3tertiaryContainer
         }
@@ -704,25 +688,25 @@ Item {
             }
           }
           Repeater {
-            // Unplugged: Charger Input says it, "AC Input Power 0.00 W" said it again.
-            model: quickBatteryRoot.smcLoaded ? quickBatteryRoot.smcPower.filter(p => !(quickBatteryRoot.chargerV < 1 && /^AC Input/.test(p.label || ""))) : [{ label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }, { label: " ", value: NaN }]
+            model: quickBatteryRoot.smcKeys.split("|")
             delegate: RowLayout {
-              required property var modelData
+              required property string modelData
+              readonly property real watts: Number(quickBatteryRoot.smcValues[modelData])
               Layout.fillWidth: true; Layout.fillHeight: true
               spacing: 12
               Text {
                 Layout.fillWidth: true
-                text: modelData.label || ""
+                text: modelData
                 color: Style.m3onSurface; font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
               }
               Text {
-                text: isFinite(modelData.value) ? Number(modelData.value).toFixed(2) + " W" : "–"
-                color: /heatpipe/i.test(modelData.label || "") ? Style.orange : Style.m3onSurface
+                text: isFinite(watts) ? watts.toFixed(2) + " W" : "–"
+                color: /heatpipe/i.test(modelData) ? Style.orange : Style.m3onSurface
                 font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
               }
             }
           }
-          // Charger input (SMC): the USB-C PD level the adapter negotiated (20 / 15 / 9 V) and what it draws.
+          // Charger input (SMC): the USB-C PD level the adapter negotiated (20 / 15 / 9 V), what it draws, the most it gives.
           RowLayout {
             visible: quickBatteryRoot.smcLoaded && isFinite(quickBatteryRoot.chargerV)
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -735,6 +719,7 @@ Item {
             Text {
               text: quickBatteryRoot.chargerV >= 1
                 ? quickBatteryRoot.chargerV.toFixed(2) + " V · " + (isFinite(quickBatteryRoot.chargerA) ? quickBatteryRoot.chargerA.toFixed(2) : "–") + " A"
+                  + (parseFloat(quickBatteryRoot.batValues["Input limit"]) > 0 ? " · max " + Math.round(parseFloat(quickBatteryRoot.batValues["Input limit"])) + " W" : "")
                 : "unplugged"
               color: quickBatteryRoot.chargerV >= 1 ? Style.m3onSurface : Style.m3onSurfaceVariant
               font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(12); font.weight: Font.DemiBold
@@ -985,27 +970,27 @@ Item {
           rowSpacing: rowCount > 1 ? Math.floor(Math.min(2 * baseGap, Math.max(baseGap, (factFlick.height - rowH * rowCount) / (rowCount - 1)))) : baseGap
           readonly property int baseGap: Math.max(8, Math.round(root.fontPx(6)))
           Repeater {
-            model: quickBatteryRoot.batFacts
+            model: quickBatteryRoot.factKeys === "" ? [] : quickBatteryRoot.factKeys.split("|")
             delegate: RowLayout {
-              required property var modelData
-              Layout.fillWidth: true
+              required property string modelData
+              Layout.fillWidth: true; Layout.preferredWidth: 1   // equal halves: a value's width moved the right column
               spacing: 10
               Rectangle {
                 width: Math.max(30, Math.round(root.fontPx(13) * 1.9)); height: width; radius: Style.menuRadiusMd
                 color: Style.m3primaryContainer
                 Text {
-                  anchors.centerIn: parent; text: quickBatteryRoot.factGlyph(modelData.k); color: Style.m3primary
+                  anchors.centerIn: parent; text: quickBatteryRoot.factGlyph(modelData); color: Style.m3primary
                   font.family: root.uiFont; font.pixelSize: root.fontPx(15)
                 }
               }
               Text {
                 Layout.preferredWidth: Math.round(root.fontPx(11) * 8.4)
-                text: modelData.k; color: Style.m3onSurfaceVariant
+                text: modelData === "Mfg" ? "Made" : modelData; color: Style.m3onSurfaceVariant
                 font.family: root.uiSans; font.pixelSize: root.fontPx(11); elide: Text.ElideRight
               }
               Text {
                 Layout.fillWidth: true
-                text: modelData.v; color: Style.m3onSurface
+                text: quickBatteryRoot.batValues[modelData] || ""; color: Style.m3onSurface
                 font.family: root.uiSans; font.pixelSize: root.fontPx(12); font.weight: Font.Medium; elide: Text.ElideRight
               }
             }

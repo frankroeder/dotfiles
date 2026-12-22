@@ -72,7 +72,7 @@ assert(parsed.sensors.every(function (s) { return !/Voltage|Current/.test(s.labe
 assert(parsed.hottest && parsed.hottest.value === 44.20, "hottest is still the exposed °C peak");
 assert(parsed.sensors.every(function (s) { return s.name !== "macsmc_hwmon" || s.label.indexOf("/") !== 0 }),
   "trailing Hottest: summary line is not parsed as a sensor");
-assert(parsed.sensors.length === 12, "12 sensors (no duplicate from the Hottest: summary)");
+assert(parsed.sensors.length === 11, "11 sensors (no duplicate from the Hottest: summary, the battery's sensor once)");
 
 const withPath = rows.filter(function (r) {
   return r.path || (r.sensors || []).concat(r.members || []).some(function (s) { return s.path; });
@@ -113,12 +113,31 @@ const amps2 = swapped.filter(r => r.title === "Speaker Amps")[0];
 assert(amps2.members[0].title === "#1" && amps2.members[0].path === amps[0].members[0].path
   && shipped.structureKey(swapped) === shipped.structureKey(famRows), "amps that swap heat keep #N and the fold's key");
 
+// The hero: an average over every listed sensor, a word for it that does not flip at a limit, nothing sized by a name.
+const mean = l => l.reduce((a, b) => a + b, 0) / l.length;
+const famParsed = shipped.parseTemperatures(famOut);
+assert(Math.abs(famParsed.average - mean([41.61, 48.31, 30.28, 42.12, 35, 33])) < 1e-9 && famParsed.coolest.value === 30.28,
+  "average and coolest cover every sensor");
+assert(isNaN(shipped.parseTemperatures("").average), "no sensors: no average");
+assert([44.9, 45, 55, 70].map(v => shipped.heatStep(v, 0)).join() === "0,1,2,3" && shipped.HEAT_WORDS.length === 4, "heat steps on the row colours' limits");
+assert(shipped.heatStep(44, 1) === 1 && shipped.heatStep(42.9, 1) === 0 && shipped.heatStep(40, 3) === 0, "a step is left 2 °C under its limit");
+// Two chips that swap heat keep their places (each swap rebuilt every card), the battery's one sensor is listed once.
+const two = (nvme, bat, extra) => shipped.parseTemperatures([
+  ">>> nvme (/sys/class/hwmon/hwmon0)", "  nvme               Composite                      " + nvme + "°C   /sys/class/hwmon/hwmon0/temp1_input",
+  ">>> macsmc_battery (/sys/class/hwmon/hwmon1)", "  macsmc_battery     temp                           " + bat + "°C   /sys/class/hwmon/hwmon1/temp1_input",
+  ">>> macsmc_hwmon (/sys/class/hwmon/hwmon4)", "  macsmc_hwmon       NAND Flash Temperature         32.27°C   /sys/class/hwmon/hwmon4/temp1_input", extra || ""].join("\n"));
+const keyOf = p => shipped.structureKey(shipped.tempDisplayRows(p.groups));
+assert(keyOf(two("30.85", "31.40")) === keyOf(two("31.60", "31.40")) && two("30.85", "31.40").groups[0].name === "macsmc_hwmon",
+  "card order does not follow the heat");
+const dup = two("30.85", "31.40", "  macsmc_hwmon       Battery Hotspot                31.40°C   /sys/class/hwmon/hwmon4/temp2_input");
+assert(dup.sensors.length === 3 && !dup.groups.some(g => g.name === "macsmc_battery"), "Battery Hotspot and the battery driver are one sensor");
+
 const qmlPath = path.join(__dirname, "panes/TempPane.qml");
 const qml = fs.readFileSync(qmlPath, "utf8");
 const src = fs.readFileSync(path.join(__dirname, "temp_display.js"), "utf8");
 assert(src.indexOf("\\0") === -1, "structureKey must not join on NUL (QML drops the function)");
 assert(qml.indexOf("No sensors parsed") === -1, "hero does not say 'No sensors parsed'");
-assert(qml.indexOf("hottestSensor = parsed.hottest") < qml.indexOf("TempDisplay.structureKey"),
+assert(qml.indexOf("average = parsed.average") !== -1 && qml.indexOf("average = parsed.average") < qml.indexOf("TempDisplay.structureKey"),
   "hero data is applied before structureKey so a QML helper miss still shows temps");
 assert(qml.indexOf("TempDisplay.tempDisplayRows") !== -1, "TempPane.qml uses shipped tempDisplayRows");
 assert(qml.indexOf("SMC Power") === -1, "TempPane does not host SMC power rails");
@@ -128,6 +147,7 @@ assert(!/text:\s*"Fans"/.test(qml), "Fans card is not a separate group");
 assert(qml.indexOf("tempFans") !== -1 && qml.indexOf("tempUpdated") === -1, "fan rows sit on the hero pill row");
 assert(!/avg\s*"\s*\+\s*modelData\.avg/.test(qml), "temp pane template has no avg + °C pair");
 assert(!/"avg " \+/.test(qml), "temp pane template does not render avg headline");
+assert(!/displayLabel \|\||hottest\.(displayLabel|desc)/.test(qml.replace(/fan\.displayLabel \|\|/, "")), "the hero names no hottest sensor (it changed on most polls)");
 const batQml = fs.readFileSync(path.join(__dirname, "panes/BatteryPane.qml"), "utf8");
 assert(batQml.indexOf("SMC Power") !== -1, "BatteryPane hosts SMC power rails");
 assert(batQml.indexOf("watts_overview.js") !== -1 && batQml.indexOf("drawCaption") !== -1,

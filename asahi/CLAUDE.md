@@ -1382,10 +1382,17 @@ relabel filter.
   old object is deleted mid-rescan); a new query resets the selection in `syncIds`, after the ids moved.
 - **Each value once per pane** (his call 2026-12-22: the battery level beside its ring was "a waste"; every pane gone
   through): a ring / slider / pill row already shows its number, so the headline beside it says something else (Battery:
-  state, Temps: the hottest sensor's name, Backup: date of the last backup, its age only in the ring), a header names no
+  state, Temps: how warm, Backup: date of the last backup, its age only in the ring), a header names no
   count or device its list repeats (Network lists no connected row, Media hides a one-device list, Displays' facts line
   skips what a pill row shows, the Bluetooth map has no battery %, its header only a low one), sizes read "N free of M".
-  Battery facts stay ≤ 6 (three rows: no scroll).
+  Battery facts are exactly Energy, Design, Voltage, Current, Model, Made (three rows: no scroll).
+- **Nothing in a pane moves when a reading changes** (2026-12-22, his report on Temps: the hottest sensor's name as
+  headline changed on 17 of 23 polls and shoved the rest; "I want to know the average"). Temps hero = plain mean of all
+  sensors in the ring, a word (`heatStep`: Cool < 45 ≤ Warm < 55 ≤ Hot < 70 ≤ Very hot, 2 °C hysteresis), "N sensors ·
+  min–max" and a strip with a tick per sensor; cards in a fixed order (`GROUP_ORDER`, never hottest first); the battery
+  driver's sensor is dropped beside "Battery Hotspot" (same sensor, ≤ 0.1 °C apart). Rules: a polled list is keyed by its
+  joined names and reads values by name (an array model rebuilt every 3 s recreates each row); a ticking chip sets
+  `MenuChip.widest` (+ `valueRight` for rates), a ticking `Text` a fixed width.
 - **Hardware pane** (Super+Ctrl+H, quick key `hardware`): `panes/HardwarePane.qml` over `asahi-hardware` (sysfs / procfs /
   DT as the user; `--live` = CPU clocks, GPU, ports, sensors every 2 s while shown; the live merge keeps static fields
   like the GPU core count). **Only what no sibling shows** (the first versions repeated them; `hub_test.js` and the

@@ -233,11 +233,20 @@ Item {
                 : "Reading mount points…"
               color: Style.m3secondary; font.family: root.uiSans; font.pixelSize: root.fontPx(13); font.weight: Font.Medium; elide: Text.ElideRight
             }
-            Text {
-              text: "R " + QuickModels.formatRate(quickStorageRoot.diskRead) + "   W " + QuickModels.formatRate(quickStorageRoot.diskWrite)
-                + "   " + quickStorageRoot.diskBusy + "% busy"
-              color: Style.m3onSurfaceVariant
-              font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(11); font.weight: Font.Medium
+            Repeater {   // fixed cells: as one right-aligned line every tick moved all three
+              model: ["R " + QuickModels.WIDEST_RATE, "W " + QuickModels.WIDEST_RATE, "100% busy"]
+              delegate: Text {
+                id: ioCell
+                required property string modelData
+                required property int index
+                Layout.preferredWidth: Math.ceil(ioW.advanceWidth)
+                horizontalAlignment: Text.AlignRight
+                text: index === 0 ? "R " + QuickModels.formatRate(quickStorageRoot.diskRead)
+                  : index === 1 ? "W " + QuickModels.formatRate(quickStorageRoot.diskWrite) : quickStorageRoot.diskBusy + "% busy"
+                color: Style.m3onSurfaceVariant
+                font.family: root.uiSans; font.features: Style.fontTabular; font.pixelSize: root.fontPx(11); font.weight: Font.Medium
+                TextMetrics { id: ioW; font: ioCell.font; text: ioCell.modelData }
+              }
             }
           }
           // "/ + /home · fedora · btrfs zstd:1 · APPLE SSD AP1024Z", or the scan error.

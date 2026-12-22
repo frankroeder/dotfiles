@@ -10,6 +10,7 @@ Rectangle {
   property color bg: Style.m3secondaryContainer
   property color fg: Style.m3onSurface
   property int fixedWidth: 0
+  property string widest: ""   // the longest label this chip ticks to: keeps that room, so the chips after it stay put
   property bool clickable: false
   property bool numeric: false   // a number that ticks: tabular digits (tnum also widens - : . in names)
   property real fontScale: Style.uiScale
@@ -17,7 +18,10 @@ Rectangle {
   property string fontFamily: Style.menuSans
   signal clicked()
 
-  implicitWidth: chip.fixedWidth > 0 ? chip.fixedWidth : chipRow.implicitWidth + 20
+  property bool valueRight: false   // with `widest`: the label ends at the chip's right edge (a bare rate; the glyph stays left)
+  implicitWidth: chip.fixedWidth > 0 ? chip.fixedWidth
+    : Math.max(chipRow.implicitWidth, chip.widest !== "" ? Math.ceil(widestM.advanceWidth) + chipRow.implicitWidth - labelText.width : 0) + 20
+  TextMetrics { id: widestM; font: labelText.font; text: chip.widest }
   implicitHeight: 28
   // Held: the full round squares off a little (M3 expressive shape morph), back on release.
   radius: chipMa.pressed && !Style.reduceMotion ? Style.menuRadiusSm : height / 2
@@ -36,7 +40,8 @@ Rectangle {
   MenuRipple { id: ripple; radius: chip.radius }
   Row {
     id: chipRow
-    anchors.centerIn: parent
+    anchors.verticalCenter: parent.verticalCenter
+    x: chip.widest !== "" ? 10 : (parent.width - width) / 2   // with reserved room the label starts at one spot
     spacing: 6
     Text {
       visible: chip.icon !== ""
@@ -47,7 +52,10 @@ Rectangle {
       font.pixelSize: Math.round(11 * chip.fontScale)
     }
     Text {
+      id: labelText
       anchors.verticalCenter: parent.verticalCenter
+      width: chip.valueRight && chip.widest !== "" ? Math.max(implicitWidth, Math.ceil(widestM.advanceWidth)) : implicitWidth
+      horizontalAlignment: chip.valueRight ? Text.AlignRight : Text.AlignLeft
       text: chip.label
       textFormat: Text.PlainText   // labels carry outside strings (an inhibitor's app name, a window class)
       color: chip.fg

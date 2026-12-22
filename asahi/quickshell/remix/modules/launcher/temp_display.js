@@ -9,6 +9,24 @@ var GROUP_NAME_MAP = {
   nvme: "NVMe SSD"
 }
 
+// The cards keep this order (other chips after them). By heat, chips a few tenths apart swapped places from poll to
+// poll and every swap rebuilt the whole list.
+var GROUP_ORDER = ["macsmc_hwmon", "tas2764", "macsmc_battery", "nvme"]
+function groupRank(name) {
+  const i = GROUP_ORDER.indexOf(name)
+  return i < 0 ? GROUP_ORDER.length : i
+}
+
+// The average as a step (0 cool … 3 very hot), on the row colours' limits. Down again only 2 °C under a limit: right at
+// one the headline would flip with every poll.
+var HEAT_LIMITS = [45, 55, 70]
+var HEAT_WORDS = ["Cool", "Warm", "Hot", "Very hot"]
+function heatStep(value, prev) {
+  let step = 0
+  for (let i = 0; i < HEAT_LIMITS.length; i++) if (value >= HEAT_LIMITS[i]) step = i + 1
+  return prev > step && value > HEAT_LIMITS[prev - 1] - 2 ? prev : step
+}
+
 function parseReading(line, unit) {
   const escaped = unit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const re = new RegExp("^\\s*(\\S+)\\s+(.+?)\\s+(-?\\d+(?:\\.\\d+)?) " + escaped + "\\s+(.+)$")
@@ -18,7 +36,7 @@ function parseReading(line, unit) {
 }
 
 function parseTemperatures(out) {
-  const sensors = []
+  let sensors = []
   const power = []
   const fans = []
   let heatpipe = null
@@ -102,6 +120,11 @@ function parseTemperatures(out) {
     if (dm && last) last.desc = dm[1].trim()
   }
 
+  // "Battery Hotspot" (SMC) and the battery driver read one sensor (≤ 0.1 °C apart in every sample): list and average it once.
+  if (sensors.some(function (s) { return s.name === "macsmc_hwmon" && s.label === "Battery Hotspot" })) {
+    sensors = sensors.filter(function (s) { return s.name !== "macsmc_battery" })
+  }
+
   const groups = []
   for (let s = 0; s < sensors.length; s++) {
     const sensor = sensors[s]
@@ -157,13 +180,17 @@ function parseTemperatures(out) {
     g.sharedDesc = shared
     for (let si = 0; si < g.sensors.length; si++) g.sensors[si].sharedDesc = g.sharedDesc
   }
-  groups.sort(function (a, b) { return b.max - a.max })
+  groups.forEach(function (g, i) { g.at = i })   // the tie-break: V4's sort is not stable
+  groups.sort(function (a, b) { return groupRank(a.name) - groupRank(b.name) || a.at - b.at })
 
-  let hottest = null
+  let hottest = null, coolest = null, sum = 0
   for (let s = 0; s < sensors.length; s++) {
+    sum += sensors[s].value
     if (!hottest || sensors[s].value > hottest.value) hottest = sensors[s]
+    if (!coolest || sensors[s].value < coolest.value) coolest = sensors[s]
   }
-  return { sensors: sensors, groups: groups, hottest: hottest, power: power, fans: fans, heatpipe: heatpipe, throttle: throttle }
+  const average = sensors.length ? sum / sensors.length : NaN
+  return { sensors: sensors, groups: groups, hottest: hottest, coolest: coolest, average: average, power: power, fans: fans, heatpipe: heatpipe, throttle: throttle }
 }
 
 // hwmon globs list temp13_input before temp1_input: order rows by the input number instead.
@@ -239,7 +266,7 @@ function tempDisplayRows(groups) {
       sensors: children
     })
   }
-  // Amps numbered by sensor path, not by heat (groups come hottest first): #1 stays one amp, the fold its key.
+  // Amps numbered by sensor path: #1 stays one amp, the fold its key.
   for (const k in chipRow) {
     chipRow[k].members.sort((a, b) => a.path < b.path ? -1 : 1)
     chipRow[k].members.forEach((m, i) => { m.title = "#" + (i + 1) })
@@ -290,6 +317,8 @@ if (typeof module !== "undefined" && module.exports) {
     rowKey: rowKey,
     structureKey: structureKey,
     valuesMap: valuesMap,
+    heatStep: heatStep,
+    HEAT_WORDS: HEAT_WORDS,
     GROUP_NAME_MAP: GROUP_NAME_MAP
   }
 }

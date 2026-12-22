@@ -14,7 +14,7 @@ Values are read from /sys/class/hwmon by device name and temp label.
   macsmc_hwmon       Battery Hotspot                34.50°C   /sys/class/hwmon/hwmon1/temp2_input
     SMC battery-near hotspot; useful chassis heat proxy.
   macsmc_hwmon       Charge Regulator Temp          41.97°C   /sys/class/hwmon/hwmon1/temp3_input
-    SMC charge/power regulation; often the hottest system sensor.
+    SMC charge/power regulation; warm while charging.
   macsmc_hwmon       WiFi/BT Module Temp            44.20°C   /sys/class/hwmon/hwmon1/temp4_input
     SMC Wi-Fi/Bluetooth module temperature.
 

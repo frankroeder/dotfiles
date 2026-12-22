@@ -1042,7 +1042,7 @@ Item {
   }
 
   component Pill: Menu.MenuPill { fontScale: quickNetworkRoot.root.uiFontScale }
-  // Stats chip: `fixedWidth` for the live rates, `clickable` for the public IP (copies).
+  // Stats chip: `widest` keeps a live number's room, `clickable` for the public IP (copies).
   component Chip: Menu.MenuChip { fontScale: quickNetworkRoot.root.uiFontScale }
   component LinkBtn: Menu.MenuLinkBtn { fontScale: quickNetworkRoot.root.uiFontScale }
   component IconBtn: Menu.MenuIconBtn { fontScale: quickNetworkRoot.root.uiFontScale }
@@ -1387,18 +1387,18 @@ Item {
       Chip {
         icon: "󰕒"; numeric: true
         label: QuickModels.formatRate(quickNetworkRoot.netTxRate)
-        fixedWidth: QuickModels.rateChipWidth(root.fontPx(10))
+        widest: QuickModels.WIDEST_RATE; valueRight: true
       }
       Chip {
         icon: "󰇚"; numeric: true
         label: QuickModels.formatRate(quickNetworkRoot.netRxRate)
-        fixedWidth: QuickModels.rateChipWidth(root.fontPx(10))
+        widest: QuickModels.WIDEST_RATE; valueRight: true
       }
       Chip {
         visible: quickNetworkRoot.pingRouter
-        icon: "󰑩"; numeric: true; label: "Router " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.routerPings))
+        icon: "󰑩"; numeric: true; widest: "Router 888 ms"; label: "Router " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.routerPings))
       }
-      Chip { icon: "󰖟"; numeric: true; label: "Internet " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.netPings)) }
+      Chip { icon: "󰖟"; numeric: true; widest: "Internet 888 ms"; label: "Internet " + quickNetworkRoot.fmtPing(quickNetworkRoot.pingAvg(quickNetworkRoot.netPings)) }
       Chip {
         readonly property string loss: quickNetworkRoot.pingLoss(quickNetworkRoot.netPings)
         icon: "󰀦"; numeric: true; label: "Loss " + loss

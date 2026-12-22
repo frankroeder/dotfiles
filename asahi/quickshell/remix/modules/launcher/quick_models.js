@@ -1040,14 +1040,8 @@ function formatData(bytes) {
   return n < 999.5e6 ? Math.round(n / 1e6) + " MB" : (n / 1e9).toFixed(1) + " GB"
 }
 
-// Chip pixel width for Tx/Rx: sized to the longest rate label so the stats
-// row does not reflow as throughput changes. Independent of the current bps.
-var RATE_CHIP_CHARS = 12
-
-function rateChipWidth(labelPx) {
-  var px = Math.max(8, Number(labelPx) || 10)
-  return Math.round(20 + 12 + 6 + RATE_CHIP_CHARS * px * 0.68)
-}
+// The longest formatRate label: what a live rate reserves, so nothing beside it moves.
+var WIDEST_RATE = "1023.9 KB/s"
 
 function wifiRadioStatus(enabled, ssid) {
   if (!enabled) return "Off"
@@ -1284,8 +1278,7 @@ if (typeof module !== "undefined") {
     GLYPH_SHIELD_LOCK: GLYPH_SHIELD_LOCK,
     formatRate: formatRate,
     formatData: formatData,
-    RATE_CHIP_CHARS: RATE_CHIP_CHARS,
-    rateChipWidth: rateChipWidth,
+    WIDEST_RATE: WIDEST_RATE,
     wifiRadioStatus: wifiRadioStatus,
     wifiSecurityLabel: wifiSecurityLabel,
     wifiPlaceKind: wifiPlaceKind,
