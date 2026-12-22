@@ -1253,6 +1253,9 @@ relabel filter.
   (`beat`, the tool hooks: a live marker with no wait is just touched, no jq / flock / prune; anything else takes the
   full path), Stop / SessionEnd remove it; one untouched 15 min (crash, unanswered prompt; a Bash call caps at 10 min)
   is pruned by the next start / stop / wait / status.
+  Sound hooks (Notification, PreToolUse AskUserQuestion; `async`): macOS `afplay`, else `asahi-notification-sound --hook
+  <name>` — silent under Do Not Disturb and when a toast has just rung (Ghostty sends Claude's own notification for the
+  same event while its window is not focused). Test: `asahi_notification_sound_test.sh`.
   `asahi-session check` names a live one before logout / reboot. No logind `sleep` block inhibitor: under
   `LidSwitchIgnoreInhibited=no` it holds lid suspend too (and
   `asahi-clamshell`'s `lid_blocked` would blank + lock a shut lid instead). Hooks print nothing (UserPromptSubmit

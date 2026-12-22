@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
+# Play a notification sound (freedesktop theme name, default `message`).
+#
+#   asahi-notification-sound [name]          toasts, timer
+#   asahi-notification-sound --hook [name]   Claude Code's hooks: silent under Do Not Disturb, and when a toast has just
+#                                            played (Claude's own notification comes for the same event while its window
+#                                            is not focused)
 
 set -euo pipefail
 
-sound="/usr/share/sounds/freedesktop/stereo/message.oga"
+hook=0
+if [ "${1:-}" = --hook ]; then hook=1; shift; fi
+sound="${ASAHI_SOUND_DIR:-/usr/share/sounds/freedesktop/stereo}/${1:-message}.oga"
+mark="${XDG_RUNTIME_DIR:-/tmp}/asahi-notification-sound"
 
 [ -r "$sound" ] || exit 0
+
+if [ "$hook" = 1 ]; then
+  state="${XDG_STATE_HOME:-$HOME/.local/state}/asahi/notifications.json"
+  if jq -e '.dnd and ((.dndUntil // 0) == 0 or .dndUntil > now * 1000)' "$state" >/dev/null 2>&1; then exit 0; fi
+  sleep 0.8   # the toast for the same event goes first
+  last=$(stat -c %Y "$mark" 2>/dev/null || echo 0)
+  if (($(date +%s) - last < 3)); then exit 0; fi
+fi
+: >"$mark" 2>/dev/null || true
 
 # mpv only when paplay fails (or times out).
 timeout --kill-after=1s 3s paplay "$sound" >/dev/null 2>&1 && exit 0
