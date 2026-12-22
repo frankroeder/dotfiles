@@ -5,17 +5,29 @@
 set -euo pipefail
 in=$1; mode=${2:-gif}
 [ -f "$in" ] || { echo "asahi-transcode: no such file: $in" >&2; exit 2; }
+# Written beside the result under a dot name: a failed or killed run leaves neither half a file nor the old copy overwritten.
+tmp="" err="$(mktemp)"
+trap 'rm -f "$err" ${tmp:+"$tmp"}' EXIT
+convert() {
+  tmp="$(dirname "$out")/.$(basename "${out%.*}").$$.${out##*.}"
+  if ! ffmpeg -nostdin -loglevel error -y -i "$in" "$@" "$tmp" 2>"$err"; then
+    cat "$err" >&2
+    notify-send -a record -u critical "Conversion failed" "$(tail -n 1 "$err")" 2>/dev/null || true
+    exit 1
+  fi
+  mv -f "$tmp" "$out"
+}
 base="${in%.*}"
 case "$mode" in
   gif)
     out="$base.gif"
-    ffmpeg -nostdin -loglevel error -y -i "$in" -vf \
-      "fps=15,scale='min(960,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" "$out"
+    convert -vf \
+      "fps=15,scale='min(960,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer"
     ;;
   1080p | 720p)
     h=${mode%p}; out="$base-$mode.mp4"
-    ffmpeg -nostdin -loglevel error -y -i "$in" -vf "scale=-2:'min($h,ih)'" -c:v libopenh264 -b:v "$((h * 4))k" \
-      -c:a aac -b:a 128k -movflags +faststart "$out"
+    convert -vf "scale=-2:'min($h,ih)'" -c:v libopenh264 -b:v "$((h * 4))k" \
+      -c:a aac -b:a 128k -movflags +faststart
     ;;
   *) echo "usage: asahi-transcode <video> gif|1080p|720p" >&2; exit 2 ;;
 esac

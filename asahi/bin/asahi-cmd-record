@@ -54,7 +54,7 @@ notify() {
 }
 
 refresh_bar() {
-  qs -c remix ipc call recording refresh >/dev/null 2>&1 || true
+  qs -c remix ipc --any-display call recording refresh >/dev/null 2>&1 || true
 }
 
 # The camera's ffmpeg names our file (another ffmpeg may have reused a stale pid: never SIGINT it).
@@ -139,7 +139,7 @@ audio_device() {
   fi
   sink="$(pactl get-default-sink 2>/dev/null || true)"
   [ -n "$sink" ] || return 0
-  if pactl list sources short 2>/dev/null | grep -qF "${sink}.monitor"; then
+  if pactl list sources short 2>/dev/null | grep -F "${sink}.monitor" >/dev/null; then
     printf '%s\n' "${sink}.monitor"
   fi
 }
@@ -276,7 +276,9 @@ dev=""
 audio_args=()   # none: silent
 if [[ $audio != none ]]; then
   dev="$(audio_device || true)"
-  if [ -n "$dev" ]; then audio_args=(--audio="$dev"); else audio_args=(-a); fi
+  if [ -n "$dev" ]; then audio_args=(--audio="$dev")
+  elif [[ $audio == mic ]]; then audio_args=(-a)   # wf-recorder's own default = the mic
+  else audio=none; notify "Recording without sound" "The output has no monitor to record"; fi
 fi
 
 if [[ $mode == camera ]]; then
@@ -315,7 +317,7 @@ if ((webcam)) || [[ $mode == camera ]]; then
   recorder_pid="$(recording_pid)"
   setsid bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done
     [ "$(cat "$3" 2>/dev/null)" = "$4" ] && "$2/asahi-webcam" overlay stop
-    qs -c remix ipc call recording refresh' _ "$recorder_pid" "$bin" "$overlay_pid_file" "$overlay_pid" </dev/null >/dev/null 2>&1 &
+    qs -c remix ipc --any-display call recording refresh' _ "$recorder_pid" "$bin" "$overlay_pid_file" "$overlay_pid" </dev/null >/dev/null 2>&1 &
 fi
 
 notify "Recording" "$file"

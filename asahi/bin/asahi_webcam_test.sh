@@ -196,6 +196,14 @@ else
   fail_at "screen audio: default [$a_default] system [$a_sys] mic [$a_mic] none [$a_none] webcam [$a_cam]"
 fi
 
+# System audio without a monitor source: silent, and it says so. wf-recorder's bare -a would record the mic.
+cp "$rec/bin/pactl" "$rec/pactl.orig"
+printf '#!/bin/sh\ncase $1 in get-default-sink) echo spk ;; get-default-source) echo mic ;; esac\n' >"$rec/bin/pactl"
+a_nomon=$(first_start fullscreen)
+cp "$rec/pactl.orig" "$rec/bin/pactl"
+[[ $a_nomon == "-o eDP-1 -r 60 -f "* ]] && pass "system audio without a monitor source: silent, never the mic" ||
+  fail_at "no monitor source: [$a_nomon]"
+
 # Resize: mocked hyprctl clients + monitors
 kw="$tmp/hypr.log"
 : >"$kw"

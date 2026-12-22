@@ -13,4 +13,15 @@ if [ -z "$decoded" ]; then
 fi
 
 printf '%s' "$decoded" | wl-copy --sensitive
+# A web link: a button to open it. Only its host is shown (a token in the path stays out of the history).
+if [[ $decoded =~ ^[Hh][Tt][Tt][Pp][Ss]?://([A-Za-z0-9.:-]+)([/?#][^[:space:]]*)?$ ]]; then
+  # No -t with -A: notify-send waits, detached, for a click or the card closing (see asahi-cmd-screenshot).
+  # The link goes in on stdin: argv is ps-visible while the card is up.
+  setsid -f bash -c '
+    IFS= read -r url
+    act="$(notify-send -a screenshot -A "open=Open link" "QR code copied" "$1" 2>/dev/null || true)"
+    if [ "$act" = open ]; then "$2" xdg-open "$url"; fi' _ "${BASH_REMATCH[1]}" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/asahi-launch" \
+    <<<"$decoded" >/dev/null 2>&1
+  exit 0
+fi
 notify-send -a screenshot -t 2500 "QR code copied to clipboard" 2>/dev/null || true
