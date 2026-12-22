@@ -243,7 +243,8 @@ relabel filter.
   (see `/usr/libexec/aurora/upower-charge-limit-migrate`); no stepper. SMC is CHLS (end 10–99 holds, start = end − 5).
   CHLS only stops charging: above the end it stays ("Not charging" at 99 % for hours, 2026-12-10). Hold also writes
   `charge_behaviour` `auto-discharge` (Aurora macsmc, out of tree: drains on the charger to the end, then holds), Full
-  `auto`; the pane reads the mode on open ("Draining to 80% on the charger"). Root-only on add:
+  `auto`; the pane reads the mode on open ("Draining to 80% on the charger"). The kernel forgets the mode at a reboot while UPower keeps the limit (2026-12-20: 75/80
+  with `[auto]`): `BatteryAlerts.qml` sets it again 3 s after a shell start and on every plug-in (`DRAIN_SH`). Root-only on add:
   `asahi/udev/99-asahi-charge-behaviour.rules` (`./install.sh asahi-charge-limit`, sudo) gives wheel write; doctor checks it.
 - **Keyboard / display brightness**: kbd `XF86Search` / `XF86LaunchA`, display `XF86MonBrightness*` (Shift = fine).
   Display % is perceptual, `(level / max)^(1/2)` (`BRIGHTNESS_EXP` in `lib/common.sh`; `brightnessctl -e2` in the Displays
@@ -303,7 +304,8 @@ relabel filter.
   no login code): grim is screencopy, so they are black in our own screenshots too. Super+F10/F11/F12 (window / smart / display),
   Super+mute/vol-/vol+; own keys only, no macOS Cmd+Shift+3/4/5 copies. Clipboard only
   (`asahi-cmd-screenshot <mode> --clip`, nothing in ~/screenshots): Super+Ctrl+Shift+F10/F11/F12 + top row, gallery
-  "Copy". OCR/QR Super+Shift/Ctrl+F11; color Super+Shift+F12. Record: Super+Alt+F11 region, Super+Alt+F12 display,
+  "Copy". OCR/QR Super+Shift/Ctrl+F11 (OCR English + German: `tesseract-langpack-deu`; a QR web link gets an "Open link" button, the
+  card names only its host); color Super+Shift+F12. Record: Super+Alt+F11 region, Super+Alt+F12 display,
   Super+Alt+F10 / Super+Alt+mute = camera only (`asahi-cmd-record camera` runs `asahi-webcam record-args`: ffmpeg from
   the same camera, libopenh264 1080p30 + mic, `recording-*-camera.mp4`; panel tile "Camera only"; pid = ffmpeg naming
   our file, SIGINT stop; the pinned overlay = preview only, started once the MP4 header exists — the denoised node is
@@ -432,7 +434,8 @@ relabel filter.
   zone change: user `asahi-clock-resync.timer` (OnClockChange / OnTimezoneChange, no schedule) touches `asahi-clock`, not
   the wake file (asahi-idle reads that as a wake). JS `Date` follows a zone change in a running qs by itself (rig:
   /etc/localtime bound in a user + mount namespace); only `Qt.formatDateTime`'s `t` (zone name) stays stale. Low / critical
-  battery cards = `modules/system/BatteryAlerts.qml` on UPower signals (`battery_alerts.js` + test; replaced the
+  battery cards = `modules/system/BatteryAlerts.qml` on UPower signals; the level everywhere (chip, pane, rail, cards) =
+  `BarData.batteryPct`, the SMC's `capacity` read on those signals (UPower's own percent is 3–4 points lower: 56 beside 59) (`battery_alerts.js` + test; replaced the
   `asahi-battery-alertd` bash loop waking every 30 s; same `notify-send` cards; the installer stops and removes the
   old unit); the charger chimes on plug / unplug (freedesktop power-plug / -unplug, `paplay`; the first reading only
   sets the baseline). Sources bind, not poll: Pipewire (`AudioChip` + `PwObjectTracker`),
@@ -562,7 +565,7 @@ relabel filter.
   animations skip the first second (`BarHost.chipAnim`, tray too); shared derived data (cover colours) lives in the
   service, not per card. Quick panes keep their last data (`LauncherWindow.paneCache`, `paneKeep` in a pane's
   `onDestruction`, `paneSeed` first in its `onCompleted`): a revisit arrives complete, the fresh read only updates
-  (Temps, Battery — first % from the macsmc sysfs capacity, UPower read ~4 % off —, Backup from `tmStatus`, Displays,
+  (Temps, Battery, Backup from `tmStatus`, Displays,
   Hardware, Network LAN); lines that wait for data stay laid out with " "; `MenuFadeText` snaps while hidden. Left: rows built when data
   lands (Temps / Servers 50–85 ms, Hardware 30–50 ms).
   Polish 3 (2026-11-24, refs caelestia / end-4 / Gren-95 / surface-dots; sheets `~/screenshots/quickshell-all-windows-
@@ -699,7 +702,8 @@ relabel filter.
 - **Recorder**: Screen audio = RecordPanel's System / Mic / Silent pill (idle only), saved as one word in
   `~/.local/state/asahi/record-audio` (`system|mic|none`, default system; `Recorder` FileView, no polling).
   `asahi-cmd-record` reads it, so keybinds follow: system = default sink's monitor, mic = default source (narrated
-  demos), none = no audio (one device only: wf-recorder). Webcam and camera-only takes always record the mic.
+  demos), none = no audio (one device only: wf-recorder). A default sink without a monitor source = silent + a card
+  (a bare `-a` recorded the mic). Webcam and camera-only takes always record the mic.
   Panel tiles start the take once the card has left (`startAfterClose`, exit + 150 ms; the card takes no clicks while
   it leaves): started at once, the first frames caught the fading card and a second click stopped the new take.
   Super+Alt+R toggles `RecordPanel`; REC chip only while recording (click = panel, right-click = stop).
@@ -713,8 +717,8 @@ relabel filter.
   re-encode); card with a thumbnail (the gallery's `~/.cache/asahi/video-thumbs/<file>.jpg`: survives a reboot for the history
   card, the gallery reuses it), click opens; GIF / 1080p buttons = `asahi-transcode <file> gif|1080p|720p` (2026-12-01,
   idea: omarchy transcode): a copy beside the original (GIF 15 fps ≤ 960 px one palette; H.264 libopenh264 + AAC, never
-  upscaled), path copied, a "Converted" card (4 actions = the card's max). IPC:
-  `qs -c remix ipc call recording panel`.
+  upscaled), path copied, a "Converted" card (4 actions = the card's max); a failed one = a card with ffmpeg's line, no half file. IPC:
+  `qs -c remix ipc --any-display call recording panel`.
 - **Packages**: `PkgManager.qml` over `asahi-pkg` (dnf5 JSON). Update checks run `dnf check-update` **without**
   `--cacheonly` (as user it read days-old `~/.cache/libdnf5`); offline (exit 1) → `--cacheonly`. Rows under
   "Obsoleting packages" are not updates. New query first stops a busy one (`running = true` on a busy Process delivers
@@ -950,6 +954,8 @@ relabel filter.
   ending the grab is ignored; the launcher closes the sheet (grab kept its keys). `historyGroups` built only while open
   (day labels fresh past midnight). shell.qml id is `notifCenter` — `notificationCenter: notificationCenter` self-binds
   to null.
+- **`set -o pipefail` + `grep -q`**: `cmd | grep -q x` can read "no" on a match (grep leaves, `cmd` dies of SIGPIPE; 200 of 200
+  with a long output): `cmd | grep x >/dev/null` (GNU grep then reads to the end), or a here-string.
 - **bash 5.3 / trailing `&&`**: EXIT trap or function ending in `[[ -n $x ]] && …` returns 1 when `$x` is empty;
   `set -e` then kills the script (`asahi-network` lost JSON). End traps on `|| true` / `if`; optional tail lines in `if`
   blocks. Interactive zsh helpers without `set -e` are fine.
@@ -1115,6 +1121,9 @@ relabel filter.
   row name with its match marked (`Data.markMatch`: the name escaped, only `<font color>` added; plain when nothing
   matched). PipeWire's `application.icon-name` is used only as a bare name (`^[\w.+-]+$`, Media pane): a URL / path
   would be fetched / opened.
+- **Quickshell IPC**: always `qs -c <module> ipc --any-display call …` (test: `asahi_start_quickshell_test.sh`). Without it qs
+  matches by the caller's display string: our `QT_QPA_PLATFORM=wayland;xcb` reads `unk`, a terminal / systemd unit has none
+  (`wayland`), so scripts there found no shell, and a shell restarted from a terminal answered no Hyprland bind.
 - **Quickshell launch**: never `qs -d` (EPIPE/`qFatal` if the parent is gone); `setsid -f qs -n --no-detailed-logs -c <module>`
   (`asahi-restart-quickshell`: kills every qs **but the lock and the restart still** — `pkill -x qs` killed a running
   lock screen; its guard relocked). The still fades once the new `asahi-bar` layer exists (≤ 3 s). `asahi-start-quickshell keep <module>`
