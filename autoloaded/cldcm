@@ -13,7 +13,8 @@
     done <<<"$untracked"
   fi
   set +e
-  json=$(claude -p --model haiku --effort low --tools "" \
+  # The subscription: `claude -p` always takes ANTHROPIC_API_KEY when it is set (~/.local.zsh exports it for nvim).
+  json=$(env -u ANTHROPIC_API_KEY claude -p --model haiku --effort low --tools "" \
     --no-session-persistence \
     --output-format json \
     --json-schema '{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]}' \
