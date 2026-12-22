@@ -54,7 +54,7 @@ use() {
   local h block=""
   for h in "$@"; do
     [[ $h =~ ^[A-Za-z0-9._*?-]+$ ]] || { echo "bad host '$h'" >&2; exit 2; }
-    if grep -qE "^Host $h( |$)" "$cfg" && grep -A3 -E "^Host $h( |$)" "$cfg" | grep -q 'id_ecdsa_sk'; then
+    if grep -qE "^Host $h( |$)" "$cfg" && grep -A3 -E "^Host $h( |$)" "$cfg" | grep 'id_ecdsa_sk' >/dev/null; then
       echo "$h already prefers the Touch ID key"
       continue
     fi
@@ -82,7 +82,7 @@ authorize() {
   # The old key logs in (only it: offering the new one first would cost a touch once a host knows it). It must be in
   # the agent for BatchMode; `default` took it out, so load it for this run (one passphrase) and drop it again.
   fp=$(ssh-keygen -lf "$HOME/.ssh/id_ed25519.pub" | awk '{print $2}')
-  if ! ssh-add -l 2>/dev/null | grep -qF "$fp"; then
+  if ! ssh-add -l 2>/dev/null | grep -F "$fp" >/dev/null; then
     ssh-add "$HOME/.ssh/id_ed25519" && added=1
   fi
   for h in "$@"; do
@@ -114,7 +114,7 @@ default() {
   fi
   # The agent offers its keys before files, in the order they were added: id_ed25519 (from this session's first git
   # / ssh) would win. Out of the agent, it is used only when a host rejects the Touch ID key (passphrase again).
-  if ssh-add -l 2>/dev/null | grep -q "$(ssh-keygen -lf "$HOME/.ssh/id_ed25519.pub" | awk '{print $2}')"; then
+  if ssh-add -l 2>/dev/null | grep -F "$(ssh-keygen -lf "$HOME/.ssh/id_ed25519.pub" | awk '{print $2}')" >/dev/null; then
     ssh-add -d "$HOME/.ssh/id_ed25519.pub" >/dev/null 2>&1 && echo "id_ed25519 removed from the running agent"
   fi
 }

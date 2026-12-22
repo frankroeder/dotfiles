@@ -102,7 +102,7 @@ wipe_all() {
 # text (that is what `wl-copy --sensitive` does, e.g. asahi-cmd-qr). Anything
 # carrying it must never reach the history.
 sensitive_clipboard() {
-  timeout 2 wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'
+  timeout 2 wl-paste --list-types 2>/dev/null | grep -x 'x-kde-passwordManagerHint' >/dev/null
 }
 
 # Browser extensions (Proton Pass, Bitwarden) write passwords with plain

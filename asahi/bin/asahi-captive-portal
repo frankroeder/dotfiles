@@ -60,7 +60,7 @@ open_portal_window() {
 
 # Our window only, if it is still there (closed by hand: nothing to do).
 close_portal_window() {
-  [ -n "$win" ] && browser_windows | grep -qxF "$win" && dispatch close
+  [ -n "$win" ] && browser_windows | grep -xF "$win" >/dev/null && dispatch close
   return 0
 }
 

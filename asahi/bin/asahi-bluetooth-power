@@ -15,7 +15,7 @@ powered() {
   local controller
   for controller in $(controllers); do
     [ -n "$controller" ] || continue
-    if timeout 2s bluetoothctl show "$controller" 2>/dev/null | grep -q 'Powered: yes'; then
+    if timeout 2s bluetoothctl show "$controller" 2>/dev/null | grep 'Powered: yes' >/dev/null; then
       return 0
     fi
   done

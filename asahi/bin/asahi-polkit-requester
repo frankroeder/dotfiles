@@ -9,7 +9,7 @@ set -euo pipefail
 pid=$(pgrep -n -x -U "$(id -u)" pkexec) || exit 0
 ppid() { sed 's/.*) //' "/proc/$1/stat" | cut -d' ' -f2; }
 p=$(ppid "$pid")
-if tr '\0' '\n' 2>/dev/null <"/proc/$p/environ" | grep -qx 'CLAUDECODE=1'; then echo claude; exit 0; fi
+if tr '\0' '\n' 2>/dev/null <"/proc/$p/environ" | grep -x 'CLAUDECODE=1' >/dev/null; then echo claude; exit 0; fi
 while [ "${p:-0}" -gt 1 ]; do
   if [ "$(cat "/proc/$p/comm" 2>/dev/null)" = claude ]; then echo claude; exit 0; fi
   p=$(ppid "$p" 2>/dev/null || true)

@@ -373,6 +373,22 @@ rm -f "$root_gate"; got+="[$(dbg_status lid-gate)]"
 rm -f "$sa"
 [ "$got" = "[][WARN][FAIL][PASS][FAIL][WARN]" ] && pass "lid gate: missing warns, a user-writable one fails" || fail_at "lid gate (got $got)"
 
+# Snapshots: no config = SKIP; a stopped timer or no config for a btrfs /home = WARN.
+mkdir -p "$diag/etc/snapper/configs"
+cp "$bin/systemctl" "$tmp/systemctl.orig"
+snap_ctl() {
+  printf '#!/bin/sh\n[ "$1" = is-active ] && case "$2" in snapper-*) echo %s; exit 0 ;; esac\nexec "%s/systemctl.orig" "$@"\n' "$1" "$tmp" >"$bin/systemctl"
+  chmod +x "$bin/systemctl"
+}
+printf '#!/bin/sh\necho btrfs\n' >"$bin/findmnt"; chmod +x "$bin/findmnt"
+got="[$(dbg_status snapshots)]"
+snap_ctl active
+: >"$diag/etc/snapper/configs/root"; got+="[$(dbg_status snapshots)]"
+: >"$diag/etc/snapper/configs/home"; got+="[$(dbg_status snapshots)]"
+snap_ctl inactive; got+="[$(dbg_status snapshots)]"
+cp "$tmp/systemctl.orig" "$bin/systemctl"; rm -f "$bin/findmnt"
+[ "$got" = "[SKIP][WARN][PASS][WARN]" ] && pass "snapshots: no config skips, /home without one or a stopped timer warns" || fail_at "snapshots (got $got)"
+
 # Session rows: gnome-keyring + default alias + portal matching the theme + clean Hyprland config PASS; ksecretd, no alias,
 # a stale portal, a config error WARN; no owner stops at secret-service; deprecated keys WARN; no Hyprland SKIP.
 cat >"$bin/hyprctl" <<'EOF'

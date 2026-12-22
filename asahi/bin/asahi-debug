@@ -153,7 +153,7 @@ check_watch() {
   $aurora || return 0
   if [ ! -e "$diag_root/dev/sep-key" ]; then
     record SKIP watch-sep-key "no /dev/sep-key yet (aurora-fido keeps the sealed store)"
-  elif aurora-fido status 2>/dev/null | grep -q 'key store: *sealed'; then
+  elif aurora-fido status 2>/dev/null | grep 'key store: *sealed' >/dev/null; then
     record WARN watch-sep-key "/dev/sep-key arrived: move passkeys off the sealed store (aurora-fido status / re-enrol)"
   else
     record PASS watch-sep-key "/dev/sep-key present, aurora-fido reports no sealed store"
@@ -314,7 +314,7 @@ check_audio() {
   fi
 
   # A non-MONO DSP mic (old asahi-audio: 1ch AUX0) reaches stereo recorders on the left only.
-  if wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep -q 'audio.position = .*MONO'; then
+  if wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep 'audio.position = .*MONO' >/dev/null; then
     record PASS mic-mono "default source is MONO"
   else
     record WARN mic-mono "default source is not MONO — stereo recorders may get the mic on the left only"
@@ -629,6 +629,21 @@ check_logind() {
   fi
 }
 
+check_snapshots() {
+  [[ -e $(diag_path /etc/snapper/configs/root) ]] || { record SKIP snapshots "no snapper config (./install.sh asahi-snapper)"; return; }
+  local off=() t
+  for t in snapper-timeline.timer snapper-cleanup.timer; do
+    [[ $(systemctl is-active "$t" 2>/dev/null) == active ]] || off+=("$t")
+  done
+  if ((${#off[@]})); then
+    record WARN snapshots "not running: ${off[*]} (./install.sh asahi-snapper)"
+  elif [[ $(findmnt -no FSTYPE /home 2>/dev/null) == btrfs && ! -e $(diag_path /etc/snapper/configs/home) ]]; then
+    record WARN snapshots "no snapshots of /home (./install.sh asahi-snapper)"
+  else
+    record PASS snapshots "hourly snapshots and their cleanup run"
+  fi
+}
+
 check_camera() {
   # Not any /dev/video*: on Aurora the AVD decoder is a video node too.
   if grep -qsx apple-isp "$sys_root"/class/video4linux/*/name; then
@@ -753,6 +768,7 @@ check_getty
 check_lid_gate
 check_keyring
 check_logind
+check_snapshots
 check_camera
 check_coredumps
 check_upkeep

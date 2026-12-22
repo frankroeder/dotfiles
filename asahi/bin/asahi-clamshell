@@ -37,7 +37,7 @@ edp_on() {
   hyprctl eval "hl.monitor({ output = \"eDP-1\", disabled = false, mode = \"3024x1964@120.000\", position = \"0x0\", scale = $(edp_scale) })" >/dev/null
 }
 inhibited() {
-  systemd-inhibit --list --no-legend 2>/dev/null | grep -q '^asahi-clamshell '
+  systemd-inhibit --list --no-legend 2>/dev/null | grep '^asahi-clamshell ' >/dev/null   # not -q: under pipefail its early exit can fail the pipe
 }
 # Lives exactly as long as the flag; open removes the flag, the loop ends.
 inhibit() {
