@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # asahi-cmd-qr / asahi-cmd-ocr with faked grim, zbarimg, tesseract, wl-copy, notify-send: what is copied, when a link gets
-# its button, which languages are read.
+# its button.
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail=0
@@ -14,9 +14,9 @@ printf '#!/bin/sh\ncat >/dev/null; printf "%%s\\n" "$QR"\n' >"$tmp/bin/zbarimg"
 printf '#!/bin/sh\necho "$*" >"%s/clip.args"; cat >"%s/clip"\n' "$tmp" "$tmp" >"$tmp/bin/wl-copy"
 printf '#!/bin/sh\necho "$*" >>"%s/notify"; case "$*" in *open=*) echo "$ANSWER" ;; esac\n' "$tmp" >"$tmp/bin/notify-send"
 printf '#!/bin/sh\nshift; echo "$*" >"%s/opened"\n' "$tmp" >"$tmp/bin/uwsm-app"
-printf '#!/bin/sh\n[ "$1" = --list-langs ] && { printf "List:\\n%%b" "$LANGS"; exit 0; }\ncat >/dev/null; echo "$*" >"%s/tess"; echo text\n' "$tmp" >"$tmp/bin/tesseract"
+printf '#!/bin/sh\ncat >/dev/null; echo "$*" >"%s/tess"; echo text\n' "$tmp" >"$tmp/bin/tesseract"
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" ASAHI_SHOT_GEOMETRY="0,0 10x10" ANSWER="" QR="" LANGS=""
+export PATH="$tmp/bin:$PATH" ASAHI_SHOT_GEOMETRY="0,0 10x10" ANSWER="" QR=""
 
 # qr <payload> <answer on the card>: the card's text in $card, the opened link in $opened
 qr() {
@@ -41,8 +41,7 @@ for p in "otpauth://totp/x?secret=ABC" "WIFI:T:WPA;S:net;P:SECRET;;" "https://ba
   [[ $card != *open=* && $card == *"QR code copied to clipboard"* ]] && pass "no button: ${p%%$'\n'*}" || fail_at "button for [$p]: [$card]"
 done
 
-LANGS="eng\nosd\n" "$ROOT/asahi-cmd-ocr" >/dev/null 2>&1; a=$(cat "$tmp/tess")
-LANGS="deu\neng\n" "$ROOT/asahi-cmd-ocr" >/dev/null 2>&1; b=$(cat "$tmp/tess")
-[[ $a == *" -l eng --dpi"* && $b == *" -l eng+deu --dpi"* ]] && pass "OCR reads German too once its data is installed" || fail_at "ocr langs [$a] [$b]"
+"$ROOT/asahi-cmd-ocr" >/dev/null 2>&1; a=$(cat "$tmp/tess")
+[[ $a == *" -l eng --dpi"* && $(cat "$tmp/clip") == text ]] && pass "OCR: the text is copied" || fail_at "ocr [$a] [$(cat "$tmp/clip")]"
 [ "$fail" = 0 ] && echo "all passed"
 exit "$fail"

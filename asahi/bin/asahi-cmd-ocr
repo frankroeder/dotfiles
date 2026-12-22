@@ -4,11 +4,8 @@
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
 
-# English, and German when its data is installed (English alone reads ß and umlauts as other letters).
-lang=eng
-if tesseract --list-langs 2>/dev/null | grep -x deu >/dev/null; then lang=eng+deu; fi
 # 2x capture: tesseract drops small text at native resolution.
-decode_region 2 tesseract stdin stdout --oem 1 --psm 6 -l "$lang" --dpi 300 -c preserve_interword_spaces=1
+decode_region 2 tesseract stdin stdout --oem 1 --psm 6 -l eng --dpi 300 -c preserve_interword_spaces=1
 if [ -z "$decoded" ]; then
   notify-send -a screenshot -u critical "No text found" "Try a tighter region" 2>/dev/null || true
   exit 1

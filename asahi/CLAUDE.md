@@ -306,7 +306,7 @@ relabel filter.
   no login code): grim is screencopy, so they are black in our own screenshots too. Super+F10/F11/F12 (window / smart / display),
   Super+mute/vol-/vol+; own keys only, no macOS Cmd+Shift+3/4/5 copies. Clipboard only
   (`asahi-cmd-screenshot <mode> --clip`, nothing in ~/screenshots): Super+Ctrl+Shift+F10/F11/F12 + top row, gallery
-  "Copy". OCR/QR Super+Shift/Ctrl+F11 (OCR English + German: `tesseract-langpack-deu`; a QR web link gets an "Open link" button, the
+  "Copy". OCR/QR Super+Shift/Ctrl+F11 (OCR English only: his call 2026-12-22, German data not wanted; a QR web link gets an "Open link" button, the
   card names only its host); color Super+Shift+F12. Record: Super+Alt+F11 region, Super+Alt+F12 display,
   Super+Alt+F10 / Super+Alt+mute = camera only (`asahi-cmd-record camera` runs `asahi-webcam record-args`: ffmpeg from
   the same camera, libopenh264 1080p30 + mic, `recording-*-camera.mp4`; panel tile "Camera only"; pid = ffmpeg naming

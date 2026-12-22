@@ -91,7 +91,6 @@ dnf_install_user \
   squashfs-tools \
   swappy \
   tesseract \
-  tesseract-langpack-deu \
   tesseract-langpack-eng \
   zbar \
   zip \
