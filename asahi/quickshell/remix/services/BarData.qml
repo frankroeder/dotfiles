@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Services.UPower
 import "../modules/bar/BarModel.js" as BarModel
 
 // What every bar shows, fetched once: with two bars each one polled, forked and parsed the same data
@@ -242,7 +243,7 @@ Singleton {
       function onLastIpcObjectChanged() { Qt.callLater(root.readClients) }
     }
   }
-  Component.onCompleted: refreshWorkspaceIcons(0)
+  Component.onCompleted: { refreshWorkspaceIcons(0); readBattery() }
   Connections {
     target: Hyprland
     function onRawEvent(event) {
@@ -404,15 +405,39 @@ Singleton {
   }
   Timer { id: readyTimer; onTriggered: root.refreshCcu() }   // a day at most (int ms); the next read re-arms it
 
+  // ---- Battery level: one number for the bar, the Battery pane, the rail and the alerts = the SMC's own percent (macOS's
+  // number; the charge limit holds at it; the pane and the dashboard always showed it). UPower's is the raw energy share,
+  // 3-4 points lower in the upper half: the bar read 56 % beside the pane's 59 %. Read whenever UPower reports the battery,
+  // so nothing polls. -1 = not read yet; without the SMC file UPower's percent. ----
+  property int batteryPct: -1
+  FileView { id: capacityFile; path: "/sys/class/power_supply/macsmc-battery/capacity"; blockLoading: true; printErrors: false }
+  function readBattery() {
+    const d = UPower.displayDevice
+    if (!d.ready) return
+    capacityFile.reload()
+    const v = parseInt(capacityFile.text())
+    root.batteryPct = isFinite(v) ? v : Math.round(d.percentage * 100)
+  }
+  Connections {
+    target: UPower.displayDevice
+    function onReadyChanged() { root.readBattery() }
+    function onPercentageChanged() { root.readBattery() }
+    function onEnergyChanged() { root.readBattery() }
+    function onStateChanged() { root.readBattery() }
+  }
+
   // ---- Airplane mode (asahi-airplane): every radio blocked. rfkill's own event stream — each radio at start, then
   // every change, the Wi-Fi / Bluetooth switches' too — so nothing polls (BarModel.rfkillAirplane). ----
   property bool airplane: false
   property var radios: ({})
   Process {
+    id: rfkillEvents
     running: true
+    onExited: rfkillAgain.restart()   // it lists every radio again at its start
     command: ["setpriv", "--pdeathsig", "TERM", "rfkill", "event"]
     stdout: SplitParser {
       onRead: line => { const a = BarModel.rfkillAirplane(root.radios, line); if (a !== null) root.airplane = a }
     }
   }
+  Timer { id: rfkillAgain; interval: 5000; onTriggered: { root.radios = ({}); rfkillEvents.running = true } }
 }

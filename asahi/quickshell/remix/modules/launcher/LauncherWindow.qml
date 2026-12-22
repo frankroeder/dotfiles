@@ -323,7 +323,7 @@ Scope {
     temp: Services.BarData.tempAvg >= 75 ? Style.red : "",   // the bar's red
     battery: !UPower.displayDevice.ready ? ""
       : UPower.displayDevice.state === UPowerDeviceState.Charging ? Style.green
-      : UPower.onBattery && UPower.displayDevice.percentage < 0.2 ? Style.red : "",
+      : UPower.onBattery && Services.BarData.batteryPct < 20 ? Style.red : "",
     bluetooth: Services.BtMonitor.alert.state === "critical" ? Style.red : Services.BtMonitor.alert.state === "low" ? Style.orange
       : root.btConnected ? Style.blue : "",
     media: Services.Players.playing ? Style.m3primary : "",

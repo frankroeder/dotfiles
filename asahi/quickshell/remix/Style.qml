@@ -57,11 +57,9 @@ Singleton {
   readonly property color vivid: themed("lockAccent")
   readonly property color vivid2: themed("lockAccent2")
 
-  readonly property color moduleBg:  themed("surface0")
 
   readonly property color text:      themed("text")
   readonly property color textMuted: themed("subtext0")
-  readonly property color textAlt:   themed("subtext1")
 
   readonly property color red:       themed("red")
   readonly property color green:     themed("green")
@@ -254,5 +252,4 @@ Singleton {
 
   // Bar strip text (see fontBar); glyphs fall back to the Nerd Font.
   readonly property string fontFamily: fontBar
-  readonly property int fontSizeTiny: 12
 }

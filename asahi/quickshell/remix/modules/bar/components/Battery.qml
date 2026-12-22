@@ -2,15 +2,16 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell.Services.UPower
 import "../../../"
+import "../../../services" as Services
 
-// Glyph and percent straight from UPower (no script, no poll). Click: Quick > Battery.
+// State from UPower, percent from BarData.batteryPct (no script, no poll). Click: Quick > Battery.
 Item {
   id: root
 
   property var barHost: null
 
   readonly property var dev: UPower.displayDevice
-  readonly property int percentage: dev.ready ? Math.round(dev.percentage * 100) : 0
+  readonly property int percentage: Math.max(0, Services.BarData.batteryPct)
   // Low / critical colours only while it drains (omarchy #21447): on the charger a 15 % battery is no alarm.
   readonly property color levelColor: dev.state === UPowerDeviceState.Charging || dev.state === UPowerDeviceState.PendingCharge
     || dev.state === UPowerDeviceState.FullyCharged ? Style.green
@@ -43,7 +44,7 @@ Item {
     }
   }
 
-  visible: dev.ready
+  visible: dev.ready && Services.BarData.batteryPct >= 0
   implicitWidth: row.implicitWidth + 6
   implicitHeight: Style.barHeight
 

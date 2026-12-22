@@ -2,22 +2,23 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import "../../services" as Services
 import "battery_alerts.js" as Alerts
 
 // Low / critical battery cards (idea: caelestia's BatteryMonitor). Was asahi-battery-alertd, a bash loop waking every
-// 30 s to read sysfs; this follows UPower's own change signals, which the bar's battery chip already listens to: no
-// wakeups of its own. Cards via notify-send as before (NotificationCenter's "Asahi Battery" rules: one card at a time,
+// 30 s to read sysfs; this follows the bar's number (BarData.batteryPct, read on UPower's change signals): no wakeups of
+// its own. Cards via notify-send as before (NotificationCenter's "Asahi Battery" rules: one card at a time,
 // shown under Do Not Disturb). The critical repeat timer runs only while critical on battery.
 Scope {
   id: root
 
   readonly property var dev: UPower.displayDevice
-  readonly property int pct: dev.ready ? Math.round(dev.percentage * 100) : 100
+  readonly property int pct: Services.BarData.batteryPct >= 0 ? Services.BarData.batteryPct : 100
   readonly property bool plugged: !UPower.onBattery
   property var alertState: Alerts.initial()
 
   function check() {
-    if (!root.dev.ready) return
+    if (!root.dev.ready || Services.BarData.batteryPct < 0) return
     const r = Alerts.next(root.alertState, root.pct, root.plugged, Date.now())
     root.alertState = r.state
     if (!r.card) return
@@ -31,13 +32,23 @@ Scope {
   }
   // The low card's buttons (notify-send waits and prints the pick): Low Power until the charger is back.
   // No pick (timeout, dismissed, Not now) changes nothing.
+  // Kept in a runtime file: the shell restarted in between (a crash) forgot it, and Low Power stayed on at the charger.
+  FileView { id: byCardFile; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/asahi-low-power-by-card"; blockLoading: true; printErrors: false }
   property bool saverByCard: false
+  Component.onCompleted: root.saverByCard = byCardFile.text().trim() === "1"
+  function setByCard(on) { if (root.saverByCard !== on) { root.saverByCard = on; byCardFile.setText(on ? "1" : "0") } }
+  function endSaver() {
+    if (!root.saverByCard) return
+    PowerProfiles.profile = PowerProfile.Balanced
+    root.setByCard(false)
+  }
+  function drainToLimit() { Quickshell.execDetached(["sh", "-c", Alerts.DRAIN_SH, "sh", "/sys/class/power_supply/macsmc-battery"]) }
   Process {
     id: saverAsk
     stdout: StdioCollector {
       onStreamFinished: {
         if (String(text || "").trim() !== "saver") return
-        root.saverByCard = true
+        root.setByCard(true)
         PowerProfiles.profile = PowerProfile.PowerSaver
       }
     }
@@ -45,7 +56,7 @@ Scope {
   // Low Power turned off by hand: a later Low Power is his own pick, the charger must not reset it.
   Connections {
     target: PowerProfiles
-    function onProfileChanged() { if (PowerProfiles.profile !== PowerProfile.PowerSaver) root.saverByCard = false }
+    function onProfileChanged() { if (PowerProfiles.profile !== PowerProfile.PowerSaver) root.setByCard(false) }
   }
   onPctChanged: root.check()
   // The charger's chime (macOS MagSafe feel; ideas: Ryoku, end-4). UPower's first readings after a start only set the
@@ -53,14 +64,15 @@ Scope {
   property bool seenPlug: false
   onPluggedChanged: {
     root.check()
-    if (root.plugged && root.saverByCard) {
-      PowerProfiles.profile = PowerProfile.Balanced
-      root.saverByCard = false
-    }
+    if (root.plugged && root.seenPlug) { root.endSaver(); root.drainToLimit() }
     if (root.dev.ready && root.seenPlug)
       Quickshell.execDetached(["paplay", "/usr/share/sounds/freedesktop/stereo/" + (root.plugged ? "power-plug" : "power-unplug") + ".oga"])
   }
-  Timer { interval: 3000; running: root.dev.ready; onTriggered: root.seenPlug = true }
+  Timer { interval: 3000; running: root.dev.ready; onTriggered: {
+    root.seenPlug = true
+    root.drainToLimit()
+    if (root.plugged) root.endSaver()   // plugged in while the shell was down
+  } }
 
   Timer {
     interval: 60000

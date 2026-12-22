@@ -7,6 +7,7 @@ import Quickshell.Io
 import Quickshell.Services.UPower
 import "../../menu" as Menu
 import "../../../"
+import "../../../services" as Services
 import "../watts_overview.js" as Watts
 
 // Battery pane: charge, health, power draw.
@@ -19,9 +20,7 @@ Item {
 
   property string batIcon: "󰁹"
   property string batStatus: ""
-  // Until asahi-battery answers: the sysfs capacity it reports (UPower's display device read 4 % off); -1 = none (no "0%").
-  FileView { id: capFile; path: "/sys/class/power_supply/macsmc-battery/capacity"; blockLoading: true; printErrors: false }
-  property int batPercentage: { const v = parseInt(capFile.text()); return Number.isFinite(v) ? v : -1 }
+  readonly property int batPercentage: Services.BarData.batteryPct   // the bar's number; -1 = none (no "0%")
   property var batClass: []
   property var batLines: []
   property string batTimeRemaining: ""
@@ -124,7 +123,6 @@ Item {
   function parseBattery(jsonText) {
     try {
       const data = JSON.parse((jsonText || "").trim())
-      quickBatteryRoot.batPercentage = Number(data.percentage) || 0
       quickBatteryRoot.batClass = data.class || []
 
       const text = data.text || "󰁹 —"
