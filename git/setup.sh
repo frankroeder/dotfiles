@@ -1,7 +1,6 @@
 #!/bin/bash
 
 main() {
-  local git_username
   local git_email
   local LOCAL_GIT_CONF=$HOME/.local.gitconfig
   cd "$HOME" || exit 1
@@ -16,7 +15,6 @@ main() {
 
   if [ -z "$(git config --get credential.helper)" ]; then
     if [[ "$OSTYPE" == "Darwin" ]]; then
-      "git config --global credential.helper osxkeychain"
       echo "[credential]
     helper = osxkeychain" >> $LOCAL_GIT_CONF;
     elif [[ "$OSTYPE" == "Linux" ]]; then

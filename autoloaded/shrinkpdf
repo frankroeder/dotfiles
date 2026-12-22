@@ -8,11 +8,11 @@ usage ()
 }
 
 echo_sizes() {
-  if [ ! -f "$1" -o ! -f "$2" ]; then
+  if [ ! -f "$1" ] || [ ! -f "$2" ]; then
     return 0;
   fi
-  echo "Input file size $(($(stat -f "%z" $1) / 1000)) kB"
-  echo "Ouput file size $(($(stat -f "%z" $2) / 1000)) kB"
+  echo "Input file size $(($(wc -c <"$1") / 1000)) kB"
+  echo "Output file size $(($(wc -c <"$2") / 1000)) kB"
 }
 
 if [ -z "$1" ]; then
@@ -22,9 +22,9 @@ else
   local INPUT_FILE="$1"
 
   local FNAME=$(basename "$1")
-  local OUTPUT_FILE="${FNAME%.*}-small.${FNAME#*.}"
+  local OUTPUT_FILE="${FNAME%.*}-small.${FNAME##*.}"
 
-  ${HOMEBREW_PREFIX}/bin/gs \
+  command gs \
     -sDEVICE=pdfwrite \
     -dCompatibilityLevel=1.4 \
     -dPDFSETTINGS=/"$QUALITY" \
@@ -37,5 +37,5 @@ else
     -dAutoRotatePages=/None \
     -sOutputFile="$OUTPUT_FILE" "$INPUT_FILE"
 
-  echo_sizes $INPUT_FILE $OUTPUT_FILE
+  echo_sizes "$INPUT_FILE" "$OUTPUT_FILE"
 fi
